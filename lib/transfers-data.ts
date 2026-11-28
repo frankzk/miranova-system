@@ -1,5 +1,6 @@
 import "server-only";
 import { listLabPurchases } from "./lab-purchases-data";
+import type { IncomingLine } from "./product-surge";
 import { listRequests } from "./store-requests-data";
 import { db } from "./supabase";
 import {
@@ -65,7 +66,44 @@ export async function listTransfers(): Promise<TransferFull[]> {
   }));
 }
 
-export type TransferDocument = { id: string; kind: string; filename: string | null; content_type: string; size_bytes: number | null; uploaded_by: string | null; created_at: string };
+/**
+ * Líneas de traslados que todavía no llegan a su bodega: el traslado se está preparando o va en ruta y esa
+ * bodega no registró su llegada. Para contar lo que viene en camino (lib/product-surge.ts).
+ */
+export async function pendingTransferLines(): Promise<IncomingLine[]> {
+  const t = await db().from("transfers").select("id, code, dest_country").in("status", ["preparing", "transit"]);
+  if (t.error) {
+    if (missingTable(t.error)) return [];
+    throw t.error;
+  }
+  const transfers = (t.data ?? []) as { id: string; code: string; dest_country: string }[];
+  if (!transfers.length) return [];
+  const ids = transfers.map((x) => x.id);
+  const [items, arrivals, points] = await Promise.all([
+    db().from("transfer_items").select("transfer_id, dest_id, account_id, product_external_id, name, qty").in("transfer_id", ids).limit(50000),
+    db().from("transfer_arrivals").select("transfer_id, dest_id").in("transfer_id", ids).limit(20000),
+    listPoints(),
+  ]);
+  if (items.error) throw items.error;
+  if (arrivals.error) throw arrivals.error;
+  const byId = new Map(transfers.map((x) => [x.id, x]));
+  const arrived = new Set(((arrivals.data ?? []) as { transfer_id: string; dest_id: string }[]).map((a) => `${a.transfer_id}:${a.dest_id}`));
+  const pointAccounts = new Map(points.map((p) => [p.id, p.accounts]));
+  type Row = { transfer_id: string; dest_id: string; account_id: string | null; product_external_id: string | null; name: string; qty: number };
+  return ((items.data ?? []) as Row[])
+    .filter((i) => byId.has(i.transfer_id) && !arrived.has(`${i.transfer_id}:${i.dest_id}`))
+    .map((i) => ({
+      code: byId.get(i.transfer_id)!.code,
+      dest_country: byId.get(i.transfer_id)!.dest_country,
+      dest_accounts: pointAccounts.get(i.dest_id) ?? [],
+      account_id: i.account_id,
+      product_external_id: i.product_external_id,
+      name: i.name,
+      qty: Number(i.qty),
+    }));
+}
+
+export type TransferDocument ={ id: string; kind: string; filename: string | null; content_type: string; size_bytes: number | null; uploaded_by: string | null; created_at: string };
 export type TransferEvent = { id: string; note: string; by_user: string | null; at: string };
 
 /** Un traslado con todo: productos, llegadas, documentos, historial y los nombres de quién hizo cada cosa. */

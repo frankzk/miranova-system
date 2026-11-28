@@ -14,6 +14,7 @@ import {
   reorderPlan, returnRate, urgency, type InventoryRow, type ReorderLevel, type ReorderPlan,
 } from "@/lib/inventory";
 import { inventoryStatus, inventorySupply } from "@/lib/inventory-data";
+import { baseText, isSurge, runsOutText, surgePace, type SurgePace } from "@/lib/product-surge";
 import { can } from "@/lib/permissions";
 import { getScope } from "@/lib/scope";
 import { storeHref } from "@/lib/store-links";
@@ -74,6 +75,12 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
 
   const plans = new Map(all.map((r) => [r, reorderPlan(r, supply, today)]));
   const planOf = (r: InventoryRow) => plans.get(r)!;
+  // se dispararon: venta de los últimos 3 días muy por encima de la de antes (lib/product-surge.ts)
+  const surges = new Map(all.flatMap((r) => {
+    const sp = surgePace(r.daily);
+    return isSurge(sp) ? [[r, sp] as const] : [];
+  }));
+  const surgeOf = (r: InventoryRow) => surges.get(r) ?? null;
   const level = pick("l") in REORDER_LEVEL ? (pick("l") as ReorderLevel) : undefined;
   const selKey = pick("p");
   const counts = Object.fromEntries(LEVEL_ORDER.map((k) => [k, all.filter((r) => planOf(r).level === k).length]));
@@ -153,7 +160,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                     <span className="need">Pedir {u(p.qty)}</span>
                     <span className="s">
                       <span className="pill" data-tone={REORDER_LEVEL[p.level].tone}>{whenLabel(p, today)}</span>
-                      {" "}{u(r.stock)} · vende {rate(p.demand)}/día · tarda {days(p.lead)}
+                      {" "}{u(r.stock)} · vende {rate(p.demand)}/día{surgeOf(r) && <> (<span className="inv-surge">se disparó a {rate(surgeOf(r)!.pace)}/día</span>)</>} · tarda {days(p.lead)}
                       {p.inTransit > 0 && <> · vienen {u(p.inTransit)}</>}
                       {showAccount && <> · {r.account_name}</>}
                     </span>
@@ -220,7 +227,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         ) : (
           <>
             <ul className="inv-cards only-sm">
-              {rows.map((r) => <Card key={keyOf(r)} r={r} p={planOf(r)} today={today} showAccount={showAccount} open={href({ p: keyOf(r) })} />)}
+              {rows.map((r) => <Card key={keyOf(r)} r={r} p={planOf(r)} hot={surgeOf(r)} today={today} showAccount={showAccount} open={href({ p: keyOf(r) })} />)}
             </ul>
             <div className="table-scroll not-sm">
               <table className="table inv-table">
@@ -239,7 +246,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                 <tbody>
                   {rows.map((r) => {
                     const p = planOf(r);
-                    const up = p.rate7 > p.rate14 * 1.2 && p.rate14 > 0;
+                    const hot = surgeOf(r);
+                    const up = !hot && p.rate7 > p.rate14 * 1.2 && p.rate14 > 0;
                     return (
                       <tr key={keyOf(r)} aria-selected={selKey === keyOf(r) || undefined}>
                         <td>
@@ -266,6 +274,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                         </td>
                         <td className="num">
                           {p.demand > 0 ? rate(p.demand) : <span className="subtle">0</span>}
+                          {hot && <SurgeNote s={hot} />}
                           {up && <div className="sub inv-up" title={`Últimos 7 días: ${rate(p.rate7)}/día · 14 días: ${rate(p.rate14)}/día`}>subiendo</div>}
                         </td>
                         <td className="num">
@@ -307,7 +316,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
 
       {sel && (
         <ProductDrawer
-          r={sel} p={planOf(sel)} today={today} closeHref={closeHref} canImports={can(user, "imports")}
+          r={sel} p={planOf(sel)} hot={surgeOf(sel)} today={today} closeHref={closeHref} canImports={can(user, "imports")}
           storeName={(id, name) => nameOf(sel.account_id, id, name)} storeLink={canStores ? (id) => storeHref(sel.account_id, id) : null}
         />
       )}
@@ -315,9 +324,10 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   );
 }
 
-function ProductDrawer({ r, p, today, closeHref, canImports, storeName, storeLink }: {
+function ProductDrawer({ r, p, hot, today, closeHref, canImports, storeName, storeLink }: {
   r: InventoryRow;
   p: ReorderPlan;
+  hot: SurgePace | null;
   today: string;
   closeHref: string;
   canImports: boolean;
@@ -341,6 +351,12 @@ function ProductDrawer({ r, p, today, closeHref, canImports, storeName, storeLin
             <span className="dot" data-tone={REORDER_LEVEL[p.level].tone} aria-hidden />
             {verdict(p, today)}
           </p>
+          {hot && (
+            <p className="rs-warn inv-surge-note">
+              Se disparó: {rate(hot.pace)} u./día en los últimos 3 días ({baseText(hot.base)}). A este ritmo {runsOutText(r.stock, r.stock / hot.pace)}.
+              {" "}Lo sugerido usa la venta de 7 y 14 días: si el salto sigue, hará falta más.
+            </p>
+          )}
           {p.gapDays !== null && p.gapDays > 0 && (
             <p className="rs-warn">Se agota {days(p.gapDays)} antes de que llegue lo pedido: conviene avisar a las tiendas que lo venden.</p>
           )}
@@ -366,7 +382,10 @@ function ProductDrawer({ r, p, today, closeHref, canImports, storeName, storeLin
                 <dt>Punto de pedido</dt>
                 <dd>{u(p.reorderPoint)} <span className="muted">· {rate(p.demand)} × {days(p.lead)} + colchón</span></dd>
                 <dt>Se agota</dt>
-                <dd>{p.level === "out" ? "ya está agotado" : `${dayLabel(p.stockoutOn!, today)} si no llega nada`}</dd>
+                <dd>
+                  {p.level === "out" ? "ya está agotado" : `${dayLabel(p.stockoutOn!, today)} si no llega nada`}
+                  {hot && p.level !== "out" && <span className="muted"> · con la venta de 7 y 14 días</span>}
+                </dd>
                 <dt>Sugerido</dt>
                 <dd>{u(p.qty)} <span className="muted">· cubre la reposición, el colchón y {REORDER.cover} días</span></dd>
               </>
@@ -464,7 +483,7 @@ function ProductDrawer({ r, p, today, closeHref, canImports, storeName, storeLin
   );
 }
 
-function Card({ r, p, today, showAccount, open }: { r: InventoryRow; p: ReorderPlan; today: string; showAccount: boolean; open: string }) {
+function Card({ r, p, hot, today, showAccount, open }: { r: InventoryRow; p: ReorderPlan; hot: SurgePace | null; today: string; showAccount: boolean; open: string }) {
   return (
     <li>
       <div className="top">
@@ -473,6 +492,7 @@ function Card({ r, p, today, showAccount, open }: { r: InventoryRow; p: ReorderP
       </div>
       {showAccount && <div className="sub">{r.account_name}</div>}
       <Spark days={r.daily} />
+      {hot && <SurgeNote s={hot} />}
       <dl>
         <div><dt>Existencia</dt><dd>{u(r.stock)}{r.exclusive > 0 && <span className="sub inv-split"> {fmtInt(r.public_stock)} disp. · {fmtInt(r.exclusive)} priv.</span>}</dd></div>
         <div><dt>Vende por día</dt><dd>{p.demand > 0 ? rate(p.demand) : "0"}</dd></div>
@@ -483,6 +503,15 @@ function Card({ r, p, today, showAccount, open }: { r: InventoryRow; p: ReorderP
         {p.needsOrder ? "Ya lo pedí" : "Ver detalle"}
       </Link>
     </li>
+  );
+}
+
+/** "se disparó · 92/día": la venta de los últimos 3 días contra la de antes. */
+function SurgeNote({ s }: { s: SurgePace }) {
+  return (
+    <div className="sub inv-surge" title={`Últimos 3 días: ${rate(s.pace)}/día · 2 semanas antes: ${rate(s.base)}/día`}>
+      se disparó · {rate(s.pace)}/día
+    </div>
   );
 }
 

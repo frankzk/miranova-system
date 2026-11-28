@@ -8,6 +8,16 @@ function inventoryStatus(args: Row, ctx: FixtureCtx) {
   const top = [...rows].filter((r) => r.out14 > 0).sort((a, b) => b.out14 - a.out14);
   if (top[0]) top[0].stock = 0;
   if (top[1]) top[1].stock = Math.max(1, Math.round((top[1].out14 / 14) * 3));
+  // productos que se dispararon (lib/product-surge.ts): Sovexa casi sin stock; MINI FAN con existencia y un traslado en camino
+  const surge = (name: string, last3: number[], stock: number) => {
+    const r = rows.find((x) => x.name.startsWith(name));
+    if (!r) return;
+    r.daily = [...r.daily.slice(0, 26).map((v: number) => Math.min(v, 2)), ...last3, 3];
+    r.out14 = r.daily.slice(-14).reduce((t: number, v: number) => t + v, 0);
+    r.stock = stock;
+  };
+  surge("Sovexa", [58, 81, 94], 40);
+  surge("MINI FAN", [22, 35, 41], 448);
   for (const r of rows) Object.assign(r, { public_stock: r.stock, exclusive: 0, exclusive_stores: [], exclusive_unknown: [] });
   // inventario privatizado: el tercero con más salida tiene unidades apartadas para dos tiendas y una más sin movimientos
   const t = top[2] ?? rows.find((r) => r !== top[0] && r !== top[1] && r.stock > 0);

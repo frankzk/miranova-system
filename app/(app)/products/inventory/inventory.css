@@ -17,6 +17,10 @@
 .inv-row .btn { grid-area: btn; }
 .inv-table td { vertical-align: middle; }
 .inv-table .inv-up { color: var(--warning); font-weight: 550; }
+/* se disparó: la venta de 3 días saltó (lib/product-surge.ts) */
+.inv-surge { color: var(--danger); font-weight: 600; white-space: nowrap; }
+.rs-warn.inv-surge-note { background: var(--danger-bg); color: var(--danger); }
+.inv-cards .inv-surge { margin-top: 2px; }
 .inv-table .inv-gap { color: var(--danger); font-weight: 550; }
 .inv-card-btn { margin-top: 10px; }
 

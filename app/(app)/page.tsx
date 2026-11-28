@@ -10,8 +10,11 @@ import { listAccounts } from "@/lib/accounts";
 import { requireUser } from "@/lib/auth";
 import { fmtInt, fmtLongDay, fmtMoney, fmtShort, todayIn } from "@/lib/format";
 import { attentionOrders, dashboardSummary, ownerAlerts, type RankRow } from "@/lib/queries";
+import { mergeAlerts } from "@/lib/alerts";
 import { exclusiveAlerts, privatizedByStore } from "@/lib/exclusive-idle";
 import { exclusiveIdle } from "@/lib/exclusive-idle-data";
+import { surgeAlerts } from "@/lib/product-surge";
+import { productSurges } from "@/lib/product-surge-data";
 import { activeStores, orderGrowth } from "@/lib/overview";
 import { getScope } from "@/lib/scope";
 import { can } from "@/lib/permissions";
@@ -34,7 +37,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const range = resolveRange(sp.r ?? sp.days, scope.tz, { from: sp.from, to: sp.to });
   const rq = rangeQuery(range);
   const here = rq ? `/?${rq}` : "/";
-  const [s, attention, dbAlerts, overview, growth, exclusive] = await Promise.all([
+  const [s, attention, dbAlerts, overview, growth, exclusive, surges] = await Promise.all([
     dashboardSummary({ account: scope.account, from: range.from, to: range.to, tz: scope.tz, bucket: range.bucket }),
     // órdenes con problemas: datos del cliente, solo con permiso de Órdenes
     canOrders ? attentionOrders(scope.account) : null,
@@ -52,12 +55,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
           return [];
         })
       : [],
+    // productos que se dispararon (venta de 3 días muy por encima de lo normal); si falla, Inicio sigue igual
+    productSurges(scope.account).catch((e) => {
+      console.error("product_surges", e);
+      return [];
+    }),
   ]);
-  // un aviso por cuenta con lo privatizado sin pautar, junto a los de la base, del más grave al menos grave
-  const exAlerts = exclusiveAlerts(privatizedByStore(exclusive), accounts);
-  const alerts = exAlerts.length
-    ? { total: dbAlerts.total + exAlerts.length, alerts: [...dbAlerts.alerts, ...exAlerts].sort((a, b) => a.severity - b.severity) }
-    : dbAlerts;
+  // un aviso por cuenta con lo privatizado sin pautar y uno por producto que se disparó, junto a los de la
+  // base, del más grave al menos grave
+  const alerts = mergeAlerts(dbAlerts, [...exclusiveAlerts(privatizedByStore(exclusive), accounts), ...surgeAlerts(surges, accounts)]);
 
   const snap = s.snapshot;
   const periodOrders = s.daily.reduce((t, d) => t + d.orders, 0);

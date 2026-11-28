@@ -2,14 +2,15 @@
 // en una línea legible con su enlace. Los umbrales viven en la migración 0009.
 
 import { fmtInt, fmtMoney, fmtShort } from "./format.ts";
+import { baseText, incomingText, rateText, runsOutText, storesText, type SurgeStore } from "./product-surge.ts";
 
 export type AlertKind =
   | "account_stalled" | "account_drop" | "account_growth"
   | "store_inactive" | "store_drop"
   | "product_growth" | "stock_rejections" | "product_delivery"
   | "stuck_orders" | "carrier_delivery" | "unpaid_late"
-  // calculada en el panel (lib/exclusive-idle.ts), no en owner_alerts
-  | "exclusive_idle";
+  // calculadas en el panel (lib/exclusive-idle.ts y lib/product-surge.ts), no en owner_alerts
+  | "exclusive_idle" | "product_surge";
 
 export type OwnerAlert = {
   kind: AlertKind;
@@ -48,6 +49,20 @@ export function visibleAlerts(data: OwnerAlerts, access: AlertAccess): OwnerAler
   const hidden = (a: OwnerAlert) => (!access.money && a.kind === "unpaid_late") || (!access.stores && a.kind === "exclusive_idle");
   const alerts = data.alerts.filter((a) => !hidden(a));
   return { total: Math.max(alerts.length, data.total - (data.alerts.length - alerts.length)), alerts };
+}
+
+/**
+ * Junta las alertas de la base con las que se calculan en el panel, de la más grave a la menos grave. Un
+ * producto que se disparó ya no repite su "producto en alza" (14 días) de la misma cuenta.
+ */
+export function mergeAlerts(data: OwnerAlerts, extra: readonly OwnerAlert[]): OwnerAlerts {
+  if (!extra.length) return data;
+  const surged = new Set(extra.filter((a) => a.kind === "product_surge").map((a) => `${a.account_id}:${String(a.data.product ?? "")}`));
+  const kept = data.alerts.filter((a) => !(a.kind === "product_growth" && surged.has(`${a.account_id}:${String(a.data.product ?? "")}`)));
+  return {
+    total: data.total - (data.alerts.length - kept.length) + extra.length,
+    alerts: [...kept, ...extra].sort((a, b) => a.severity - b.severity),
+  };
 }
 
 const TONE = { 1: "danger", 2: "warning", 3: "info" } as const;
@@ -152,6 +167,19 @@ export function describeAlert(a: OwnerAlert, tz?: string, access: AlertAccess = 
         detail: `${fmtInt(num(d.orders))} pedidos entregados hace más de 3 días que la plataforma aún no paga.`,
         href: inAccount(a.account_id, "/money"),
       };
+    case "product_surge": {
+      const stock = num(d.stock);
+      const refs = Array.isArray(d.refs) ? d.refs.map(str).filter(Boolean) : [];
+      const stores = Array.isArray(d.stores) ? (d.stores as SurgeStore[]).filter((s) => s && typeof s.name === "string") : [];
+      const who = storesText(stores.map((s) => ({ name: s.name, orders: num(s.orders) })), num(d.store_orders));
+      return {
+        ...base,
+        title: `${str(d.product)}: se disparó a ${rateText(num(d.pace))}${NBSP}u./día y ${runsOutText(stock, num(d.days_left))}`,
+        detail: [a.account, baseText(num(d.base)), `${fmtInt(stock)}${NBSP}u. en existencia`, incomingText(num(d.incoming), refs), who].filter(Boolean).join(" · ") + ".",
+        // abre el producto en Inventario, en su cuenta
+        href: products(inAccount(a.account_id, `/products/inventory?p=${encodeURIComponent(str(d.key))}`)),
+      };
+    }
     case "exclusive_idle": {
       const stores = num(d.stores);
       const stopped = num(d.stopped);

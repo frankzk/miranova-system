@@ -1,5 +1,6 @@
 import { importsDigest, STALE_DAYS, statusInfo, type DigestImport } from "./imports.ts";
 import { dayLabel, reorderPlan, shortDate, urgency, type InventoryRow, type ReorderPlan, type Supply } from "./inventory.ts";
+import { baseText, incomingText, rateText, runsOutText, storesText, type Surge } from "./product-surge.ts";
 
 // Resumen diario por correo de "qué pedir hoy": agotados, pedir hoy, pedir esta semana, pedidos
 // atrasados e importaciones (atrasadas, que llegan esta semana y sin avisar a la bodega).
@@ -10,7 +11,7 @@ export type Digest = {
   subject: string;
   html: string;
   text: string;
-  counts: { out: number; now: number; soon: number; late: number; imports: number };
+  counts: { out: number; now: number; soon: number; late: number; imports: number; surges: number };
   /** nada que pedir, ni pedidos atrasados, ni importaciones que mirar: no hace falta enviarlo */
   empty: boolean;
 };
@@ -48,7 +49,10 @@ function detail({ row: r, plan: p }: DigestLine): string {
   return parts.join(" · ");
 }
 
-export function restockDigest(rows: InventoryRow[], supply: Supply, today: string, link: string, imports: DigestImport[] = [], countryName: (c: string) => string = (c) => c): Digest {
+export function restockDigest(
+  rows: InventoryRow[], supply: Supply, today: string, link: string, imports: DigestImport[] = [], countryName: (c: string) => string = (c) => c,
+  surges: readonly Surge[] = [],
+): Digest {
   const lines = rows
     .map((row) => ({ row, plan: reorderPlan(row, supply, today) }))
     .sort((a, b) => urgency(a.plan) - urgency(b.plan) || b.plan.demand - a.plan.demand);
@@ -59,11 +63,12 @@ export function restockDigest(rows: InventoryRow[], supply: Supply, today: strin
   const late = lines.flatMap((l) => l.plan.open.filter((o) => o.status === "late" && !o.import).map((o) => ({ ...l, order: o })));
   const imp = importsDigest(imports, today);
   const impCount = new Set([...imp.late, ...imp.week, ...imp.unreported, ...imp.stale].map((i) => i.id)).size;
-  const counts = { out: out.length, now: now.length, soon: soon.length, late: late.length, imports: impCount };
-  const restockEmpty = !out.length && !now.length && !soon.length && !late.length;
+  const counts = { out: out.length, now: now.length, soon: soon.length, late: late.length, imports: impCount, surges: surges.length };
+  const restockEmpty = !out.length && !now.length && !soon.length && !late.length && !surges.length;
   const empty = restockEmpty && !impCount;
 
   const head = [
+    counts.surges && (counts.surges === 1 ? "1 producto se disparó" : `${counts.surges} productos se dispararon`),
     counts.out && plural(counts.out, "agotado", "agotados"),
     counts.now && `${counts.now} para pedir hoy`,
     counts.soon && `${counts.soon} esta semana`,
@@ -83,6 +88,14 @@ export function restockDigest(rows: InventoryRow[], supply: Supply, today: strin
   });
 
   const sections: { title: string; tone: string; items: { name: string; account: string; act: string; meta: string }[] }[] = [
+    {
+      title: "Se dispararon", tone: "#e5424d",
+      items: surges.map((x) => ({
+        name: x.name, account: x.account_name,
+        act: `${rateText(x.pace)} u./día en 3 días: ${runsOutText(x.stock, x.daysLeft)}`,
+        meta: [baseText(x.base), `${u(x.stock)} en existencia`, incomingText(x.incoming, x.refs), storesText(x.stores, x.storeOrders)].filter(Boolean).join(" · "),
+      })),
+    },
     { title: "Agotados", tone: "#e5424d", items: out.map((l) => ({ name: l.row.name, account: l.row.account_name, act: action(l, today), meta: detail(l) })) },
     { title: "Pedir hoy", tone: "#e5424d", items: now.map((l) => ({ name: l.row.name, account: l.row.account_name, act: action(l, today), meta: detail(l) })) },
     { title: "Pedir esta semana", tone: "#e5850b", items: soon.map((l) => ({ name: l.row.name, account: l.row.account_name, act: action(l, today), meta: detail(l) })) },
