@@ -11,10 +11,12 @@ import { PageHead, place, StatusPill } from "@/components/ui";
 import { listAccounts } from "@/lib/accounts";
 import { requirePermission } from "@/lib/auth";
 import { fmtInt, fmtMoney, fmtShort } from "@/lib/format";
-import { getOrder, groupCounts, listOrders, orderFacets, PAGE_SIZE, parseFilters, SORTS, type Sort } from "@/lib/queries";
+import { getOrder, groupCounts, listOrders, orderFacets, PAGE_SIZE, parseFilters, SORTS, warehouseCounts, type Sort } from "@/lib/queries";
 import { getScope } from "@/lib/scope";
 import { can } from "@/lib/permissions";
 import { dispatchDelayHours, GROUPS, groupById, LATE_DISPATCH_HOURS, waitLabel } from "@/lib/status";
+import { listPoints } from "@/lib/transfers-data";
+import { warehouseLabel, WAREHOUSES } from "@/lib/warehouses";
 
 export const metadata = { title: "Órdenes" };
 
@@ -28,18 +30,23 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const openId = typeof sp.order === "string" ? sp.order : null;
   if (openId && !/^[0-9a-f-]{36}$/i.test(openId)) notFound();
 
-  const [{ orders, count }, counts, facets, open] = await Promise.all([
+  const [{ orders, count }, counts, facets, open, byWarehouse, points] = await Promise.all([
     listOrders(f),
     groupCounts({ ...f, group: undefined }),
     orderFacets(scope.account),
     openId ? getOrder(openId) : Promise.resolve(null),
+    warehouseCounts(f),
+    listPoints(),
   ]);
+  // la bodega solo se ofrece (y se muestra en cada fila) donde despacha más de una: hoy, El Salvador
+  const showWarehouse = !!f.warehouse || WAREHOUSES.every((w) => byWarehouse[w.id] > 0);
+  const bodega = (warehouse: string | null, country?: string | null) => warehouseLabel(points, warehouse, country);
 
   const page = f.page ?? 1;
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const showAccount = !scope.account && accounts.length > 1;
 
-  const current = { group: f.group, stage: f.stage, q: f.q, status: f.status, dept: f.dept, product: f.product, dropshipper: f.dropshipper, carrier: f.carrier, from: f.from, to: f.to, sort: f.sort };
+  const current = { group: f.group, stage: f.stage, q: f.q, status: f.status, dept: f.dept, product: f.product, dropshipper: f.dropshipper, carrier: f.carrier, warehouse: f.warehouse, from: f.from, to: f.to, sort: f.sort };
   type Patch = Record<string, string | string[] | number | undefined | null>;
   const params = (patch: Patch) => {
     const p = new URLSearchParams();
@@ -138,9 +145,26 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </div>
       )}
 
+      {showWarehouse && (
+        <div className="stage-bar">
+          <nav className="segmented" aria-label="Bodega que despacha">
+            <Link href={url({ warehouse: undefined, page: undefined })} aria-current={!f.warehouse ? "page" : undefined}>
+              Todas las bodegas <span className="c">{fmtInt(WAREHOUSES.reduce((t, w) => t + byWarehouse[w.id], 0))}</span>
+            </Link>
+            {WAREHOUSES.map((w) => (
+              <Link key={w.id} href={url({ warehouse: w.id, page: undefined })} aria-current={f.warehouse === w.id ? "page" : undefined} title={w.hint}>
+                {bodega(w.id, scope.current?.country)} <span className="c">{fmtInt(byWarehouse[w.id])}</span>
+              </Link>
+            ))}
+          </nav>
+          <span className="hint">Bodega que despacha, según Drop. El Excel sale con la bodega elegida.</span>
+        </div>
+      )}
+
       <GetForm className="toolbar" role="search">
         {f.group && <input type="hidden" name="group" value={f.group} />}
         {f.stage && <input type="hidden" name="stage" value={f.stage} />}
+        {f.warehouse && <input type="hidden" name="warehouse" value={f.warehouse} />}
         <label className="input-icon search">
           <span className="sr-only">Buscar</span>
           <IconSearch />
@@ -185,15 +209,15 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               </>
             ) : (
               <>
-                <h3>{hasFilters || activeGroup ? "Nada con estos filtros" : "Aún no hay órdenes"}</h3>
+                <h3>{hasFilters || activeGroup || f.warehouse ? "Nada con estos filtros" : "Aún no hay órdenes"}</h3>
                 <p>
-                  {hasFilters || activeGroup
+                  {hasFilters || activeGroup || f.warehouse
                     ? "Prueba con otra búsqueda, quita algún filtro o cambia de pestaña."
                     : "Cuando tus cuentas sincronicen, las órdenes aparecerán aquí automáticamente."}
                 </p>
               </>
             )}
-            {(hasFilters || activeGroup) && <Link className="btn" href="/orders">Ver todas las órdenes</Link>}
+            {(hasFilters || activeGroup || f.warehouse) && <Link className="btn" href="/orders">Ver todas las órdenes</Link>}
           </div>
         ) : (
           <>
@@ -223,6 +247,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           <div className="sub nowrap">{fmtShort(o.ordered_at, o.accounts?.timezone)}</div>
                           {delay !== null && <div className="sub late nowrap">{waitLabel(delay)} sin despachar</div>}
                           {showAccount && o.accounts && <div className="sub nowrap">{o.accounts.name}</div>}
+                          {showWarehouse && o.warehouse && <div className="sub nowrap">{bodega(o.warehouse, o.accounts?.country)}</div>}
                         </td>
                         <td data-slot="customer">
                           <div className="strong clip" style={{ maxWidth: 200 }}>{o.customer_name ?? "—"}</div>
@@ -272,6 +297,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         <Drawer closeHref={closeHref} label={`Orden ${open.external_id}`}>
           <OrderDetailView
             o={open}
+            warehouse={bodega(open.warehouse, open.accounts?.country)}
             showPaid={can(user, "money")}
             showRaw={can(user, "accounts")}
             headControls={

@@ -424,7 +424,7 @@ export async function savePoint(_prev: TransferFormState, form: FormData): Promi
   const c = cleanPoint({
     name: field(form, "name"), country: field(form, "country"), city: field(form, "city"), goods: field(form, "goods"),
     is_origin: form.get("is_origin") === "1", is_destination: form.get("is_destination") === "1", accounts: form.getAll("accounts").map(String),
-    active: form.get("active") !== "0",
+    active: form.get("active") !== "0", drop_warehouse: field(form, "drop_warehouse"),
   });
   if (!c.ok) return fail(c.msg);
   const points = await listPoints();

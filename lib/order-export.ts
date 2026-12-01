@@ -25,11 +25,12 @@ const num = (v: number | string | null | undefined): number | null => {
 type ExportOrder = Pick<Order,
   | "external_id" | "shopify_order" | "ordered_at" | "status" | "dropshipper" | "customer_name" | "customer_phone"
   | "customer_email" | "department" | "city" | "address" | "reference_point" | "notes" | "carrier" | "tracking_number"
-  | "tracking_url" | "cod" | "total" | "vendor_amount" | "paid" | "currency" | "accounts" | "order_items">;
+  | "tracking_url" | "cod" | "total" | "vendor_amount" | "paid" | "currency" | "accounts" | "order_items"> & Partial<Pick<Order, "warehouse">>;
 
-export function orderExportRows(orders: ExportOrder[], opts: { paidCol: boolean }) {
+/** `bodega` da el nombre de la bodega que despacha cada orden (lib/warehouses.ts); sin él, la columna va vacía. */
+export function orderExportRows(orders: ExportOrder[], opts: { paidCol: boolean; bodega?: (o: ExportOrder) => string | null }) {
   const columns = [
-    { header: "Cuenta", width: 16 }, { header: "Orden", width: 16 }, { header: "Orden Shopify", width: 13 }, { header: "Fecha", width: 17 },
+    { header: "Cuenta", width: 16 }, { header: "Bodega", width: 20 }, { header: "Orden", width: 16 }, { header: "Orden Shopify", width: 13 }, { header: "Fecha", width: 17 },
     { header: "Estado", width: 18 }, { header: "Dropshipper", width: 24 }, { header: "Cliente", width: 24 }, { header: "Teléfono", width: 14 },
     { header: "Correo", width: 24 }, { header: "Departamento", width: 16 }, { header: "Ciudad", width: 18 }, { header: "Dirección", width: 40 },
     { header: "Punto de referencia", width: 28 }, { header: "Indicaciones", width: 28 }, { header: "Paquetera", width: 14 }, { header: "Guía", width: 16 },
@@ -42,7 +43,7 @@ export function orderExportRows(orders: ExportOrder[], opts: { paidCol: boolean 
   const rows: Cell[][] = [];
   for (const o of orders) {
     const base: Cell[] = [
-      o.accounts?.name, o.external_id, o.shopify_order, sortableDate(o.ordered_at, o.accounts?.timezone), o.status, o.dropshipper,
+      o.accounts?.name, opts.bodega?.(o) ?? null, o.external_id, o.shopify_order, sortableDate(o.ordered_at, o.accounts?.timezone), o.status, o.dropshipper,
       o.customer_name, o.customer_phone, o.customer_email, o.department, o.city, o.address, o.reference_point, o.notes,
       o.carrier, o.tracking_number, o.tracking_url, o.cod === null ? null : o.cod ? "Contra entrega" : "Prepagado",
     ];

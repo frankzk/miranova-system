@@ -33,6 +33,15 @@ test("una fila por producto, montos como números", () => {
   assert.equal(rows[0][col("Liquidada")], "No");
 });
 
+test("la bodega que despacha va junto a la cuenta", () => {
+  const sv = { ...order, warehouse: "vendor", accounts: { name: "Drop El Salvador", country: "SV", timezone: "America/El_Salvador" } };
+  const { columns, rows } = orderExportRows([sv, order], { paidCol: false, bodega: (o) => (o.warehouse === "vendor" ? "Bodega de Alex" : null) });
+  const col = columns.findIndex((c) => c.header === "Bodega");
+  assert.equal(col, 1);
+  assert.deepEqual([rows[0][col], rows[1][col], rows[2][col]], ["Bodega de Alex", "Bodega de Alex", null]);
+  assert.equal(orderExportRows([sv], { paidCol: false }).rows[0][col], null); // sin nombres, vacía
+});
+
 test("sin permiso de Dinero no va la columna Liquidada", () => {
   const { columns, rows } = orderExportRows([order], { paidCol: false });
   assert.equal(columns.some((c) => c.header === "Liquidada"), false);

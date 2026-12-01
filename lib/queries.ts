@@ -4,6 +4,7 @@ import { synced } from "./synced-cache";
 import type { OwnerAlerts } from "./alerts";
 import type { BusinessOverview } from "./business";
 import { groupById, lateDispatchCutoff, UNDISPATCHED_CODES } from "./status";
+import { isWarehouse, WAREHOUSES, type Warehouse } from "./warehouses";
 
 export type OrderItem = {
   product_name: string;
@@ -45,6 +46,8 @@ export type Order = {
   first_seen_at: string;
   updated_at: string;
   account_id: string | null;
+  /** bodega que la despacha según Drop: "boxful" o "vendor" (dirección propia); null si la plataforma no lo dice */
+  warehouse: string | null;
   accounts: { name: string; country: string; timezone: string } | null;
   order_items: OrderItem[];
 };
@@ -63,6 +66,8 @@ export type Filters = {
   dept?: string;
   /** órdenes que contienen este producto */
   product?: string;
+  /** bodega que despacha (lib/warehouses.ts) */
+  warehouse?: Warehouse;
   /** subetapa de Por despachar: "late" = con retraso de despacho (más de 36 h sin "Orden despachada") */
   stage?: "late";
   sort?: Sort;
@@ -102,6 +107,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     status: one("status"),
     dept: one("dept"),
     product: one("product"),
+    warehouse: [one("warehouse")].find(isWarehouse),
     stage: one("stage") === "late" ? "late" : undefined,
     sort: (Object.keys(SORTS) as Sort[]).find((k) => k === one("sort") && k !== "recent"),
     page: Math.max(1, Number(one("page") ?? 1) || 1),
@@ -116,7 +122,7 @@ const ORDER_EMBEDS = "accounts(name, country, timezone), order_items(product_nam
 const ORDER_COLUMNS =
   "id, external_id, shopify_order, status, dropshipper, customer_name, customer_email, customer_phone, department, city, address, " +
   "reference_point, notes, carrier, tracking_number, total, currency, ordered_at, first_seen_at, updated_at, account_id, status_code, " +
-  "tracking_url, label_url, shipping_cost, vendor_amount, vendor_net, cod, paid, store_id";
+  "tracking_url, label_url, shipping_cost, vendor_amount, vendor_net, cod, paid, store_id, warehouse";
 const ORDER_LIST_SELECT = `${ORDER_COLUMNS}, ${ORDER_EMBEDS}`;
 const ORDER_SELECT = `*, ${ORDER_EMBEDS}`;
 
@@ -131,6 +137,7 @@ function applyFilters<Q extends { eq: any; in: any; gte: any; lte: any; or: any 
   if (f.carrier) query = query.eq("carrier", f.carrier);
   if (f.dept) query = query.eq("department", f.dept);
   if (f.product) query = query.eq("pf.product_name", f.product);
+  if (f.warehouse) query = query.eq("warehouse", f.warehouse);
   if (f.from) query = query.gte("ordered_at", `${f.from}T00:00:00${HN_OFFSET}`);
   if (f.to) query = query.lte("ordered_at", `${f.to}T23:59:59${HN_OFFSET}`);
   if (f.q) {
@@ -146,6 +153,16 @@ function applyFilters<Q extends { eq: any; in: any; gte: any; lte: any; or: any 
   return query;
 }
 
+/** Pestaña (grupo), estado exacto y subetapa, más los filtros comunes. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function applyView<Q extends { eq: any; in: any; gte: any; lte: any; lt: any; or: any }>(query: Q, f: Filters): Q {
+  const group = groupById(f.group);
+  if (group) query = query.in("status_code", group.codes);
+  if (f.status) query = query.eq("status_code", f.status);
+  if (f.stage === "late") query = query.in("status_code", UNDISPATCHED_CODES).lt("ordered_at", lateDispatchCutoff().toISOString());
+  return applyFilters(query, f);
+}
+
 function filtered(f: Filters, count = false) {
   const sort = SORTS[f.sort ?? "recent"];
   let query = db()
@@ -154,11 +171,7 @@ function filtered(f: Filters, count = false) {
     .order(sort.col, { ascending: sort.asc, nullsFirst: false })
     .order("id", { ascending: sort.asc });
 
-  const group = groupById(f.group);
-  if (group) query = query.in("status_code", group.codes);
-  if (f.status) query = query.eq("status_code", f.status);
-  if (f.stage === "late") query = query.in("status_code", UNDISPATCHED_CODES).lt("ordered_at", lateDispatchCutoff().toISOString());
-  return applyFilters(query, f);
+  return applyView(query, f);
 }
 
 const sortItems = (o: Order): Order => ({
@@ -321,6 +334,21 @@ export async function groupCounts(f: Filters): Promise<Record<string, number>> {
     base(UNDISPATCHED_CODES, lateDispatchCutoff()).then((r) => ["late", r.count ?? 0] as const),
   ]);
   return Object.fromEntries(entries);
+}
+
+/**
+ * Cuántas órdenes despacha cada bodega con la vista actual (pestaña y filtros, sin el de bodega): para
+ * ofrecer el selector de bodega solo donde hay más de una.
+ */
+export async function warehouseCounts(f: Filters): Promise<Record<Warehouse, number>> {
+  const rest = { ...f, warehouse: undefined };
+  const entries = await Promise.all(
+    WAREHOUSES.map(async (w) => {
+      const q = db().from("orders").select(`id${f.product ? PRODUCT_EMBED : ""}` as "id", { count: "exact", head: true }).eq("warehouse", w.id);
+      return [w.id, (await applyView(q, rest)).count ?? 0] as const;
+    }),
+  );
+  return Object.fromEntries(entries) as Record<Warehouse, number>;
 }
 
 export type Product = {
