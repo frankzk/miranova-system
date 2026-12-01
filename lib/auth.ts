@@ -72,6 +72,14 @@ export async function authorizeAction(p?: Permission): Promise<ActionAuth> {
   return { ok: true, user: u };
 }
 
+/** Acciones del servidor: el usuario si tiene alguno de los permisos; si no, el mensaje para mostrar. */
+export async function authorizeActionAny(...ps: Permission[]): Promise<ActionAuth> {
+  const auth = await authorizeAction();
+  if (!auth.ok) return auth;
+  if (!ps.some((p) => can(auth.user, p))) return { ok: false, msg: `No tienes permiso de ${permissionLabel(ps[0])} para hacer esto.` };
+  return auth;
+}
+
 /** Rutas de API: el usuario, o la respuesta 401/403 que hay que devolver. */
 export async function authorizeRoute(...perms: Permission[]): Promise<SessionUser | Response> {
   const u = await currentUser();

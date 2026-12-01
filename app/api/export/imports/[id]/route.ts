@@ -4,7 +4,7 @@ import { countryByCode } from "@/lib/countries";
 import { todayIn } from "@/lib/format";
 import { allocationLabel, costKindLabel, counted, landedCosts, marginOf, receptionSummary, statusInfo, trackingUrl, transportLabel, type DropState } from "@/lib/imports";
 import { dropStates, getImport, salePrices } from "@/lib/imports-data";
-import { can } from "@/lib/permissions";
+import { can, IMPORTS_ANY } from "@/lib/permissions";
 import { buildXlsx, XLSX_TYPE, type Cell, type Sheet } from "@/lib/xlsx";
 
 // Una importación en Excel: resumen, productos (con su costo final por unidad y margen),
@@ -13,7 +13,7 @@ import { buildXlsx, XLSX_TYPE, type Cell, type Sheet } from "@/lib/xlsx";
 const r2 = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(n) ? null : Math.round(n * 100) / 100);
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await authorizeRouteAny("imports", "imports_view");
+  const user = await authorizeRouteAny(...IMPORTS_ANY);
   if (user instanceof Response) return user;
   const detail = await getImport((await params).id);
   if (!detail) return NextResponse.json({ error: "No existe" }, { status: 404 });

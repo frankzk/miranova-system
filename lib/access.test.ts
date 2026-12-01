@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hashPassword, makeSessionToken, readSessionToken, verifyPassword } from "./passwords.ts";
-import { can, effectivePermissions, importsAccess, normalizePermissions, passwordProblem, permissionFlags, ungrantable, USERNAME_RE } from "./permissions.ts";
+import {
+  can, comprasViews, effectivePermissions, importsAccess, normalizePermissions, passwordProblem, permissionFlags, toggleImports, transfersAccess, ungrantable, USERNAME_RE,
+} from "./permissions.ts";
 
 const UID = "11111111-2222-4333-8444-555555555555";
 const SECRET = "test-secret";
@@ -47,6 +49,44 @@ test("permisos del formulario: claves desconocidas fuera, editar tiendas incluye
   assert.equal(importsAccess({ is_owner: false, permissions: ["imports"] }), "edit");
   assert.equal(importsAccess({ is_owner: false, permissions: [] }), null);
   assert.equal(importsAccess({ is_owner: true, permissions: [] }), "edit");
+});
+
+test("solo Importaciones: ver o registrar, sin traslados, laboratorios ni proveedores", () => {
+  const user = (...permissions: string[]) => ({ is_owner: false, permissions });
+  // solo ver importaciones
+  assert.equal(importsAccess(user("imports_only_view")), "view");
+  assert.equal(transfersAccess(user("imports_only_view")), null);
+  assert.deepEqual(comprasViews(user("imports_only_view")), { imports: true, transfers: false, labs: false, suppliers: false });
+  // registrar importaciones
+  assert.equal(importsAccess(user("imports_only")), "edit");
+  assert.equal(transfersAccess(user("imports_only")), null);
+  assert.deepEqual(comprasViews(user("imports_only")), { imports: true, transfers: false, labs: false, suppliers: false });
+  // registrar importaciones y ver traslados
+  assert.equal(importsAccess(user("imports_only", "imports_view")), "edit");
+  assert.equal(transfersAccess(user("imports_only", "imports_view")), "view");
+  // Compras completo y el dueño ven todo
+  assert.deepEqual(comprasViews(user("imports")), { imports: true, transfers: true, labs: true, suppliers: true });
+  assert.deepEqual(comprasViews({ is_owner: true, permissions: [] }), { imports: true, transfers: true, labs: true, suppliers: true });
+  assert.deepEqual(comprasViews(user("orders")), { imports: false, transfers: false, labs: false, suppliers: false });
+
+  // el formulario guarda solo lo que hace falta
+  assert.deepEqual(normalizePermissions(["imports_only_view"]), ["imports_only_view"]);
+  assert.deepEqual(normalizePermissions(["imports_only", "imports_only_view"]), ["imports_only"]);
+  assert.deepEqual(normalizePermissions(["imports_view", "imports_only_view"]), ["imports_view"]);
+  assert.deepEqual(normalizePermissions(["imports_view", "imports_only"]), ["imports_view", "imports_only"]);
+  assert.deepEqual(normalizePermissions(["imports", "imports_only", "imports_only_view", "imports_view"]), ["imports"]);
+
+  // al marcar una casilla se desmarcan las que sobran
+  const sel = new Set(["imports_only_view", "orders"]);
+  sel.add("imports_only");
+  toggleImports(sel, "imports_only", true);
+  assert.deepEqual([...sel].sort(), ["imports_only", "orders"]);
+  sel.add("imports");
+  toggleImports(sel, "imports", true);
+  assert.deepEqual([...sel].sort(), ["imports", "orders"]);
+  sel.add("imports_only_view");
+  toggleImports(sel, "imports_only_view", true);
+  assert.deepEqual([...sel].sort(), ["imports_only_view", "orders"]);
 });
 
 test("solo se otorgan permisos que uno mismo tiene", () => {

@@ -8,7 +8,7 @@ import { PageHead } from "@/components/ui";
 import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
-import { can } from "@/lib/permissions";
+import { can, comprasViews } from "@/lib/permissions";
 import { byDestination, hasIssues, isLate, lineLabel, routeSummary, totals, transferStatus, TRANSFER_STATUSES, type TransferFull } from "@/lib/transfers";
 import { documentKinds, listPending, listPoints, listTransfers } from "@/lib/transfers-data";
 import { buildTransfer, createTransfer, settlePending } from "./actions";
@@ -160,7 +160,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
           </>
         }
       />
-      <ImportsSubnav money={money} full={edit} />
+      <ImportsSubnav money={money} views={comprasViews(user)} />
 
       {noPoints ? (
         <div className="empty">

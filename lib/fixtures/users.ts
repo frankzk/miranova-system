@@ -24,6 +24,8 @@ const app_users: Row[] = [
   },
   // Boxful: solo ve importaciones y traslados
   { ...base, id: "a0000000-0000-4000-8000-000000000006", username: "boxful", name: "Prueba Boxful", password_hash: hash("demo1234"), permissions: ["imports_view"], is_owner: false },
+  // solo ve importaciones (sin traslados, laboratorios ni proveedores)
+  { ...base, id: "a0000000-0000-4000-8000-000000000007", username: "importaciones", name: "Prueba Importaciones", password_hash: hash("demo1234"), permissions: ["imports_only_view"], is_owner: false },
 ];
 
 // app_settings: ajustes del panel (Ajustes → Correo); empieza vacío

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ImportFormState } from "@/components/import-forms";
-import { authorizeAction, type SessionUser } from "@/lib/auth";
+import { authorizeActionAny, type SessionUser } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import {
   importFileProblem, importFileType, IMPORT_FILE_TYPES, isAllocation, isCostKind, isDocKind, isImportFilePath, isImportStatus,
@@ -15,10 +15,10 @@ import { refreshTracking } from "@/lib/imports-tracking";
 import { integrationKey } from "@/lib/integrations";
 import { chargeAllocation, withMatches, wholeQty, type Proposal } from "@/lib/invoice";
 import { readInvoice } from "@/lib/invoice-ai";
-import { can } from "@/lib/permissions";
+import { can, IMPORTS_EDIT } from "@/lib/permissions";
 import { db } from "@/lib/supabase";
 
-// Importaciones: permiso Importaciones; costos, pagos, precios y documentos con montos (factura,
+// Importaciones: permiso Compras o Importaciones (IMPORTS_EDIT); costos, pagos, precios y documentos con montos (factura,
 // comprobante), además permiso Dinero. Montos en USD.
 
 const field = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -103,7 +103,7 @@ async function headerFields(form: FormData): Promise<{ ok: true; row: Record<str
 }
 
 export async function createImport(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const h = await headerFields(form);
   if (!h.ok) return fail(h.msg);
@@ -128,7 +128,7 @@ export async function createImport(_prev: ImportFormState, form: FormData): Prom
 }
 
 export async function updateImport(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");
@@ -143,7 +143,7 @@ export async function updateImport(_prev: ImportFormState, form: FormData): Prom
 }
 
 export async function setImportStatus(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");
@@ -162,7 +162,7 @@ export async function setImportStatus(_prev: ImportFormState, form: FormData): P
 }
 
 export async function setReported(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");
@@ -197,7 +197,7 @@ function itemNumbers(form: FormData, withMoney: boolean): { ok: true; row: Recor
 }
 
 export async function addImportItem(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");
@@ -259,7 +259,7 @@ export async function addImportItem(_prev: ImportFormState, form: FormData): Pro
  * pasa a "Recibido" si seguía en camino.
  */
 export async function saveReception(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");
@@ -303,7 +303,7 @@ export async function saveReception(_prev: ImportFormState, form: FormData): Pro
 
 /** Enlaza una línea nueva con un producto de Drop del país (para seguir su llegada e Inventario). */
 export async function linkImportItem(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const item = await itemOf(field(form, "item_id"));
   if (!item) return fail("Ese producto ya no está en la importación.");
@@ -334,7 +334,7 @@ async function itemOf(id: string): Promise<{ id: string; import_id: string; phot
 }
 
 export async function updateImportItem(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const item = await itemOf(field(form, "item_id"));
   if (!item) return fail("Ese producto ya no está en la importación.");
@@ -347,7 +347,7 @@ export async function updateImportItem(_prev: ImportFormState, form: FormData): 
 }
 
 export async function removeImportItem(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const item = await itemOf(field(form, "item_id"));
   if (!item) return fail("Ese producto ya no está en la importación.");
@@ -361,7 +361,7 @@ export async function removeImportItem(_prev: ImportFormState, form: FormData): 
 // ─── Costos y pagos (permiso Dinero) ───
 
 export async function addImportCost(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   if (!money(auth.user)) return fail("Los costos requieren el permiso de Dinero.");
   const imp = await importOf(field(form, "id"));
@@ -387,7 +387,7 @@ export async function addImportCost(_prev: ImportFormState, form: FormData): Pro
 }
 
 export async function removeImportCost(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   if (!money(auth.user)) return fail("Los costos requieren el permiso de Dinero.");
   const id = field(form, "cost_id");
@@ -402,7 +402,7 @@ export async function removeImportCost(_prev: ImportFormState, form: FormData): 
 }
 
 export async function addImportPayment(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   if (!money(auth.user)) return fail("Los pagos requieren el permiso de Dinero.");
   const imp = await importOf(field(form, "id"));
@@ -428,7 +428,7 @@ export async function addImportPayment(_prev: ImportFormState, form: FormData): 
 }
 
 export async function removeImportPayment(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   if (!money(auth.user)) return fail("Los pagos requieren el permiso de Dinero.");
   const id = field(form, "payment_id");
@@ -448,7 +448,7 @@ type Result<T = object> = ({ ok: true } & T) | { ok: false; msg: string };
 
 /** Enlace firmado para subir un documento (`docs`) o la foto de un producto nuevo (`items`). */
 export async function startImportUpload(importId: string, folder: "docs" | "items", kind: string, filename: string, type: string, size: number): Promise<Result<{ path: string; url: string; type: string }>> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   if (folder !== "docs" && folder !== "items") return { ok: false, msg: "Destino no válido." };
   if (folder === "docs" && (!isDocKind(kind) || (MONEY_DOCS.includes(kind) && !money(auth.user)))) return { ok: false, msg: "No puedes subir ese tipo de documento." };
@@ -468,7 +468,7 @@ export async function startImportUpload(importId: string, folder: "docs" | "item
 /** Registra un documento ya subido; toma tipo y tamaño de Storage. */
 /** `forPayment`: el comprobante que se adjunta al registrar un pago ya queda en el historial con el pago. */
 export async function registerImportDocument(importId: string, path: string, kind: string, filename: string, forPayment = false): Promise<Result<{ id: string }>> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   if (!isDocKind(kind) || (MONEY_DOCS.includes(kind) && !money(auth.user))) return { ok: false, msg: "No puedes subir ese tipo de documento." };
   const imp = await importOf(importId);
@@ -497,7 +497,7 @@ export async function registerImportDocument(importId: string, path: string, kin
 }
 
 export async function removeImportDocument(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const id = field(form, "doc_id");
   if (!UUID.test(id)) return fail("Ese documento ya no existe.");
@@ -514,7 +514,7 @@ export async function removeImportDocument(_prev: ImportFormState, form: FormDat
 
 /** Borra la importación con todo (productos, costos, pagos, documentos y archivos). */
 export async function deleteImport(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");
@@ -541,7 +541,7 @@ export async function deleteImport(_prev: ImportFormState, form: FormData): Prom
 
 /** "Actualizar ahora": pregunta por la guía de esta importación (a DHL directo si es DHL, si no a 17TRACK). */
 export async function refreshImportTracking(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");
@@ -558,7 +558,7 @@ const AI_MAX_BYTES = 20 * 1024 * 1024;
 
 /** Lee un documento (factura, proforma o packing list) con IA y devuelve la propuesta: no guarda nada. */
 export async function readInvoiceDocument(docId: string): Promise<{ ok: true; proposal: Proposal; model: string; existing: number; country: string } | { ok: false; msg: string }> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   if (!UUID.test(String(docId))) return { ok: false, msg: "Ese documento ya no existe." };
   const { data } = await db().from("import_documents").select("import_id, kind, storage_path, content_type, size_bytes").eq("id", docId).maybeSingle();
@@ -596,7 +596,7 @@ type InvoicePayload = {
 
 /** Agrega las líneas y cargos elegidos de la factura leída (campo payload, JSON). */
 export async function addInvoiceLines(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");

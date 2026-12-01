@@ -8,7 +8,7 @@ import { countryByCode } from "@/lib/countries";
 import { fmtInt, fmtMoney, todayIn } from "@/lib/format";
 import { lastMonths, monthlySpend, moneyInTransit, supplierStats, unitCostHistory } from "@/lib/import-reports";
 import { listSuppliers, reportData } from "@/lib/imports-data";
-import { can } from "@/lib/permissions";
+import { can, comprasViews } from "@/lib/permissions";
 import "../imports.css";
 
 export const metadata = { title: "Reportes de importaciones" };
@@ -33,7 +33,7 @@ export default async function ImportReportsPage() {
   return (
     <div className="page im-page">
       <PageHead title="Reportes de importaciones" sub="Dinero en camino, gasto por mes, cómo cambia el costo por unidad y cómo rinde cada proveedor · USD" />
-      <ImportsSubnav money />
+      <ImportsSubnav money views={comprasViews(user)} />
 
       <section className="metrics" aria-label="Resumen">
         <div className="metric">

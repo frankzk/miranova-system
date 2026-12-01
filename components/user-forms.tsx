@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useState } from "react";
 import { useSheet } from "./side-sheet";
 import { SubmitButton } from "./submit-button";
-import { MIN_PASSWORD, PERMISSIONS, type Permission } from "@/lib/permissions";
+import { MIN_PASSWORD, PERMISSIONS, toggleImports, type Permission } from "@/lib/permissions";
 
 export type FormState = { ok: boolean; msg: string } | null;
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
@@ -62,9 +62,8 @@ function PermissionChecks({ value, lockedPerms, allLocked }: { value: readonly s
     if (k === "stores" && !on) next.delete("stores_edit");
     if (k === "photos" && on) next.add("products");
     if (k === "products" && !on) next.delete("photos");
-    // Compras completo y "solo ver" se excluyen
-    if (k === "imports" && on) next.delete("imports_view");
-    if (k === "imports_view" && on) next.delete("imports");
+    // Compras y solo Importaciones (editar o ver): quita los que sobran
+    toggleImports(next, k, on);
     setSel(next);
   };
   return (

@@ -8,7 +8,7 @@ import { requirePermission } from "@/lib/auth";
 import { fmtInt, fmtMoney } from "@/lib/format";
 import { supplierStats } from "@/lib/import-reports";
 import { listSuppliers, reportData } from "@/lib/imports-data";
-import { can } from "@/lib/permissions";
+import { can, comprasViews } from "@/lib/permissions";
 import { deleteSupplier, saveSupplier } from "./actions";
 import "../imports.css";
 
@@ -33,7 +33,7 @@ export default async function SuppliersPage() {
           </SideSheet>
         }
       />
-      <ImportsSubnav money={money} />
+      <ImportsSubnav money={money} views={comprasViews(user)} />
 
       <div className="table-wrap">
         {suppliers.length === 0 ? (

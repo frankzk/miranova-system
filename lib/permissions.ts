@@ -10,6 +10,8 @@ export const PERMISSIONS = [
   { key: "photos", label: "Fotos", hint: "Subir y borrar fotos y videos reales de productos (verlas y descargarlas va con Productos)" },
   { key: "imports", label: "Compras", hint: "Importaciones y compras a laboratorios: productos, guías, documentos, reparto y estados (costos, precios y pagos, solo con Dinero)" },
   { key: "imports_view", label: "Compras (solo ver)", hint: "Ver importaciones y traslados con sus documentos, sin poder cambiar nada (por ejemplo, para Boxful). Sin laboratorios ni proveedores; costos y precios, solo con Dinero" },
+  { key: "imports_only", label: "Importaciones", hint: "Solo la sección Importaciones: registrar importaciones, sus productos, documentos, recepción y estados. Sin laboratorios, traslados ni proveedores; costos y pagos, solo con Dinero" },
+  { key: "imports_only_view", label: "Importaciones (solo ver)", hint: "Solo la sección Importaciones, sin poder cambiar nada. Sin laboratorios, traslados ni proveedores; costos y precios, solo con Dinero" },
   { key: "requests", label: "Solicitudes", hint: "Lo que piden las tiendas (producto, cantidad y países): verlas, cargarlas y cambiar su estado" },
   { key: "opportunities", label: "Oportunidades", hint: "Lista de a quién contactar y qué proponerle" },
   { key: "money", label: "Dinero", hint: "Página Dinero y liquidaciones: lo pendiente de liquidar y lo ya liquidado" },
@@ -39,9 +41,40 @@ export function can(u: Grantee | null | undefined, p: Permission): boolean {
   return u.is_owner || u.permissions.includes(p);
 }
 
-/** Compras: "edit" con el permiso completo, "view" con el de solo ver, o null. */
+/** Cualquiera de estos deja entrar a la sección Importaciones (Compras completo o solo importaciones, editar o ver). */
+export const IMPORTS_ANY: Permission[] = ["imports", "imports_view", "imports_only", "imports_only_view"];
+/** Estos dejan registrar y editar importaciones. */
+export const IMPORTS_EDIT: Permission[] = ["imports", "imports_only"];
+
+/** Importaciones: "edit" con Compras o Importaciones, "view" con alguno de solo ver, o null. */
 export function importsAccess(u: Grantee | null | undefined): "edit" | "view" | null {
+  return IMPORTS_EDIT.some((p) => can(u, p)) ? "edit" : IMPORTS_ANY.some((p) => can(u, p)) ? "view" : null;
+}
+
+/** Traslados: "edit" con Compras, "view" con Compras (solo ver), o null (los de solo importaciones no los ven). */
+export function transfersAccess(u: Grantee | null | undefined): "edit" | "view" | null {
   return can(u, "imports") ? "edit" : can(u, "imports_view") ? "view" : null;
+}
+
+/** Qué vistas de Compras ve: laboratorios, proveedores y reportes solo con Compras completo. */
+export function comprasViews(u: Grantee | null | undefined): { imports: boolean; transfers: boolean; labs: boolean; suppliers: boolean } {
+  const full = can(u, "imports");
+  return { imports: importsAccess(u) !== null, transfers: transfersAccess(u) !== null, labs: full, suppliers: full };
+}
+
+/**
+ * Al marcar un permiso de Compras en el formulario, quita los que sobran: Compras completo incluye todo;
+ * Importaciones incluye su "solo ver"; Compras (solo ver) incluye ver importaciones.
+ */
+export function toggleImports(sel: Set<string>, k: string, on: boolean): void {
+  if (!on) return;
+  const drop: Record<string, string[]> = {
+    imports: ["imports_view", "imports_only", "imports_only_view"],
+    imports_view: ["imports", "imports_only_view"],
+    imports_only: ["imports", "imports_only_view"],
+    imports_only_view: ["imports", "imports_view", "imports_only"],
+  };
+  for (const x of drop[k] ?? []) sel.delete(x);
 }
 
 /** Permisos efectivos (el dueño los tiene todos), en el orden de PERMISSIONS. */
@@ -62,8 +95,9 @@ export function normalizePermissions(values: readonly unknown[]): Permission[] {
   if (set.has("stores_edit")) set.add("stores");
   // subir fotos sin ver productos tampoco
   if (set.has("photos")) set.add("products");
-  // con Compras completo, "solo ver" sobra
-  if (set.has("imports")) set.delete("imports_view");
+  // con Compras completo sobran los demás de Compras; editar importaciones incluye verlas
+  if (set.has("imports")) for (const p of ["imports_view", "imports_only", "imports_only_view"] as const) set.delete(p);
+  if (set.has("imports_only") || set.has("imports_view")) set.delete("imports_only_view");
   return PERMISSION_KEYS.filter((p) => set.has(p));
 }
 

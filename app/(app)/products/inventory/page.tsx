@@ -15,7 +15,7 @@ import {
 } from "@/lib/inventory";
 import { inventoryStatus, inventorySupply } from "@/lib/inventory-data";
 import { baseText, isSurge, runsOutText, surgePace, type SurgePace } from "@/lib/product-surge";
-import { can } from "@/lib/permissions";
+import { can, importsAccess } from "@/lib/permissions";
 import { getScope } from "@/lib/scope";
 import { storeHref } from "@/lib/store-links";
 import { cancelRestockOrder, placeRestockOrder, saveLeadTime, sendDigestNow } from "./actions";
@@ -316,7 +316,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
 
       {sel && (
         <ProductDrawer
-          r={sel} p={planOf(sel)} hot={surgeOf(sel)} today={today} closeHref={closeHref} canImports={can(user, "imports")}
+          r={sel} p={planOf(sel)} hot={surgeOf(sel)} today={today} closeHref={closeHref} canImports={importsAccess(user) !== null}
           storeName={(id, name) => nameOf(sel.account_id, id, name)} storeLink={canStores ? (id) => storeHref(sel.account_id, id) : null}
         />
       )}
