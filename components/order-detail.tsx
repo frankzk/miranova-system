@@ -20,9 +20,11 @@ function timelineOf(raw: OrderDetail["raw"]): TimelineEntry[] {
  * `showPaid` (permiso Dinero) muestra si está liquidada; `showRaw` (permiso Cuentas), el JSON de la
  * plataforma, que trae la liquidación y más. Es componente de servidor: lo que no se muestra no llega al HTML.
  */
-export function OrderDetailView({ o, headControls, showPaid = false, showRaw = false }: {
+export function OrderDetailView({ o, headControls, warehouse, showPaid = false, showRaw = false }: {
   o: OrderDetail;
   headControls?: React.ReactNode;
+  /** nombre de la bodega que la despacha (lib/warehouses.ts), si se sabe */
+  warehouse?: string | null;
   showPaid?: boolean;
   showRaw?: boolean;
 }) {
@@ -98,6 +100,12 @@ export function OrderDetailView({ o, headControls, showPaid = false, showRaw = f
             <dd>{o.reference_point ?? "—"}</dd>
             <dt>Indicaciones</dt>
             <dd>{o.notes ?? <span className="muted">Sin indicaciones</span>}</dd>
+            {warehouse && (
+              <>
+                <dt>Bodega</dt>
+                <dd>{warehouse}</dd>
+              </>
+            )}
             <dt>Paquetera</dt>
             <dd>{o.carrier ? <span className="with-icon"><IconTruck />{o.carrier}</span> : "—"}</dd>
             <dt>Guía</dt>

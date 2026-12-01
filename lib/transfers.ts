@@ -5,6 +5,7 @@
 
 import { LAB_DESTINATIONS, labStatus, type LabPurchase } from "./lab-purchases.ts";
 import { norm, requestAllocation, requestItems, requestStatus, TO_SEND_STATUSES, type StoreRequest } from "./store-requests.ts";
+import { isWarehouse, type Warehouse } from "./warehouses.ts";
 
 export const TRANSFER_STATUSES = [
   { id: "preparing", label: "Preparando", tone: "neutral" },
@@ -53,6 +54,8 @@ export type TransferPoint = {
   is_destination: boolean;
   /** Cuentas de los repartos de Laboratorios que abastece (miranova_hn…). */
   accounts: string[];
+  /** Qué pedidos de Drop despacha: los de Boxful o los de dirección propia (lib/warehouses.ts); null = no se sabe. */
+  drop_warehouse?: Warehouse | null;
   active: boolean;
   position: number;
 };
@@ -481,7 +484,8 @@ export function cleanLine(
 /** Datos de una bodega (punto). */
 export function cleanPoint(input: {
   name?: string; country?: string; city?: string; goods?: string; is_origin?: boolean; is_destination?: boolean; accounts?: string[]; active?: boolean;
-}): { ok: true; row: Pick<TransferPoint, "name" | "country" | "city" | "goods" | "is_origin" | "is_destination" | "accounts" | "active"> } | { ok: false; msg: string } {
+  drop_warehouse?: string;
+}): { ok: true; row: Pick<TransferPoint, "name" | "country" | "city" | "goods" | "is_origin" | "is_destination" | "accounts" | "active"> & { drop_warehouse: Warehouse | null } } | { ok: false; msg: string } {
   const name = text(input.name, 80);
   if (!name) return { ok: false, msg: "Escribe el nombre de la bodega." };
   const country = (input.country ?? "").trim().toUpperCase();
@@ -495,6 +499,7 @@ export function cleanPoint(input: {
     row: {
       name, country, city: text(input.city, 60) || null, goods, is_origin: !!input.is_origin, is_destination: !!input.is_destination,
       accounts: [...new Set((input.accounts ?? []).filter((a) => valid.has(a)))], active: input.active !== false,
+      drop_warehouse: isWarehouse(input.drop_warehouse) ? input.drop_warehouse : null,
     },
   };
 }

@@ -159,8 +159,11 @@ test("formularios: datos del traslado, producto y bodega", () => {
   assert.equal((cleanLine({ dest_id: "alex_sv", name: "Crema", qty: "1" }, ctx) as { msg: string }).msg, "Elige a qué bodega va “Crema”.");
   assert.equal((cleanLine({ dest_id: "mireva_tgu", name: "Crema", qty: "0" }, ctx) as { msg: string }).msg, "La cantidad de “Crema” debe ser un número entero mayor que cero.");
   assert.deepEqual(cleanPoint({ name: " Bodega Norte ", country: "hn", goods: "import", is_destination: true, accounts: ["mireva_hn", "otra", "mireva_hn"] }), {
-    ok: true, row: { name: "Bodega Norte", country: "HN", city: null, goods: "import", is_origin: false, is_destination: true, accounts: ["mireva_hn"], active: true },
+    ok: true, row: { name: "Bodega Norte", country: "HN", city: null, goods: "import", is_origin: false, is_destination: true, accounts: ["mireva_hn"], active: true, drop_warehouse: null },
   });
+  // qué pedidos de Drop despacha: solo los dos tipos que Drop conoce
+  const drop = (v?: string) => (cleanPoint({ name: "Bodega de Alex", country: "SV", is_destination: true, drop_warehouse: v }) as { row: { drop_warehouse: string | null } }).row.drop_warehouse;
+  assert.deepEqual([drop("vendor"), drop("boxful"), drop(""), drop("otra")], ["vendor", "boxful", null, null]);
   assert.equal(pointCode("Bodega Norte", "HN", ["bodega_norte_hn"]), "bodega_norte_hn_2");
 });
 

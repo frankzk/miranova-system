@@ -58,7 +58,19 @@ const ACCOUNTS: Row[] = [
     // la sincronización falla: el saldo se quedó en la última lectura
     wallet_path: "/wallets/me", wallet_balance: 7424.94, wallet_at: new Date(Date.now() - 26 * 3_600_000).toISOString(), wallet_msg: null,
   },
+  {
+    // El Salvador despacha desde dos bodegas: la de Alex (suplementos) y Boxful (lo importado)
+    id: "33333333-3333-4333-8333-333333333333", name: "Drop El Salvador", platform: "soydrop", country: "SV", currency: "USD",
+    timezone: "America/El_Salvador", login_email: "proveedor@example.com", password_enc: "x", platform_ref: "r3",
+    platform_ref_name: "MIRANOVA SV", session_enc: null, orders_path: "/orders", geo: null, backfill_cursor: null, enabled: true,
+    last_sync_at: new Date(Date.now() - 6 * 60_000).toISOString(), last_sync_ok: true, last_sync_msg: "58 pedidos actualizados",
+    wallet_path: "/wallets/me", wallet_balance: 1930.4, wallet_at: new Date(Date.now() - 6 * 60_000).toISOString(), wallet_msg: null,
+    debug: null, created_at: "2026-09-26T00:00:00Z",
+  },
 ];
+const PLACES_SV = [["San Salvador", "San Salvador"], ["Santa Ana", "Santa Ana"], ["San Miguel", "San Miguel"], ["Soyapango", "San Salvador"]];
+/** Productos guardados en Boxful (lo importado); el resto sale de la bodega propia. */
+const IN_BOXFUL = new Set(["Cinturón sin Hebilla Pack de 5"]);
 
 function makeOrders(): Row[] {
   const out: Row[] = [];
@@ -91,7 +103,36 @@ function makeOrders(): Row[] {
       label_url: "https://example.com/guia.pdf", total, shipping_cost: 89, vendor_amount: vendor, vendor_net: +(vendor * 0.88).toFixed(2),
       cod: true, paid: st[0] === "4" ? rand() < 0.8 : false, currency: acc.currency, ordered_at: at.toISOString(),
       first_seen_at: at.toISOString(), updated_at: at.toISOString(),
+      warehouse: "boxful",
       raw: { orderInfo: { statusTimeline: [
+        { label: "Orden despachada", occurredAt: new Date(at.getTime() + 0.6 * DAY).toISOString() },
+        { label: st[1], occurredAt: new Date(at.getTime() + 2.1 * DAY).toISOString() },
+      ] } },
+      order_items: items,
+    });
+  }
+  // El Salvador va aparte (después de las demás, para no cambiar sus datos): cada orden sale de una sola bodega
+  const sv = ACCOUNTS[2];
+  for (let i = 0; i < 70; i++) {
+    const ageDays = Math.pow(rand(), 1.6) * 40;
+    const at = new Date(Date.now() - ageDays * DAY);
+    let st = weighted();
+    if (ageDays < 2 && (st[0] === "4" || st[0] === "8")) st = STATUSES[rand() < 0.5 ? 3 : 4];
+    const [city, dept] = pick(PLACES_SV);
+    const boxful = rand() < 0.35;
+    const p = boxful ? PRODUCTS[5] : PRODUCTS[1 + Math.floor(rand() * 4)];
+    const q = rand() < 0.25 ? 2 : 1;
+    const items = [{ product_name: p[0], quantity: q, price: +(p[1] * q * 0.04).toFixed(2), vendor_price: +(p[2] * q * 0.04).toFixed(2), sku: String(8668460 + (boxful ? 1 : 0)), image_url: null, position: 0 }];
+    out.push({
+      id: `00000000-0000-4000-8000-${String(1000 + i).padStart(12, "0")}`, account_id: sv.id, external_id: String(n + 104729 + i * 7919),
+      shopify_order: String(213000 + i), status: st[1], status_code: st[0], dropshipper: pick(SELLERS), customer_name: `${pick(FIRST)} ${pick(LAST)}`,
+      customer_email: `clientesv${i}@example.com`, customer_phone: `503 ${7000_0000 + Math.floor(rand() * 999_999)}`, department: dept, city,
+      address: "Colonia Escalón, casa esquinera", reference_point: null, notes: null, carrier: rand() < 0.6 ? "Xpress" : "Forza",
+      tracking_number: `FD${35972132 + i}`, tracking_url: "https://tracking.example.com", label_url: "https://example.com/guia.pdf",
+      total: items[0].price, shipping_cost: 3.5, vendor_amount: items[0].vendor_price, vendor_net: +(items[0].vendor_price * 0.88).toFixed(2),
+      cod: true, paid: st[0] === "4" ? rand() < 0.8 : false, currency: sv.currency, ordered_at: at.toISOString(), first_seen_at: at.toISOString(),
+      updated_at: at.toISOString(), warehouse: IN_BOXFUL.has(p[0]) ? "boxful" : "vendor",
+      raw: { hasBoxfulProducts: boxful, orderInfo: { statusTimeline: [
         { label: "Orden despachada", occurredAt: new Date(at.getTime() + 0.6 * DAY).toISOString() },
         { label: st[1], occurredAt: new Date(at.getTime() + 2.1 * DAY).toISOString() },
       ] } },
@@ -403,6 +444,26 @@ export function fixtureClient(): any {
         }
         const stores = [...per.values()].sort((a, b) => b.units - a.units || b.orders - a.orders);
         return { data: { units: stores.reduce((t, s) => t + s.units, 0), orders, stores }, error: null };
+      }
+      if (name === "pending_returns") {
+        const failed = ORDERS.filter((o) => GROUP[o.status_code] === "failed" && (!args.p_account || o.account_id === args.p_account));
+        const failedAt = (o: Row) => o.raw.orderInfo.statusTimeline[1].occurredAt as string;
+        const pending = failed.filter((o) => Number(o.external_id.slice(-3)) % 3 === 0);
+        const typical = ACCOUNTS.flatMap((a) => [...new Set(failed.filter((o) => o.account_id === a.id).map((o) => o.warehouse))].map((warehouse) => (
+          { account_id: a.id, warehouse, n: a.country === "HN" ? 240 : a.country === "SV" ? 60 : 9, p50: a.country === "SV" ? 10 : 0.9, p90: a.country === "SV" ? 20.6 : 5.1 }
+        )));
+        return {
+          data: {
+            rows: pending.map((o) => ({
+              id: o.id, account_id: o.account_id, external_id: o.external_id, dropshipper: o.dropshipper, carrier: o.carrier, tracking_number: o.tracking_number,
+              tracking_url: o.tracking_url, warehouse: o.warehouse, ordered_at: o.ordered_at, failed_at: failedAt(o),
+              items: o.order_items.map((i: Row) => ({ name: i.product_name, qty: i.quantity })),
+            })),
+            typical,
+            unknown: args.p_account && args.p_account !== ACCOUNTS[0].id ? {} : { [ACCOUNTS[0].id]: 4 },
+          },
+          error: null,
+        };
       }
       if (name === "owner_alerts") {
         const hn = ACCOUNTS[0];

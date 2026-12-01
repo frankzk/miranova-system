@@ -5,6 +5,8 @@ import { orderExportRows } from "@/lib/order-export";
 import { can } from "@/lib/permissions";
 import { listAllOrders, parseFilters } from "@/lib/queries";
 import { getScope } from "@/lib/scope";
+import { listPoints } from "@/lib/transfers-data";
+import { warehouseLabel } from "@/lib/warehouses";
 import { buildXlsx, XLSX_TYPE } from "@/lib/xlsx";
 
 // Exporta las órdenes con los mismos filtros de Órdenes y la cuenta activa, en Excel (.xlsx,
@@ -31,8 +33,8 @@ export async function GET(req: NextRequest) {
   }
   const scope = await getScope(await listAccounts());
   const filters = { ...parseFilters(sp), account: scope.account };
-  const orders = await listAllOrders(filters);
-  const { columns, rows } = orderExportRows(orders, { paidCol });
+  const [orders, points] = await Promise.all([listAllOrders(filters), listPoints()]);
+  const { columns, rows } = orderExportRows(orders, { paidCol, bodega: (o) => warehouseLabel(points, o.warehouse, o.accounts?.country) });
   const stamp = new Date().toISOString().slice(0, 10);
 
   if (req.nextUrl.searchParams.get("format") === "xlsx") {
