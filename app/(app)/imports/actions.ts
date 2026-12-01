@@ -7,7 +7,8 @@ import { authorizeActionAny, type SessionUser } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import {
   importFileProblem, importFileType, IMPORT_FILE_TYPES, isAllocation, isCostKind, isDocKind, isImportFilePath, isImportStatus,
-  allocationLabel, docKindLabel, isActive, MAX_IMPORT_FILE_BYTES, MONEY_DOCS, nextCode, PAYMENT_METHODS, receptionSummary, statusInfo, TRANSPORTS,
+  allocationLabel, customsStage, docKindLabel, isActive, isCustomsStage, MAX_IMPORT_FILE_BYTES, MONEY_DOCS, nextCode, PAYMENT_METHODS, receptionSummary, statusForCustoms,
+  statusInfo, TRANSPORTS,
   type EventKind,
 } from "@/lib/imports";
 import { IMPORT_BUCKET, isOwnSku, productChoices, removeFiles, signedUpload, storedFile } from "@/lib/imports-data";
@@ -15,7 +16,7 @@ import { refreshTracking } from "@/lib/imports-tracking";
 import { integrationKey } from "@/lib/integrations";
 import { chargeAllocation, withMatches, wholeQty, type Proposal } from "@/lib/invoice";
 import { readInvoice } from "@/lib/invoice-ai";
-import { can, IMPORTS_EDIT } from "@/lib/permissions";
+import { can, importAmounts, IMPORTS_CUSTOMS, IMPORTS_EDIT } from "@/lib/permissions";
 import { db } from "@/lib/supabase";
 
 // Importaciones: permiso Compras o Importaciones (IMPORTS_EDIT); costos, pagos, precios y documentos con montos (factura,
@@ -159,6 +160,33 @@ export async function setImportStatus(_prev: ImportFormState, form: FormData): P
   if (error) return fail(`No se pudo guardar: ${error.message}`);
   await logEvent(imp.id, auth.user.id, changed ? status : null, note);
   return done(imp.id, changed ? `Estado: ${statusInfo(status).label}.` : "Nota guardada.");
+}
+
+/**
+ * Paso del trámite de aduana (quien lo hace, con "Importaciones: aduana", o quien edita importaciones). Queda en el
+ * historial como novedad y, si la importación iba antes, pasa a "En aduana" o, con la carga liberada, a "Liberado".
+ */
+export async function setCustomsStage(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
+  const auth = await authorizeActionAny(...IMPORTS_CUSTOMS);
+  if (!auth.ok) return auth;
+  const imp = await importOf(field(form, "id"));
+  if (!imp) return fail("Esa importación ya no existe.");
+  if (imp.status === "cancelled") return fail("La importación está cancelada.");
+  const stage = field(form, "stage");
+  if (!isCustomsStage(stage)) return fail("Elige un paso de aduana.");
+  const note = field(form, "note").slice(0, 500) || null;
+  const { data: cur } = await db().from("imports").select("customs_stage").eq("id", imp.id).maybeSingle();
+  const changed = (cur as { customs_stage: string | null } | null)?.customs_stage !== stage;
+  if (!changed && !note) return fail("Ya está en ese paso.");
+  const status = changed ? statusForCustoms(imp.status, stage) : null;
+  const now = new Date().toISOString();
+  const patch: Record<string, unknown> = { customs_stage: stage, customs_at: now, updated_at: now };
+  if (status) patch.status = status;
+  const { error } = await db().from("imports").update(patch).eq("id", imp.id);
+  if (error) return fail(`No se pudo guardar: ${error.message}`);
+  const label = customsStage(stage)!.label;
+  await logEvent(imp.id, auth.user.id, status, `Aduana: ${label}${note ? ` · ${note}` : ""}`);
+  return done(imp.id, status ? `Aduana: ${label}. La importación pasó a "${statusInfo(status).label}".` : `Aduana: ${label}.`);
 }
 
 export async function setReported(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
@@ -448,10 +476,11 @@ type Result<T = object> = ({ ok: true } & T) | { ok: false; msg: string };
 
 /** Enlace firmado para subir un documento (`docs`) o la foto de un producto nuevo (`items`). */
 export async function startImportUpload(importId: string, folder: "docs" | "items", kind: string, filename: string, type: string, size: number): Promise<Result<{ path: string; url: string; type: string }>> {
-  const auth = await authorizeActionAny(...IMPORTS_EDIT);
+  // documentos: también quien hace la aduana; fotos de productos nuevos, solo quien edita importaciones
+  const auth = await authorizeActionAny(...(folder === "docs" ? IMPORTS_CUSTOMS : IMPORTS_EDIT));
   if (!auth.ok) return auth;
   if (folder !== "docs" && folder !== "items") return { ok: false, msg: "Destino no válido." };
-  if (folder === "docs" && (!isDocKind(kind) || (MONEY_DOCS.includes(kind) && !money(auth.user)))) return { ok: false, msg: "No puedes subir ese tipo de documento." };
+  if (folder === "docs" && (!isDocKind(kind) || (MONEY_DOCS.includes(kind) && !importAmounts(auth.user)))) return { ok: false, msg: "No puedes subir ese tipo de documento." };
   const imp = await importOf(importId);
   if (!imp) return { ok: false, msg: "Esa importación ya no existe." };
   const name = String(filename ?? "").slice(0, 200);
@@ -468,9 +497,9 @@ export async function startImportUpload(importId: string, folder: "docs" | "item
 /** Registra un documento ya subido; toma tipo y tamaño de Storage. */
 /** `forPayment`: el comprobante que se adjunta al registrar un pago ya queda en el historial con el pago. */
 export async function registerImportDocument(importId: string, path: string, kind: string, filename: string, forPayment = false): Promise<Result<{ id: string }>> {
-  const auth = await authorizeActionAny(...IMPORTS_EDIT);
+  const auth = await authorizeActionAny(...IMPORTS_CUSTOMS);
   if (!auth.ok) return auth;
-  if (!isDocKind(kind) || (MONEY_DOCS.includes(kind) && !money(auth.user))) return { ok: false, msg: "No puedes subir ese tipo de documento." };
+  if (!isDocKind(kind) || (MONEY_DOCS.includes(kind) && !importAmounts(auth.user))) return { ok: false, msg: "No puedes subir ese tipo de documento." };
   const imp = await importOf(importId);
   if (!imp) return { ok: false, msg: "Esa importación ya no existe." };
   if (!isImportFilePath(String(path ?? ""), imp.id, "docs")) return { ok: false, msg: "Ruta de archivo no válida." };
@@ -497,14 +526,14 @@ export async function registerImportDocument(importId: string, path: string, kin
 }
 
 export async function removeImportDocument(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeActionAny(...IMPORTS_EDIT);
+  const auth = await authorizeActionAny(...IMPORTS_CUSTOMS);
   if (!auth.ok) return auth;
   const id = field(form, "doc_id");
   if (!UUID.test(id)) return fail("Ese documento ya no existe.");
   const { data } = await db().from("import_documents").select("import_id, kind, storage_path, filename").eq("id", id).maybeSingle();
   if (!data) return fail("Ese documento ya no existe.");
   const doc = data as { import_id: string; kind: string; storage_path: string; filename: string | null };
-  if (MONEY_DOCS.includes(doc.kind as never) && !money(auth.user)) return fail("Ese documento requiere el permiso de Dinero.");
+  if (MONEY_DOCS.includes(doc.kind as never) && !importAmounts(auth.user)) return fail("Ese documento requiere el permiso de Dinero.");
   const { error } = await db().from("import_documents").delete().eq("id", id);
   if (error) return fail(`No se pudo borrar: ${error.message}`);
   await removeFiles([doc.storage_path]).catch(() => {});
@@ -512,9 +541,9 @@ export async function removeImportDocument(_prev: ImportFormState, form: FormDat
   return done(doc.import_id, "Documento borrado.");
 }
 
-/** Borra la importación con todo (productos, costos, pagos, documentos y archivos). */
+/** Borra la importación con todo (productos, costos, pagos, documentos y archivos). Solo con Compras completo. */
 export async function deleteImport(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
-  const auth = await authorizeActionAny(...IMPORTS_EDIT);
+  const auth = await authorizeActionAny("imports");
   if (!auth.ok) return auth;
   const imp = await importOf(field(form, "id"));
   if (!imp) return fail("Esa importación ya no existe.");

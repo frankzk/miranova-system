@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { authorizeRouteAny } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { todayIn } from "@/lib/format";
-import { allocationLabel, costKindLabel, counted, landedCosts, marginOf, receptionSummary, statusInfo, trackingUrl, transportLabel, type DropState } from "@/lib/imports";
+import { allocationLabel, costKindLabel, counted, customsStage, landedCosts, marginOf, receptionSummary, statusInfo, trackingUrl, transportLabel, type DropState } from "@/lib/imports";
 import { dropStates, getImport, salePrices } from "@/lib/imports-data";
-import { can, IMPORTS_ANY } from "@/lib/permissions";
+import { can, importAmounts, IMPORTS_ANY } from "@/lib/permissions";
 import { buildXlsx, XLSX_TYPE, type Cell, type Sheet } from "@/lib/xlsx";
 
 // Una importación en Excel: resumen, productos (con su costo final por unidad y margen),
@@ -19,6 +19,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!detail) return NextResponse.json({ error: "No existe" }, { status: 404 });
   const { imp, items, costs, payments } = detail;
   const money = can(user, "money");
+  // costos y pagos: con Dinero o Importaciones: aduana; precios de venta y márgenes, solo con Dinero
+  const amounts = importAmounts(user);
   const [prices, drop] = await Promise.all([salePrices(items), dropStates(items, todayIn())]);
   const landed = landedCosts(items, costs);
   const reception = receptionSummary(items);
@@ -45,6 +47,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     ["Llegada estimada", imp.eta],
     ["Llegó", imp.arrived_at],
     ["Reportada a la bodega", imp.reported_at ? imp.reported_at.slice(0, 10) : "No"],
+    ["Aduana", customsStage(imp.customs_stage)?.label ?? null],
     ["Unidades", landed.totals.units],
     ...(reception.started
       ? ([
@@ -54,7 +57,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
           ["Unidades buenas", reception.good],
         ] as Cell[][])
       : []),
-    ...(money
+    ...(amounts
       ? ([
           ["Costo de productos (USD)", r2(landed.totals.product)],
           ["Envío (USD)", r2(landed.totals.shipping)],
@@ -75,9 +78,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     return [
       i.name, i.sku, i.product_external_id ? "Catálogo" : "Nuevo", i.qty, i.unit_weight_kg,
       counted(i) ? i.received_qty : null, counted(i) ? i.damaged_qty : null, lc.good, i.received_note, dropText(drop.get(i.id)),
-      ...(money
-        ? [r2(i.unit_cost), r2(lc.unitParts.shipping), r2(lc.unitParts.import), r2(lc.unitParts.other), r2(lc.unit), r2(lc.total), r2(price), r2(m?.unit), m ? Math.round(m.pct * 1000) / 10 : null, r2(m?.total)]
-        : []),
+      ...(amounts ? [r2(i.unit_cost), r2(lc.unitParts.shipping), r2(lc.unitParts.import), r2(lc.unitParts.other), r2(lc.unit), r2(lc.total)] : []),
+      ...(money ? [r2(price), r2(m?.unit), m ? Math.round(m.pct * 1000) / 10 : null, r2(m?.total)] : []),
     ];
   });
 
@@ -88,10 +90,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       columns: [
         { header: "Producto", width: 40 }, { header: "SKU", width: 16 }, { header: "Origen", width: 10 }, { header: "Cantidad", width: 10 }, { header: "Peso por unidad (kg)", width: 12 },
         { header: "Llegaron", width: 10 }, { header: "Dañadas", width: 10 }, { header: "Buenas", width: 10 }, { header: "Nota de recepción", width: 28 }, { header: "Drop", width: 26 },
-        ...(money
+        ...(amounts
           ? [
               { header: "Costo proveedor por unidad (USD)", width: 14 }, { header: "Envío por unidad (USD)", width: 12 }, { header: "Importación por unidad (USD)", width: 13 },
               { header: "Adicionales por unidad (USD)", width: 13 }, { header: "Costo final por unidad buena (USD)", width: 16 }, { header: "Costo total de la línea (USD)", width: 14 },
+            ]
+          : []),
+        ...(money
+          ? [
               { header: "Precio de venta (USD)", width: 12 }, { header: "Margen por unidad (USD)", width: 12 }, { header: "Margen (%)", width: 10 }, { header: "Ganancia total (USD)", width: 13 },
             ]
           : []),
@@ -99,7 +105,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       rows: itemRows,
     },
   ];
-  if (money) {
+  if (amounts) {
     sheets.push(
       {
         name: "Costos",

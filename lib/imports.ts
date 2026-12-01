@@ -34,6 +34,40 @@ export const IN_DROP: ImportStatus[] = ["in_drop", "closed"];
 export const IN_MOTION: ImportStatus[] = ["transit", "customs", "released", "to_warehouse"];
 export const STALE_DAYS = 7;
 
+/**
+ * Trámite de aduana, paso por paso (lo actualiza quien lo hace: permiso "Importaciones: aduana"). Va aparte del
+ * estado de la importación, que solo avanza solo: al empezar el trámite pasa a "En aduana" y al liberarse la
+ * carga, a "Liberado" (nunca retrocede).
+ */
+export const CUSTOMS_STAGES = [
+  { id: "notified", label: "Notificación de importación recibida" },
+  { id: "docs_sent", label: "Documentación enviada" },
+  { id: "duca_ok", label: "DUCA preliminar aprobada" },
+  { id: "tax_due", label: "Pendiente de pago de impuestos" },
+  { id: "tax_paid", label: "Impuestos pagados" },
+  { id: "selective", label: "En proceso de selectivo aduanero" },
+  { id: "released", label: "Carga liberada" },
+  { id: "nationalized", label: "Nacionalización finalizada" },
+] as const;
+export type CustomsStage = (typeof CUSTOMS_STAGES)[number]["id"];
+export const isCustomsStage = (v: unknown): v is CustomsStage => CUSTOMS_STAGES.some((s) => s.id === v);
+/** El paso con su número ("3 de 8"), o null. */
+export function customsStage(id: string | null | undefined): { id: CustomsStage; label: string; n: number; of: number } | null {
+  const i = CUSTOMS_STAGES.findIndex((s) => s.id === id);
+  return i < 0 ? null : { id: CUSTOMS_STAGES[i].id, label: CUSTOMS_STAGES[i].label, n: i + 1, of: CUSTOMS_STAGES.length };
+}
+
+/** Orden del viaje: para avanzar el estado sin retroceder nunca. */
+const FLOW: ImportStatus[] = ["quote", "paid", "production", "ready", "transit", "customs", "released", "to_warehouse", "received", "in_drop", "closed"];
+
+/** Estado que toma la importación con ese paso de aduana: "En aduana" o "Liberado" si iba antes; si no, el mismo (null = no cambia). */
+export function statusForCustoms(status: string, stage: CustomsStage): ImportStatus | null {
+  const target: ImportStatus = stage === "released" || stage === "nationalized" ? "released" : "customs";
+  const at = FLOW.indexOf(status as ImportStatus);
+  if (at < 0) return null; // cancelada: no se toca
+  return at < FLOW.indexOf(target) ? target : null;
+}
+
 /** Pagada y con la llegada estimada vencida, sin haber llegado. */
 export const isLate = (imp: { status: string; eta: string | null }, today: string) =>
   isActive(imp.status) && imp.status !== "quote" && imp.eta !== null && imp.eta < today;
@@ -99,7 +133,9 @@ export const DOC_KINDS = [
   { id: "payment", label: "Comprobante de pago" },
   { id: "tracking", label: "Guía (AWB / BL)" },
   { id: "packing", label: "Packing list" },
-  { id: "customs", label: "Aduana (DUA / póliza)" },
+  { id: "customs", label: "Aduana (DUCA / póliza)" },
+  { id: "customs_tax", label: "Pago de impuestos" },
+  { id: "customs_fee", label: "Pago de servicios / traslado" },
   { id: "photo", label: "Foto" },
   { id: "other", label: "Otro" },
 ] as const;
@@ -107,12 +143,12 @@ export type DocKind = (typeof DOC_KINDS)[number]["id"];
 export const isDocKind = (v: unknown): v is DocKind => DOC_KINDS.some((k) => k.id === v);
 export const docKindLabel = (id: string) => DOC_KINDS.find((k) => k.id === id)?.label ?? id;
 /** Documentos con montos: solo los ve quien tiene permiso de Dinero. */
-export const MONEY_DOCS: DocKind[] = ["proforma", "invoice", "payment"];
+export const MONEY_DOCS: DocKind[] = ["proforma", "invoice", "payment", "customs_tax", "customs_fee"];
 /**
  * Los que además solo se pueden VER con Dinero. La factura comercial la ve todo Compras (también "solo ver":
  * Boxful la necesita para la aduana); subirla, borrarla o leerla con IA sigue siendo con Dinero.
  */
-export const PRIVATE_DOCS: DocKind[] = ["proforma", "payment"];
+export const PRIVATE_DOCS: DocKind[] = ["proforma", "payment", "customs_tax", "customs_fee"];
 
 /**
  * Lo imprescindible de cada importación, en orden de importancia: la factura comercial (subida
