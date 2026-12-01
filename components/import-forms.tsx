@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { registerImportDocument, startImportUpload } from "@/app/(app)/imports/actions";
 import { quickCreateSupplier, type SupplierOption } from "@/app/(app)/imports/suppliers/actions";
 import {
-  ALLOCATIONS, CARRIERS, COST_KINDS, DOC_KINDS, IMPORT_FILE_ACCEPT, IMPORT_STATUSES, importFileProblem, MONEY_DOCS, PAYMENT_METHODS, TRANSPORTS, type DocKind,
+  ALLOCATIONS, CARRIERS, COST_KINDS, CUSTOMS_STAGES, DOC_KINDS, IMPORT_FILE_ACCEPT, IMPORT_STATUSES, importFileProblem, MONEY_DOCS, PAYMENT_METHODS, TRANSPORTS, type DocKind,
 } from "@/lib/imports";
 import { IconCheck, IconCopy, IconUpload } from "./icons";
 import { useSheet } from "./side-sheet";
@@ -281,7 +281,30 @@ export function StatusForm({ action, importId, current }: { action: Action; impo
   );
 }
 
-export function ReportBox({ action, importId, reported, who, message }: { action: Action; importId: string; reported: string | null; who: string | null; message: string }) {
+/** Paso del trámite de aduana (lo actualiza quien hace la aduana). */
+export function CustomsForm({ action, importId, current }: { action: Action; importId: string; current: string | null }) {
+  const [state, run] = useActionState(action, null);
+  const next = CUSTOMS_STAGES[Math.min(CUSTOMS_STAGES.length - 1, CUSTOMS_STAGES.findIndex((s) => s.id === current) + 1)].id;
+  return (
+    <StickyForm state={state} action={run} className="im-status-form">
+      <input type="hidden" name="id" value={importId} />
+      <label className="field">
+        <span>Paso de aduana</span>
+        <select className="select" name="stage" defaultValue={next} key={current ?? "none"}>
+          {CUSTOMS_STAGES.map((s, i) => <option key={s.id} value={s.id}>{i + 1}. {s.label}</option>)}
+        </select>
+      </label>
+      <label className="field grow">
+        <span>Nota <span className="hint">opcional</span></span>
+        <input className="input" name="note" maxLength={500} placeholder="Ej.: selectivo rojo, revisión física mañana…" />
+      </label>
+      <SubmitButton className="btn" pending="Guardando…">Guardar</SubmitButton>
+      <Msg state={state} />
+    </StickyForm>
+  );
+}
+
+export function ReportBox({ action, importId, reported, who, message }:{ action: Action; importId: string; reported: string | null; who: string | null; message: string }) {
   const [state, run] = useActionState(action, null);
   const [copied, setCopied] = useState(false);
   const copy = async () => {

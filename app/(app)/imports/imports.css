@@ -229,3 +229,15 @@
 .im-where[data-phase="destination"]::before, .im-where[data-phase="delivered"]::before { background: var(--success-dot); }
 .im-where .sub { font-weight: 400; color: var(--ink-3); }
 .im-where-lg { display: flex; margin: 6px 0 2px; font-size: var(--t-sm); }
+
+/* aduana: el trámite paso por paso (lo actualiza quien hace la aduana) */
+.im-customs { display: grid; gap: 10px; }
+.im-customs-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--t-sm); }
+.im-customs-steps li { display: flex; align-items: center; gap: 8px; color: var(--ink-3); }
+.im-customs-steps .n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; border: 1px solid var(--line-strong); color: var(--ink-3); background: var(--bg-surface); }
+.im-customs-steps li[data-state="done"] { color: var(--ink-2); }
+.im-customs-steps li[data-state="done"] .n { background: var(--success-bg); border-color: var(--success-bg); color: var(--success); }
+.im-customs-steps li[data-state="now"] { color: var(--ink); font-weight: 600; }
+.im-customs-steps li[data-state="now"] .n { background: var(--accent); border-color: var(--accent); color: #fff; }
+.im-customs .im-status-form { border-top: 0; padding-top: 4px; }
+.im-customs-line { color: var(--ink-2); }

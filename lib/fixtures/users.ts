@@ -26,6 +26,8 @@ const app_users: Row[] = [
   { ...base, id: "a0000000-0000-4000-8000-000000000006", username: "boxful", name: "Prueba Boxful", password_hash: hash("demo1234"), permissions: ["imports_view"], is_owner: false },
   // solo ve importaciones (sin traslados, laboratorios ni proveedores)
   { ...base, id: "a0000000-0000-4000-8000-000000000007", username: "importaciones", name: "Prueba Importaciones", password_hash: hash("demo1234"), permissions: ["imports_only_view"], is_owner: false },
+  // hace la aduana de las importaciones: estados, documentos y lo pagado (sin precios de venta ni márgenes)
+  { ...base, id: "a0000000-0000-4000-8000-000000000008", username: "aduana", name: "Prueba Aduana", password_hash: hash("demo1234"), permissions: ["imports_customs"], is_owner: false },
 ];
 
 // app_settings: ajustes del panel (Ajustes → Correo); empieza vacío

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hashPassword, makeSessionToken, readSessionToken, verifyPassword } from "./passwords.ts";
 import {
-  can, comprasViews, effectivePermissions, importsAccess, normalizePermissions, passwordProblem, permissionFlags, toggleImports, transfersAccess, ungrantable, USERNAME_RE,
+  can, comprasViews, customsAccess, effectivePermissions, importAmounts, importsAccess, normalizePermissions, passwordProblem, permissionFlags, toggleImports, transfersAccess, ungrantable, USERNAME_RE,
 } from "./permissions.ts";
 
 const UID = "11111111-2222-4333-8444-555555555555";
@@ -87,6 +87,28 @@ test("solo Importaciones: ver o registrar, sin traslados, laboratorios ni provee
   sel.add("imports_only_view");
   toggleImports(sel, "imports_only_view", true);
   assert.deepEqual([...sel].sort(), ["imports_only_view", "orders"]);
+});
+
+test("Importaciones: aduana: ve lo pagado, actualiza la aduana y sube documentos; no edita ni ve precios de venta", () => {
+  const user = (...permissions: string[]) => ({ is_owner: false, permissions });
+  const tarek = user("imports_customs");
+  assert.equal(importsAccess(tarek), "view");
+  assert.equal(customsAccess(tarek), true);
+  assert.equal(importAmounts(tarek), true);
+  assert.equal(can(tarek, "money"), false);
+  assert.equal(transfersAccess(tarek), null);
+  assert.deepEqual(comprasViews(tarek), { imports: true, transfers: false, labs: false, suppliers: false });
+  // ver importaciones no da aduana ni montos; editarlas da aduana pero no montos (eso es Dinero)
+  assert.equal(customsAccess(user("imports_only_view")), false);
+  assert.equal(importAmounts(user("imports_only")), false);
+  assert.equal(customsAccess(user("imports_only")), true);
+  assert.equal(importAmounts(user("money")), true);
+  // con aduana sobra "solo ver"; marcar "solo ver" quita la aduana
+  assert.deepEqual(normalizePermissions(["imports_customs", "imports_only_view"]), ["imports_customs"]);
+  const sel = new Set(["imports_customs"]);
+  sel.add("imports_only_view");
+  toggleImports(sel, "imports_only_view", true);
+  assert.deepEqual([...sel], ["imports_only_view"]);
 });
 
 test("solo se otorgan permisos que uno mismo tiene", () => {

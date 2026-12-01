@@ -9,7 +9,7 @@ import { listAccounts } from "@/lib/accounts";
 import { requireAnyPermission } from "@/lib/auth";
 import { countryByCode, COUNTRIES } from "@/lib/countries";
 import { fmtInt, fmtMoney, todayIn } from "@/lib/format";
-import { ARRIVED, importChecklist, isActive, isLate, needsReport, staleDays, statusInfo, trackingUrl } from "@/lib/imports";
+import { ARRIVED, customsStage, importChecklist, isActive, isLate, needsReport, staleDays, statusInfo, trackingUrl } from "@/lib/imports";
 import { listImports, listSuppliers } from "@/lib/imports-data";
 import { trackPlace } from "@/lib/track-place";
 import { trackAlert, trackStatusInfo } from "@/lib/tracking17";
@@ -168,6 +168,9 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
                             </div>
                           );
                         })()}
+                        {customsStage(r.customs_stage) && isActive(r.status) && (
+                          <div className="sub im-customs-line">Aduana {customsStage(r.customs_stage)!.n}/{customsStage(r.customs_stage)!.of}: {customsStage(r.customs_stage)!.label}</div>
+                        )}
                         {stale !== null && <div className="sub im-warn-text">sin novedades hace {stale} días</div>}
                       </td>
                       <td className="num">{fmtInt(r.units)}<div className="sub">{r.lines} {r.lines === 1 ? "producto" : "productos"}</div></td>

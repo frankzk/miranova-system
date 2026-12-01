@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { IconDownload, IconExternal, IconPlus } from "@/components/icons";
 import {
   AddCostForm, AddItemForm, AddPaymentForm, DeleteImportForm, DocUpload, EditItemForm, ImportHeaderForm, LinkItemForm, ReceptionForm, RemoveButton,
-  ReportBox, StatusForm, TrackRefreshForm,
+  CustomsForm, ReportBox, StatusForm, TrackRefreshForm,
 } from "@/components/import-forms";
 import { InvoiceReader } from "@/components/invoice-reader";
 import { SideSheet } from "@/components/side-sheet";
@@ -13,7 +13,7 @@ import { requireAnyPermission } from "@/lib/auth";
 import { countryByCode, COUNTRIES } from "@/lib/countries";
 import { fmtInt, fmtMoney, todayIn } from "@/lib/format";
 import {
-  allInDrop, allocationLabel, costKindLabel, counted, docKindLabel, DOC_KINDS, INBOUND, isActive, landedCosts, marginOf, MONEY_DOCS, needsReport, PRIVATE_DOCS,
+  allInDrop, allocationLabel, costKindLabel, counted, CUSTOMS_STAGES, customsStage, docKindLabel, DOC_KINDS, INBOUND, isActive, landedCosts, marginOf, MONEY_DOCS, needsReport, PRIVATE_DOCS,
   isNews, receptionSummary, recoveryShare, staleDays, STALE_DAYS, statusInfo, TRACKED_STATUSES, trackingUrl, transportLabel, whatsappMessage, type DropState,
   type ImportStatus,
 } from "@/lib/imports";
@@ -22,10 +22,10 @@ import { available, carrierOf, PROVIDER_LABEL, trackingKeys, trackingProvider } 
 import { integrationKey } from "@/lib/integrations";
 import { trackPlace } from "@/lib/track-place";
 import { trackAlert, trackStatusInfo } from "@/lib/tracking17";
-import { can, importsAccess, IMPORTS_ANY } from "@/lib/permissions";
+import { can, customsAccess, importAmounts, importsAccess, IMPORTS_ANY } from "@/lib/permissions";
 import {
   addImportCost, addImportItem, addImportPayment, deleteImport, linkImportItem, removeImportCost, removeImportDocument, removeImportItem,
-  addInvoiceLines, refreshImportTracking, removeImportPayment, saveReception, setImportStatus, setReported, updateImport, updateImportItem,
+  addInvoiceLines, refreshImportTracking, removeImportPayment, saveReception, setCustomsStage, setImportStatus, setReported, updateImport, updateImportItem,
 } from "../actions";
 import "../imports.css";
 
@@ -42,9 +42,13 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
   const detail = await getImport(id);
   if (!detail) notFound();
   const { imp, items, costs, docs, payments, events, people } = detail;
+  // precios de venta, márgenes y ganancia: con Dinero; costos, pagos y sus comprobantes: también con Importaciones: aduana
   const money = can(user, "money");
+  const amounts = importAmounts(user);
   // con "Compras (solo ver)" se ve todo igual, sin botones para cambiar nada
   const edit = importsAccess(user) === "edit";
+  // paso de aduana y documentos: también quien hace la aduana
+  const customs = customsAccess(user);
   const today = todayIn();
   const [prices, { choices, foreign }, drop, suppliers, trackKey, aiKey] = await Promise.all([
     salePrices(items), edit ? catalogChoices(imp.dest_country) : Promise.resolve({ choices: [], foreign: [] }), dropStates(items, today), listSuppliers(),
@@ -60,8 +64,8 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
   const place = tracked ? trackPlace({ status: tracked.track_status, location: tracked.track_location }, imp) : null;
   const trackable = Boolean(imp.tracking_number) && TRACKED_STATUSES.includes(imp.status as ImportStatus);
   const stale = staleDays(imp, events.find((e) => isNews(e.kind))?.at ?? null, today);
-  // costos y pagos del historial: solo con permiso de Dinero
-  const history = events.filter((e) => money || e.kind !== "money");
+  // costos y pagos del historial: solo con permiso de Dinero o de aduana
+  const history = events.filter((e) => amounts || e.kind !== "money");
   const supplier = imp.supplier_id ? suppliers.find((x) => x.id === imp.supplier_id) : undefined;
 
   const landed = landedCosts(items, costs);
@@ -84,7 +88,11 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
     return t + (m?.total ?? 0);
   }, 0);
   const recovery = priced ? recoveryShare(landed.totals.total, revenue) : null;
-  const visibleDocs = docs.filter((d) => money || !PRIVATE_DOCS.includes(d.kind));
+  const visibleDocs = docs.filter((d) => amounts || !PRIVATE_DOCS.includes(d.kind));
+  // la guía más reciente, para bajarla con un clic
+  const guide = [...docs].reverse().find((d) => d.kind === "tracking");
+  const cs = customsStage(imp.customs_stage);
+  const showCustoms = Boolean(cs) || (customs && isActive(imp.status) && imp.status !== "quote");
   const docName = new Map(docs.map((d) => [d.id, d]));
   const alert = needsReport(imp, today);
   const late = isActive(imp.status) && imp.eta !== null && imp.eta < today;
@@ -105,15 +113,18 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
           {" "}· {imp.origin ?? "Origen sin indicar"} → <b>{country}</b> · {transportLabel(imp.transport)}
         </>}
         actions={<>
+          {guide && <a className="btn" href={`/api/imports/doc/${guide.id}?dl=1`} title={guide.filename ?? "Guía"}><IconDownload /> Guía</a>}
           <a className="btn" href={`/api/export/imports/${imp.id}`} download title="Descargar la importación en Excel"><IconDownload /> Excel</a>
           {edit && (
             <>
               <SideSheet trigger="Editar datos" title={`Editar ${imp.code}`} sub="Proveedor, país, transporte, guía y fechas">
                 <ImportHeaderForm action={updateImport} v={imp} countries={countries} suppliers={suppliers.map((x) => ({ id: x.id, name: x.name, origin: x.origin }))} />
               </SideSheet>
-              <SideSheet trigger="Eliminar" triggerClass="btn btn-ghost btn-danger" title={`Eliminar ${imp.code}`}>
-                <DeleteImportForm action={deleteImport} importId={imp.id} />
-              </SideSheet>
+              {can(user, "imports") && (
+                <SideSheet trigger="Eliminar" triggerClass="btn btn-ghost btn-danger" title={`Eliminar ${imp.code}`}>
+                  <DeleteImportForm action={deleteImport} importId={imp.id} />
+                </SideSheet>
+              )}
             </>
           )}
         </>}
@@ -126,18 +137,22 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
           <span className="value">{fmtInt(landed.totals.units)} u.</span>
           <span className="foot">{reception.started ? `${fmtInt(reception.good)} buenas al recibir` : `${items.length} ${items.length === 1 ? "producto" : "productos"}`}</span>
         </div>
-        {money ? (
+        {amounts ? (
           <>
             <div className="metric">
               <span className="label">Costo total</span>
               <span className="value">{usd(landed.totals.total)}</span>
               <span className="foot">Costo promedio {usd(landed.totals.good ? landed.totals.total / landed.totals.good : 0)} por unidad{reception.started ? " buena" : ""}</span>
             </div>
-            <div className="metric" data-alert={priced && profit < 0 ? true : undefined}>
-              <span className="label">Ganancia esperada</span>
-              <span className="value">{priced ? usd(profit) : "—"}</span>
-              <span className="foot">{priced ? (recovery !== null ? `Recuperas lo invertido al vender el ${pct(Math.min(recovery, 9.99))} de las unidades` : "") : "Falta el precio de venta de algún producto"}</span>
-            </div>
+            {money ? (
+              <div className="metric" data-alert={priced && profit < 0 ? true : undefined}>
+                <span className="label">Ganancia esperada</span>
+                <span className="value">{priced ? usd(profit) : "—"}</span>
+                <span className="foot">{priced ? (recovery !== null ? `Recuperas lo invertido al vender el ${pct(Math.min(recovery, 9.99))} de las unidades` : "") : "Falta el precio de venta de algún producto"}</span>
+              </div>
+            ) : (
+              <div className="metric"><span className="label">Guía</span><span className="value sm">{imp.tracking_number ?? "—"}</span><span className="foot">{imp.carrier ?? ""}</span></div>
+            )}
             <div className="metric">
               <span className="label">Pagado</span>
               <span className="value">{usd(paid)}</span>
@@ -222,6 +237,27 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
             <ReportBox action={setReported} importId={imp.id} reported={imp.reported_at} who={imp.reported_by ? people[imp.reported_by] ?? null : null} message={message} />
           </div>
         </section>}
+        {showCustoms && (
+          <section className="panel" aria-labelledby="im-customs">
+            <div className="panel-head">
+              <h2 id="im-customs">Aduana</h2>
+              <span className="aside">{cs ? `Paso ${cs.n} de ${cs.of}${imp.customs_at ? ` · ${when(imp.customs_at)}` : ""}` : "Sin empezar"}</span>
+            </div>
+            <div className="panel-body im-customs">
+              <ol className="im-customs-steps">
+                {CUSTOMS_STAGES.map((s, i) => (
+                  <li key={s.id} data-state={!cs ? "todo" : i + 1 < cs.n ? "done" : i + 1 === cs.n ? "now" : "todo"}>
+                    <span className="n" aria-hidden>{i + 1}</span>
+                    <span>{s.label}</span>
+                    {cs && i + 1 === cs.n && <span className="sr-only"> (paso actual)</span>}
+                  </li>
+                ))}
+              </ol>
+              {customs && imp.status !== "cancelled" && <CustomsForm action={setCustomsStage} importId={imp.id} current={imp.customs_stage ?? null} />}
+            </div>
+          </section>
+        )}
+
       </div>
 
       {/* productos */}
@@ -244,8 +280,8 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                   <th>Producto</th>
                   <th className="r">Cantidad</th>
                   <th>Llegada</th>
-                  {money && <th className="r">Costo proveedor</th>}
-                  {money && <th className="r">Costo final por unidad</th>}
+                  {amounts && <th className="r">Costo proveedor</th>}
+                  {amounts && <th className="r">Costo final por unidad</th>}
                   {money && <th className="r hide-md">Precio de venta</th>}
                   {money && <th className="r">Margen</th>}
                   <th />
@@ -284,8 +320,8 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                           </SideSheet>
                         )}
                       </td>
-                      {money && <td className="num">{usd(i.unit_cost)}</td>}
-                      {money && (
+                      {amounts && <td className="num">{usd(i.unit_cost)}</td>}
+                      {amounts && (
                         <td className="num strong" title={`Producto ${usd(lc.unitParts.product)} + envío ${usd(lc.unitParts.shipping)} + importación ${usd(lc.unitParts.import)} + adicionales ${usd(lc.unitParts.other)}`}>
                           {usd(lc.unit)}
                           <div className="sub">+{usd(lc.unit - lc.unitParts.product)} de envío e importación</div>
@@ -312,7 +348,7 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                   );
                 })}
               </tbody>
-              {money && (
+              {amounts && (
                 <tfoot>
                   <tr>
                     <td className="strong">Total</td>
@@ -320,8 +356,8 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                     <td />
                     <td className="num">{usd(landed.totals.product)}</td>
                     <td className="num strong">{usd(landed.totals.total)}</td>
-                    <td className="hide-md" />
-                    <td className="num strong">{priced ? usd(profit) : ""}</td>
+                    {money && <td className="hide-md" />}
+                    {money && <td className="num strong">{priced ? usd(profit) : ""}</td>}
                     <td />
                   </tr>
                 </tfoot>
@@ -329,7 +365,7 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
             </table>
           </div>
         )}
-        {money && landed.notes.map((n) => <p key={n} className="im-note">{n}</p>)}
+        {amounts && landed.notes.map((n) => <p key={n} className="im-note">{n}</p>)}
       </section>
 
       {/* recepción */}
@@ -404,7 +440,7 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
         </section>
       )}
 
-      {money && (
+      {amounts && (
         <div className="im-two">
           <section className="panel" aria-labelledby="im-costs">
             <div className="panel-head"><h2 id="im-costs">Costos</h2><span className="aside">USD · se reparten entre los productos</span></div>
@@ -423,12 +459,12 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                       <span className="tag">{costKindLabel(c.kind)}</span>
                       <span className="grow">{c.label}<span className="sub"> · {allocationLabel(c.allocation)}{c.allocation === "item" ? `: ${items.find((i) => i.id === c.item_id)?.name ?? "—"}` : ""}</span></span>
                       <span className="num strong">{usd(c.amount)}</span>
-                      {edit && <RemoveButton action={removeImportCost} name="cost_id" value={c.id} confirmText={`¿Quitar el costo "${c.label}"?`} />}
+                      {edit && money && <RemoveButton action={removeImportCost} name="cost_id" value={c.id} confirmText={`¿Quitar el costo "${c.label}"?`} />}
                     </li>
                   ))}
                 </ul>
               )}
-              {edit && <AddCostForm action={addImportCost} importId={imp.id} items={items.map((i) => ({ id: i.id, name: i.name }))} />}
+              {edit && money && <AddCostForm action={addImportCost} importId={imp.id} items={items.map((i) => ({ id: i.id, name: i.name }))} />}
             </div>
           </section>
 
@@ -444,13 +480,13 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                         <span className="nowrap">{day(p.paid_at)}</span>
                         <span className="grow">{p.method}{p.note && <span className="sub"> · {p.note}</span>}{d && <> · <a href={`/api/imports/doc/${d.id}`} target="_blank" rel="noreferrer">comprobante</a></>}</span>
                         <span className="num strong">{usd(p.amount)}</span>
-                        {edit && <RemoveButton action={removeImportPayment} name="payment_id" value={p.id} confirmText="¿Quitar este pago?" />}
+                        {edit && money && <RemoveButton action={removeImportPayment} name="payment_id" value={p.id} confirmText="¿Quitar este pago?" />}
                       </li>
                     );
                   })}
                 </ul>
               )}
-              {edit && <AddPaymentForm action={addImportPayment} importId={imp.id} />}
+              {edit && money && <AddPaymentForm action={addImportPayment} importId={imp.id} />}
             </div>
           </section>
         </div>
@@ -472,12 +508,12 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                       </SideSheet>
                     )}
                     <a className="btn btn-ghost btn-sm" href={`/api/imports/doc/${d.id}?dl=1`} aria-label={`Descargar ${d.filename ?? "archivo"}`}><IconDownload /></a>
-                    {edit && (money || !MONEY_DOCS.includes(d.kind)) && <RemoveButton action={removeImportDocument} name="doc_id" value={d.id} label="Borrar" confirmText={`¿Borrar ${d.filename ?? "el archivo"}?`} />}
+                    {customs && (amounts || !MONEY_DOCS.includes(d.kind)) && <RemoveButton action={removeImportDocument} name="doc_id" value={d.id} label="Borrar" confirmText={`¿Borrar ${d.filename ?? "el archivo"}?`} />}
                   </li>
                 ))}
               </ul>
             )}
-            {edit && <DocUpload importId={imp.id} money={money} />}
+            {customs && <DocUpload importId={imp.id} money={amounts} />}
           </div>
         </section>
 

@@ -12,6 +12,7 @@ export const PERMISSIONS = [
   { key: "imports_view", label: "Compras (solo ver)", hint: "Ver importaciones y traslados con sus documentos, sin poder cambiar nada (por ejemplo, para Boxful). Sin laboratorios ni proveedores; costos y precios, solo con Dinero" },
   { key: "imports_only", label: "Importaciones", hint: "Solo la sección Importaciones: registrar importaciones, sus productos, documentos, recepción y estados. Sin laboratorios, traslados ni proveedores; costos y pagos, solo con Dinero" },
   { key: "imports_only_view", label: "Importaciones (solo ver)", hint: "Solo la sección Importaciones, sin poder cambiar nada. Sin laboratorios, traslados ni proveedores; costos y precios, solo con Dinero" },
+  { key: "imports_customs", label: "Importaciones: aduana", hint: "Ver las importaciones con lo pagado y sus costos, actualizar su estado de aduana y adjuntar documentos (guía, DUCA, impuestos y servicios). Sin precios de venta ni márgenes; sin laboratorios, traslados ni proveedores" },
   { key: "requests", label: "Solicitudes", hint: "Lo que piden las tiendas (producto, cantidad y países): verlas, cargarlas y cambiar su estado" },
   { key: "opportunities", label: "Oportunidades", hint: "Lista de a quién contactar y qué proponerle" },
   { key: "money", label: "Dinero", hint: "Página Dinero y liquidaciones: lo pendiente de liquidar y lo ya liquidado" },
@@ -42,7 +43,7 @@ export function can(u: Grantee | null | undefined, p: Permission): boolean {
 }
 
 /** Cualquiera de estos deja entrar a la sección Importaciones (Compras completo o solo importaciones, editar o ver). */
-export const IMPORTS_ANY: Permission[] = ["imports", "imports_view", "imports_only", "imports_only_view"];
+export const IMPORTS_ANY: Permission[] = ["imports", "imports_view", "imports_only", "imports_only_view", "imports_customs"];
 /** Estos dejan registrar y editar importaciones. */
 export const IMPORTS_EDIT: Permission[] = ["imports", "imports_only"];
 
@@ -50,6 +51,13 @@ export const IMPORTS_EDIT: Permission[] = ["imports", "imports_only"];
 export function importsAccess(u: Grantee | null | undefined): "edit" | "view" | null {
   return IMPORTS_EDIT.some((p) => can(u, p)) ? "edit" : IMPORTS_ANY.some((p) => can(u, p)) ? "view" : null;
 }
+
+/** Estos dejan actualizar el estado de aduana y adjuntar documentos de una importación. */
+export const IMPORTS_CUSTOMS: Permission[] = ["imports", "imports_only", "imports_customs"];
+export const customsAccess = (u: Grantee | null | undefined) => IMPORTS_CUSTOMS.some((p) => can(u, p));
+
+/** Lo pagado y los costos de las importaciones (con sus comprobantes): con Dinero o con Importaciones: aduana. Precios de venta y márgenes, solo con Dinero. */
+export const importAmounts = (u: Grantee | null | undefined) => can(u, "money") || can(u, "imports_customs");
 
 /** Traslados: "edit" con Compras, "view" con Compras (solo ver), o null (los de solo importaciones no los ven). */
 export function transfersAccess(u: Grantee | null | undefined): "edit" | "view" | null {
@@ -72,7 +80,8 @@ export function toggleImports(sel: Set<string>, k: string, on: boolean): void {
     imports: ["imports_view", "imports_only", "imports_only_view"],
     imports_view: ["imports", "imports_only_view"],
     imports_only: ["imports", "imports_only_view"],
-    imports_only_view: ["imports", "imports_view", "imports_only"],
+    imports_only_view: ["imports", "imports_view", "imports_only", "imports_customs"],
+    imports_customs: ["imports_only_view"],
   };
   for (const x of drop[k] ?? []) sel.delete(x);
 }
@@ -97,7 +106,7 @@ export function normalizePermissions(values: readonly unknown[]): Permission[] {
   if (set.has("photos")) set.add("products");
   // con Compras completo sobran los demás de Compras; editar importaciones incluye verlas
   if (set.has("imports")) for (const p of ["imports_view", "imports_only", "imports_only_view"] as const) set.delete(p);
-  if (set.has("imports_only") || set.has("imports_view")) set.delete("imports_only_view");
+  if (set.has("imports_only") || set.has("imports_view") || set.has("imports_customs")) set.delete("imports_only_view");
   return PERMISSION_KEYS.filter((p) => set.has(p));
 }
 

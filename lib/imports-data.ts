@@ -33,6 +33,9 @@ export type ImportRow = {
   weight_kg: number | null;
   reported_at: string | null;
   reported_by: string | null;
+  /** paso del trámite de aduana (CUSTOMS_STAGES) y cuándo se marcó */
+  customs_stage?: string | null;
+  customs_at?: string | null;
   notes: string | null;
   created_by: string | null;
   created_at: string;

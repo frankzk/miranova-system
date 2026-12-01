@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  allInDrop, dropState, foreignOnly, goodUnits, importChecklist, importFileProblem, importOrders, importsDigest, isImportFilePath, landedCosts, marginOf, matchNewProduct,
+  allInDrop, customsStage, dropState, foreignOnly, statusForCustoms, goodUnits, importChecklist, importFileProblem, importOrders, importsDigest, isImportFilePath, landedCosts, marginOf, matchNewProduct,
   needsReport, nextCode, receptionSummary, recoveryShare, trackingUrl, whatsappMessage, type DropState,
 } from "./imports.ts";
 import { trackOrders } from "./inventory.ts";
@@ -260,4 +260,21 @@ test("productos de Drop de otro país que todavía no están en el del destino",
   ]).length, 1);
   // y al aparecer en Drop Guatemala con ese SKU, la línea nueva se enlaza sola
   assert.equal(matchNewProduct({ name: out[0].name, sku: out[0].sku }, [{ name: "Cortador de pastillas", sku: "CORTADOR.PASTILLA", code: "ID-GT9" }])?.code, "ID-GT9");
+});
+
+test("aduana: 8 pasos con número; el estado avanza a En aduana o Liberado y nunca retrocede", () => {
+  assert.deepEqual(customsStage("duca_ok"), { id: "duca_ok", label: "DUCA preliminar aprobada", n: 3, of: 8 });
+  assert.equal(customsStage("otro"), null);
+  assert.equal(customsStage(null), null);
+  // en tránsito: al empezar la aduana pasa a "En aduana"
+  assert.equal(statusForCustoms("transit", "notified"), "customs");
+  assert.equal(statusForCustoms("paid", "tax_due"), "customs");
+  // ya en aduana: sigue igual hasta liberar la carga
+  assert.equal(statusForCustoms("customs", "selective"), null);
+  assert.equal(statusForCustoms("customs", "released"), "released");
+  assert.equal(statusForCustoms("transit", "nationalized"), "released");
+  // ya más adelante o cancelada: no se toca
+  assert.equal(statusForCustoms("to_warehouse", "notified"), null);
+  assert.equal(statusForCustoms("received", "released"), null);
+  assert.equal(statusForCustoms("cancelled", "notified"), null);
 });
