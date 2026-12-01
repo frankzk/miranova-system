@@ -102,6 +102,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         sub={<>{fmtInt(counts.all ?? 0)} órdenes · {scope.label}</>}
         actions={
           <>
+            <Link className="btn" href="/orders/devoluciones" title="No entregados que salieron de bodega y no han vuelto: la lista para reclamar a la paquetera">Devoluciones pendientes</Link>
             <Link className="btn" href="/orders/avisos" title="Avisos de Problemas en gestión para el grupo de WhatsApp de cada tienda">Avisos a tiendas</Link>
             {can(user, "export") && (
               <>

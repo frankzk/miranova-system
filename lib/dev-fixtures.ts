@@ -445,6 +445,26 @@ export function fixtureClient(): any {
         const stores = [...per.values()].sort((a, b) => b.units - a.units || b.orders - a.orders);
         return { data: { units: stores.reduce((t, s) => t + s.units, 0), orders, stores }, error: null };
       }
+      if (name === "pending_returns") {
+        const failed = ORDERS.filter((o) => GROUP[o.status_code] === "failed" && (!args.p_account || o.account_id === args.p_account));
+        const failedAt = (o: Row) => o.raw.orderInfo.statusTimeline[1].occurredAt as string;
+        const pending = failed.filter((o) => Number(o.external_id.slice(-3)) % 3 === 0);
+        const typical = ACCOUNTS.flatMap((a) => [...new Set(failed.filter((o) => o.account_id === a.id).map((o) => o.warehouse))].map((warehouse) => (
+          { account_id: a.id, warehouse, n: a.country === "HN" ? 240 : a.country === "SV" ? 60 : 9, p50: a.country === "SV" ? 10 : 0.9, p90: a.country === "SV" ? 20.6 : 5.1 }
+        )));
+        return {
+          data: {
+            rows: pending.map((o) => ({
+              id: o.id, account_id: o.account_id, external_id: o.external_id, dropshipper: o.dropshipper, carrier: o.carrier, tracking_number: o.tracking_number,
+              tracking_url: o.tracking_url, warehouse: o.warehouse, ordered_at: o.ordered_at, failed_at: failedAt(o),
+              items: o.order_items.map((i: Row) => ({ name: i.product_name, qty: i.quantity })),
+            })),
+            typical,
+            unknown: args.p_account && args.p_account !== ACCOUNTS[0].id ? {} : { [ACCOUNTS[0].id]: 4 },
+          },
+          error: null,
+        };
+      }
       if (name === "owner_alerts") {
         const hn = ACCOUNTS[0];
         const gt = ACCOUNTS[1];
