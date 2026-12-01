@@ -5,6 +5,7 @@ import { loadPanelEmail } from "./email-settings";
 import { todayHN } from "./format";
 import { digestImports } from "./imports-data";
 import { inventoryStatus, inventorySupply } from "./inventory-data";
+import { productSurges } from "./product-surge-data";
 import { parseRecipients, restockDigest, type Digest } from "./restock-digest";
 
 export type DigestRun =
@@ -24,8 +25,12 @@ export async function digestRecipients(): Promise<string[]> {
 export async function runRestockDigest({ force = false }: { force?: boolean } = {}): Promise<DigestRun> {
   const to = await digestRecipients();
   if (!to.length) return { ok: false, error: "Falta a quién enviarle el resumen: agrégalo en Ajustes → Correo." };
-  const [rows, supply, imports] = await Promise.all([inventoryStatus(), inventorySupply(), digestImports()]);
-  const digest = restockDigest(rows, supply, todayHN(), appUrl(), imports, (c) => countryByCode(c)?.name ?? c);
+  const [rows, supply, imports, surges] = await Promise.all([
+    inventoryStatus(), inventorySupply(), digestImports(),
+    // productos que se dispararon: si falla, el resumen sale igual sin esa sección
+    productSurges().catch((e) => (console.error("restock-digest: product_surges", e), [])),
+  ]);
+  const digest = restockDigest(rows, supply, todayHN(), appUrl(), imports, (c) => countryByCode(c)?.name ?? c, surges);
   if (digest.empty && !force) return { ok: true, sent: false, to, counts: digest.counts, reason: "Nada que pedir hoy ni importaciones que mirar." };
   const res = await sendEmail({ to, subject: digest.subject, html: digest.html, text: digest.text });
   if (!res.ok) return { ok: false, error: res.error, counts: digest.counts };

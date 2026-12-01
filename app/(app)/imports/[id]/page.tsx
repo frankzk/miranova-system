@@ -22,7 +22,7 @@ import { available, carrierOf, PROVIDER_LABEL, trackingKeys, trackingProvider } 
 import { integrationKey } from "@/lib/integrations";
 import { trackPlace } from "@/lib/track-place";
 import { trackAlert, trackStatusInfo } from "@/lib/tracking17";
-import { can } from "@/lib/permissions";
+import { can, importsAccess, IMPORTS_ANY } from "@/lib/permissions";
 import {
   addImportCost, addImportItem, addImportPayment, deleteImport, linkImportItem, removeImportCost, removeImportDocument, removeImportItem,
   addInvoiceLines, refreshImportTracking, removeImportPayment, saveReception, setImportStatus, setReported, updateImport, updateImportItem,
@@ -38,13 +38,13 @@ const pct = (x: number) => `${(x * 100).toFixed(0)} %`;
 const kb = (n: number | null) => (n ? (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`) : "");
 
 export default async function ImportPage({ params }: { params: Promise<{ id: string }> }) {
-  const [user, accounts, { id }] = await Promise.all([requireAnyPermission("imports", "imports_view"), listAccounts(), params]);
+  const [user, accounts, { id }] = await Promise.all([requireAnyPermission(...IMPORTS_ANY), listAccounts(), params]);
   const detail = await getImport(id);
   if (!detail) notFound();
   const { imp, items, costs, docs, payments, events, people } = detail;
   const money = can(user, "money");
   // con "Compras (solo ver)" se ve todo igual, sin botones para cambiar nada
-  const edit = can(user, "imports");
+  const edit = importsAccess(user) === "edit";
   const today = todayIn();
   const [prices, { choices, foreign }, drop, suppliers, trackKey, aiKey] = await Promise.all([
     salePrices(items), edit ? catalogChoices(imp.dest_country) : Promise.resolve({ choices: [], foreign: [] }), dropStates(items, today), listSuppliers(),

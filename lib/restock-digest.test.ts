@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InventoryRow, RestockOrder, Supply } from "./inventory.ts";
+import type { Surge } from "./product-surge.ts";
 import { parseRecipients, restockDigest } from "./restock-digest.ts";
 
 const TODAY = "2026-10-04";
@@ -31,7 +32,7 @@ test("resumen: agotados, pedir hoy, esta semana y pedidos atrasados, con el bot�
   ];
   const late = order({ product_external_id: "d", eta: "2026-10-01", note: "Proveedor X" });
   const d = restockDigest(rows, supply([late]), TODAY, "https://miranova-system.vercel.app/");
-  assert.deepEqual(d.counts, { out: 1, now: 1, soon: 1, late: 1, imports: 0 });
+  assert.deepEqual(d.counts, { out: 1, now: 1, soon: 1, late: 1, imports: 0, surges: 0 });
   assert.equal(d.empty, false);
   assert.equal(d.subject, "Qué pedir hoy · 1 agotado, 1 para pedir hoy, 1 esta semana, 1 pedido atrasado");
   // los nombres van escapados (vienen de Drop)
@@ -65,7 +66,7 @@ test("importaciones en el resumen: atrasadas, esta semana y sin avisar; sin mont
   });
   const names: Record<string, string> = { GT: "Guatemala", CR: "Costa Rica" };
   const d = restockDigest([row({ external_id: "d", stock: 500 })], supply([fromImport]), TODAY, "https://x.app", imports, (c) => names[c] ?? c);
-  assert.deepEqual(d.counts, { out: 0, now: 0, soon: 0, late: 0, imports: 2 });
+  assert.deepEqual(d.counts, { out: 0, now: 0, soon: 0, late: 0, imports: 2, surges: 0 });
   assert.equal(d.empty, false);
   assert.equal(d.subject, "Importaciones · 1 importación atrasada, 1 importación llega esta semana, 1 sin avisar a la bodega");
   assert.match(d.text, /IMPORTACIONES ATRASADAS \(1\)\n- IMP-2026-001 · Yiwu <Trading> \(Guatemala\): llegaba el .+\. 450 u\. · En tránsito · falta avisar a la bodega/);
@@ -85,4 +86,18 @@ test("importaciones que viajan sin novedades hace una semana o más", () => {
   ]);
   assert.equal(d.subject, "Importaciones · 1 sin novedades");
   assert.match(d.text, /VIAJAN SIN NOVEDADES \(7\+ DÍAS\) \(1\)\n- IMP-A \(GT\): sin novedades hace 9 días/);
+});
+
+test("productos que se dispararon: van primero, con cuánto alcanza, qué viene y quién lo empuja", () => {
+  const surge: Surge = {
+    key: "a:inst", account_id: "a", account_name: "Drop Honduras", external_id: "inst", name: "INSTINTO Crema", pace: 92.3, base: 0, stock: 33,
+    daysLeft: 0.36, incoming: 0, refs: [], stores: [{ name: "Ofertas HN", orders: 152 }, { name: "ZONAHN", orders: 27 }], storeOrders: 184, severity: 1,
+  };
+  // sin nada más que pedir, igual se envía
+  const d = restockDigest([row({ external_id: "x", stock: 900 })], supply(), TODAY, "https://x.app", [], (c) => c, [surge]);
+  assert.equal(d.empty, false);
+  assert.equal(d.counts.surges, 1);
+  assert.equal(d.subject, "Qué pedir hoy · 1 producto se disparó");
+  assert.match(d.text, /SE DISPARARON \(1\)\n- INSTINTO Crema \(Drop Honduras\): 92 u\.\/día en 3 días: se acaba hoy\. antes casi no se vendía · 33 u\. en existencia · nada en camino · lo empuja Ofertas HN \(83\u00a0%\)/);
+  assert.match(d.html, /Se dispararon · 1/);
 });

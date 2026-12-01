@@ -5,17 +5,19 @@ import { usePathname } from "next/navigation";
 
 /**
  * Vistas de Compras: importaciones, laboratorios, traslados, proveedores y (con permiso de Dinero) los reportes.
- * Con "Compras (solo ver)" (`full` en false), solo importaciones y traslados.
+ * Cada usuario ve las que su permiso abre (comprasViews): con "Compras (solo ver)", importaciones y traslados;
+ * con "Importaciones", solo importaciones (y entonces no hace falta la barra).
  */
-export function ImportsSubnav({ money, full = true }: { money: boolean; full?: boolean }) {
+export function ImportsSubnav({ money, views }: { money: boolean; views: { imports: boolean; transfers: boolean; labs: boolean; suppliers: boolean } }) {
   const path = usePathname();
   const items = [
-    { href: "/imports", label: "Importaciones" },
-    ...(full ? [{ href: "/imports/labs", label: "Laboratorios" }] : []),
-    { href: "/imports/transfers", label: "Traslados" },
-    ...(full ? [{ href: "/imports/suppliers", label: "Proveedores" }] : []),
-    ...(money && full ? [{ href: "/imports/reports", label: "Reportes" }] : []),
+    ...(views.imports ? [{ href: "/imports", label: "Importaciones" }] : []),
+    ...(views.labs ? [{ href: "/imports/labs", label: "Laboratorios" }] : []),
+    ...(views.transfers ? [{ href: "/imports/transfers", label: "Traslados" }] : []),
+    ...(views.suppliers ? [{ href: "/imports/suppliers", label: "Proveedores" }] : []),
+    ...(money && views.suppliers ? [{ href: "/imports/reports", label: "Reportes" }] : []),
   ];
+  if (items.length < 2) return null;
   return (
     <nav className="segmented subnav" aria-label="Vista de compras">
       {items.map((i) => (

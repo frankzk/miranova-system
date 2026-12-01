@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import type { ImportFormState } from "@/components/import-forms";
-import { authorizeAction } from "@/lib/auth";
+import { authorizeAction, authorizeActionAny } from "@/lib/auth";
+import { IMPORTS_EDIT } from "@/lib/permissions";
 import { db } from "@/lib/supabase";
 
 // Proveedores de importaciones: crear (también desde la ventana de "Nueva importación"), editar y borrar.
@@ -36,7 +37,8 @@ async function nameTaken(name: string, exceptId?: string): Promise<boolean> {
 
 /** Desde la ventana de "Nueva importación": nombre, origen y WhatsApp. Devuelve el proveedor para elegirlo enseguida. */
 export async function quickCreateSupplier(input: { name: string; origin: string; whatsapp: string }): Promise<{ ok: true; supplier: SupplierOption } | { ok: false; msg: string }> {
-  const auth = await authorizeAction("imports");
+  // quien registra importaciones (aunque no vea el directorio de proveedores) puede crear uno al registrar
+  const auth = await authorizeActionAny(...IMPORTS_EDIT);
   if (!auth.ok) return auth;
   const c = clean({ name: String(input?.name ?? ""), origin: String(input?.origin ?? ""), whatsapp: String(input?.whatsapp ?? "") });
   if (!c.ok) return c;

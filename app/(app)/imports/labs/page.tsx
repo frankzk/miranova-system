@@ -8,7 +8,7 @@ import { requirePermission } from "@/lib/auth";
 import { fmtInt, todayIn } from "@/lib/format";
 import { inLabView, LAB_DESTINATIONS, LAB_VIEWS, labTotals, matchesLab } from "@/lib/lab-purchases";
 import { defaultGtqRate, listLabPurchases } from "@/lib/lab-purchases-data";
-import { can } from "@/lib/permissions";
+import { can, comprasViews } from "@/lib/permissions";
 import { listProducts } from "@/lib/queries";
 import { deleteLabPurchase, saveLabPurchase, setLabStatus } from "./actions";
 import "../imports.css";
@@ -84,7 +84,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
           </>
         }
       />
-      <ImportsSubnav money={money} />
+      <ImportsSubnav money={money} views={comprasViews(user)} />
 
       <div className="rq-filters">
         <nav className="tabs lab-tabs" aria-label="Compras a laboratorios">

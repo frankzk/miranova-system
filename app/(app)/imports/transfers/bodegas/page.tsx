@@ -6,7 +6,7 @@ import { PointForm } from "@/components/transfer-forms";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
-import { can } from "@/lib/permissions";
+import { can, comprasViews } from "@/lib/permissions";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
 import { GOODS } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
@@ -36,7 +36,7 @@ export default async function PointsPage() {
           </SideSheet>
         }
       />
-      <ImportsSubnav money={can(user, "money")} />
+      <ImportsSubnav money={can(user, "money")} views={comprasViews(user)} />
       {points.length === 0 ? (
         <div className="empty"><h3>Sin bodegas</h3><p>Falta preparar la base de datos de los traslados. Avísale al administrador.</p></div>
       ) : (

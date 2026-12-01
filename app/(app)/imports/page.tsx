@@ -13,7 +13,7 @@ import { ARRIVED, importChecklist, isActive, isLate, needsReport, staleDays, sta
 import { listImports, listSuppliers } from "@/lib/imports-data";
 import { trackPlace } from "@/lib/track-place";
 import { trackAlert, trackStatusInfo } from "@/lib/tracking17";
-import { can } from "@/lib/permissions";
+import { can, comprasViews, importsAccess, IMPORTS_ANY } from "@/lib/permissions";
 import { createImport } from "./actions";
 import "./imports.css";
 
@@ -36,10 +36,10 @@ const VIEWS = [
 const shortDay = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("es-HN", { day: "numeric", month: "short", timeZone: "UTC" }) : "—");
 
 export default async function ImportsPage({ searchParams }: { searchParams: Promise<SP> }) {
-  const [user, accounts, all, suppliers, sp] = await Promise.all([requireAnyPermission("imports", "imports_view"), listAccounts(), listImports(), listSuppliers(), searchParams]);
+  const [user, accounts, all, suppliers, sp] = await Promise.all([requireAnyPermission(...IMPORTS_ANY), listAccounts(), listImports(), listSuppliers(), searchParams]);
   const money = can(user, "money");
-  // "Compras (solo ver)": sin crear ni avisos internos
-  const edit = can(user, "imports");
+  // de solo ver (Compras o Importaciones): sin crear ni avisos internos
+  const edit = importsAccess(user) === "edit";
   const today = todayIn();
   const view = VIEWS.find((v) => v.id === one(sp, "v")) ?? VIEWS[0];
   const country = one(sp, "c");
@@ -86,7 +86,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
           )
         }
       />
-      <ImportsSubnav money={money} full={edit} />
+      <ImportsSubnav money={money} views={comprasViews(user)} />
 
       <nav className="tabs" aria-label="Importaciones">
         {VIEWS.map((v) => (
