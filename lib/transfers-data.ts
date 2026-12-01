@@ -3,6 +3,7 @@ import { listLabPurchases } from "./lab-purchases-data";
 import type { IncomingLine } from "./product-surge";
 import { listRequests } from "./store-requests-data";
 import { db } from "./supabase";
+import { isWarehouse } from "./warehouses";
 import {
   isGoods, isItemKind, isTransferStatus, pendingToSend, sentBySource, type PendingRow, type Transfer, type TransferArrival, type TransferFull, type TransferItem,
   type TransferPoint,
@@ -26,6 +27,7 @@ export async function listPoints(): Promise<TransferPoint[]> {
     ...p,
     goods: isGoods(p.goods) ? p.goods : "both",
     accounts: Array.isArray(p.accounts) ? p.accounts : [],
+    drop_warehouse: isWarehouse(p.drop_warehouse) ? p.drop_warehouse : null,
     position: Number(p.position ?? 0),
   }));
 }

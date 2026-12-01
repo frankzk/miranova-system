@@ -6,6 +6,7 @@ import { registerTransferDocument, startTransferUpload, transferProductVariants 
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
 import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type TransferPoint } from "@/lib/transfers";
+import { WAREHOUSES } from "@/lib/warehouses";
 import { IconUpload } from "./icons";
 import { CatalogPicker, type Choice } from "./import-forms";
 import { useSheet } from "./side-sheet";
@@ -587,6 +588,13 @@ export function PointForm({ action, point, countries }: { action: Action; point?
           <span>Como destino recibe</span>
           <select className="select" name="goods" defaultValue={point?.goods ?? "both"}>
             {GOODS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>En Drop despacha <span className="hint">para separar los pedidos por bodega en Órdenes</span></span>
+          <select className="select" name="drop_warehouse" defaultValue={point?.drop_warehouse ?? ""}>
+            <option value="">No despacha pedidos de Drop</option>
+            {WAREHOUSES.map((w) => <option key={w.id} value={w.id}>{w.hint}</option>)}
           </select>
         </label>
         <fieldset className="field wide tr-checks">

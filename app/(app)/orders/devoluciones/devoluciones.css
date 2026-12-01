@@ -1,0 +1,8 @@
+/* Órdenes › Devoluciones pendientes */
+.rt-back { margin: 0 0 4px; font-size: var(--t-sm); }
+.rt-back a { color: var(--ink-2); }
+.rt-help { max-width: 86ch; margin: 0 0 16px; font-size: var(--t-sm); color: var(--ink-2); }
+.rt-groups { margin-bottom: 20px; }
+.metrics[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+a.metric[aria-current="true"] { background: var(--bg-app); }
+@media (max-width: 720px) { .metrics[data-cols="3"] { grid-template-columns: 1fr; } }

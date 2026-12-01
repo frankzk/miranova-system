@@ -10,6 +10,7 @@ import { can, comprasViews } from "@/lib/permissions";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
 import { GOODS } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
+import { WAREHOUSES } from "@/lib/warehouses";
 import { savePoint } from "../actions";
 import "../../imports.css";
 import "../transfers.css";
@@ -42,7 +43,7 @@ export default async function PointsPage() {
         <div className="table-wrap">
           <div className="table-scroll">
             <table className="table stack tr-points">
-              <thead><tr><th>Bodega</th><th>País</th><th>Es</th><th>Como destino recibe</th><th>Abastece a</th><th><span className="sr-only">Acciones</span></th></tr></thead>
+              <thead><tr><th>Bodega</th><th>País</th><th>Es</th><th>Como destino recibe</th><th>En Drop despacha</th><th>Abastece a</th><th><span className="sr-only">Acciones</span></th></tr></thead>
               <tbody>
                 {[...byCountry.values()].flat().map((p) => (
                   <tr key={p.id} data-off={!p.active || undefined}>
@@ -50,6 +51,7 @@ export default async function PointsPage() {
                     <td>{countryByCode(p.country)?.name ?? p.country}</td>
                     <td>{[p.is_origin && "Origen", p.is_destination && "Destino"].filter(Boolean).join(" y ")}</td>
                     <td>{p.is_destination ? GOODS.find((g) => g.id === p.goods)?.label : <span className="subtle">—</span>}</td>
+                    <td>{p.drop_warehouse ? WAREHOUSES.find((w) => w.id === p.drop_warehouse)?.hint : <span className="subtle">—</span>}</td>
                     <td>{p.accounts.length ? p.accounts.map(account).join(", ") : <span className="subtle">—</span>}</td>
                     <td className="r">
                       <SideSheet trigger="Editar" triggerClass="btn btn-ghost btn-sm" title={p.name} sub={countryByCode(p.country)?.name ?? p.country}>
@@ -64,7 +66,8 @@ export default async function PointsPage() {
         </div>
       )}
       <p className="panel-note subtle">
-        «Abastece a» sirve para «Por enviar»: lo repartido en Laboratorios a esa cuenta (p. ej. Mireva HN) va a esta bodega. Lo de Solicitudes es por país y
+        «En Drop despacha» le pone nombre a la bodega de cada pedido en Órdenes y en su Excel (p. ej. en El Salvador, la Bodega de Alex despacha lo
+        guardado en la dirección del proveedor y Boxful, lo guardado en Boxful). «Abastece a» sirve para «Por enviar»: lo repartido en Laboratorios a esa cuenta (p. ej. Mireva HN) va a esta bodega. Lo de Solicitudes es por país y
         la bodega se elige al armar el traslado. Lo repartido a Guatemala no necesita traslado.
       </p>
     </div>
