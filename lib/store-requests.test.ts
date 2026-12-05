@@ -238,6 +238,11 @@ test("cliente potencial: sin tienda ni país, con su contacto y el tipo de solic
   const plain = cleanRequest({ store_name: "T", countries: ["HN"], items: [{ product: "P", quantity: "1" }] }, ALLOWED);
   assert.equal(plain.ok && plain.row.client_kind, "store");
   assert.equal(plain.ok && plain.row.request_type, "product");
+  // testeo: una tienda o un cliente potencial pide unas unidades para probar el producto
+  const test1 = cleanRequest({ store_name: "T", countries: ["HN"], request_type: "test", items: [{ product: "P", quantity: "20" }] }, ALLOWED);
+  assert.equal(test1.ok && test1.row.request_type, "test");
+  assert.equal(cleanRequest({ ...base, request_type: "test" }, ALLOWED).ok, true);
+  assert.ok(matchesRequest(req({ id: "t1", request_type: "test", store_name: "Tienda X", product: "Crema", quantity: 20 }), "testeo"));
 });
 
 test("lista: filtro por tienda o cliente potencial, búsqueda por contacto o tipo y lo más pedido aparte", () => {

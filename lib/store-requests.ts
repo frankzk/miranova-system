@@ -36,9 +36,10 @@ export type ClientKind = (typeof CLIENT_KINDS)[number]["id"];
 export const isClientKind = (v: unknown): v is ClientKind => CLIENT_KINDS.some((k) => k.id === v);
 export const clientKind = (id: string) => CLIENT_KINDS.find((k) => k.id === id) ?? CLIENT_KINDS[0];
 
-/** Qué pide: un producto para vender, maquila o el desarrollo de un producto. */
+/** Qué pide: un producto para vender, unas unidades para probarlo (testeo), maquila o el desarrollo de un producto. */
 export const REQUEST_TYPES = [
   { id: "product", label: "Pedido de producto" },
+  { id: "test", label: "Testeo" },
   { id: "maquila", label: "Maquila" },
   { id: "development", label: "Desarrollo de producto" },
 ] as const;
@@ -109,7 +110,7 @@ export type StoreRequest = {
   id: string;
   /** Tienda o cliente potencial (si no viene, tienda: las de antes de la migración). */
   client_kind?: ClientKind;
-  /** Pedido de producto, maquila o desarrollo (si no viene, pedido de producto). */
+  /** Pedido de producto, testeo, maquila o desarrollo (si no viene, pedido de producto). */
   request_type?: RequestType;
   /** Nombre de la tienda o del cliente potencial. */
   store_name: string;
