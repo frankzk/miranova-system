@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  cleanProfitProduct, dailyTotals, marketEconomics, margin, monthBuckets, nameSimilarity, observedPrices, parseMoney, profitPeriod, realize,
+  cleanProfitProduct, dailyTotals, emptyAcc, marketEconomics, margin, missingCosts, monthBuckets, nameSimilarity, observedPrices, parseMoney, profitPeriod, realize,
   automaticHnlFx, withAutomaticHnlFx, suggestLinks, unitCosts, weekBuckets, windowStart, type Delivered, type ProfitProduct,
 } from "./profit.ts";
 
@@ -220,4 +220,17 @@ test("comparativos por mes y por semana", () => {
   assert.deepEqual(w.buckets.map((b) => [b.from, b.to]), [["2026-09-28", "2026-10-04"], ["2026-10-05", "2026-10-07"]]);
   assert.equal(w.buckets[0].acc.orders, 16);
   assert.equal(w.prevToDate.orders, 10); // lunes 28 a miércoles 30
+});
+
+test("ventas sin costo: solo las cuentas donde falta una parte que importa", () => {
+  const acc = (account_id: string, revenue: number, covered_revenue: number) => ({ ...emptyAcc(), account_id, revenue, covered_revenue });
+  const un = (account_id: string, name: string, revenue: number) => ({ account_id, key: name, name, units: 1, revenue, orders: 1 });
+  const r = missingCosts({
+    accounts: [acc("hn", 1000, 600), acc("gt", 1000, 950), acc("sv", 300, 220), acc("cr", 0, 0)],
+    unlinked: [un("hn", "Faja", 90), un("hn", "Brasier", 250), un("hn", "Crema", 40), un("hn", "Gotas", 20), un("gt", "Faja", 50)],
+  });
+  // Guatemala: 5% sin costo (menos del 10%); El Salvador: $80 (menos de $100); Costa Rica: sin ventas
+  assert.deepEqual(r.map((m) => m.account_id), ["hn"]);
+  assert.deepEqual([r[0].products, r[0].revenue, r[0].share], [4, 400, 0.4]);
+  assert.deepEqual(r[0].top, ["Brasier", "Faja", "Crema"]);
 });

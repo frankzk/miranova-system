@@ -3,11 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { authorizeAction } from "@/lib/auth";
+import { moneySymbol } from "@/lib/money";
+import { can } from "@/lib/permissions";
 import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_BYTES } from "@/lib/imports";
 import { db } from "@/lib/supabase";
 import { todayIn } from "@/lib/format";
 import {
-  cleanArrival, cleanHeader, cleanLine, cleanPoint, dayLabel, isDay, isItemKind, lineLabel, nextTransferCode, pointCode, productVariants, statusAfterArrivals, variantGrid,
+  cleanArrival, cleanHeader, cleanLine, cleanPoint, cleanTransferCost, dayLabel, isDay, isItemKind, lineLabel, nextTransferCode, pointCode, productVariants, statusAfterArrivals, variantGrid,
   type ProductVariant, type TransferArrival, type TransferItem,
 } from "@/lib/transfers";
 import { getTransfer, listPending, listPoints, listTransfers, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
@@ -255,6 +257,44 @@ export async function removeTransferLine(_prev: TransferFormState, form: FormDat
   if (error) return dbError("No se pudo quitar", error);
   await logEvent(t.id, auth.user.id, `Producto quitado: ${lineLabel(line)}`);
   return done(t.id, "Quitado.");
+}
+
+// ─── Costo del traslado (permiso Dinero) ───
+
+const NO_MONEY = "Los costos requieren el permiso de Dinero.";
+
+/** Una línea de lo que costó el traslado: flete, trámite de frontera… con su moneda. */
+export async function addTransferCost(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
+  const auth = await authorizeAction("imports");
+  if (!auth.ok) return auth;
+  if (!can(auth.user, "money")) return fail(NO_MONEY);
+  const t = await transferOf(field(form, "id"));
+  if (!t) return fail(GONE);
+  const c = cleanTransferCost({ label: field(form, "label"), amount: field(form, "amount"), currency: field(form, "currency") });
+  if (!c.ok) return fail(c.msg);
+  const { error } = await db().from("transfer_costs").insert({ transfer_id: t.id, ...c.row, created_by: auth.user.id, created_at: new Date().toISOString() });
+  if (error) return dbError("No se pudo guardar", error);
+  // el historial lo ve todo Compras (también "solo ver"): va el nombre, no el monto
+  await logEvent(t.id, auth.user.id, `Costo registrado: ${c.row.label}`);
+  revalidatePath("/profit/costs");
+  return done(t.id, `Costo agregado: ${c.row.label} · ${moneySymbol(c.row.currency)}${c.row.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}.`);
+}
+
+export async function removeTransferCost(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
+  const auth = await authorizeAction("imports");
+  if (!auth.ok) return auth;
+  if (!can(auth.user, "money")) return fail(NO_MONEY);
+  const id = field(form, "cost_id");
+  if (!UUID.test(id)) return fail("Ese costo ya no existe.");
+  const { data, error: readErr } = await db().from("transfer_costs").select("transfer_id, label").eq("id", id).maybeSingle();
+  if (readErr) return dbError("No se pudo quitar", readErr);
+  if (!data) return fail("Ese costo ya no existe.");
+  const cost = data as { transfer_id: string; label: string };
+  const { error } = await db().from("transfer_costs").delete().eq("id", id);
+  if (error) return dbError("No se pudo quitar", error);
+  await logEvent(cost.transfer_id, auth.user.id, `Costo quitado: ${cost.label}`);
+  revalidatePath("/profit/costs");
+  return done(cost.transfer_id, "Costo quitado.");
 }
 
 // ─── Llegada a una bodega ───

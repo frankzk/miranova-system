@@ -4,19 +4,22 @@ import { IconDownload, IconPlus } from "@/components/icons";
 import { RemoveButton } from "@/components/import-forms";
 import { SideSheet } from "@/components/side-sheet";
 import {
-  AddLineForm, ArrivalForm, DeleteTransferForm, EditLineForm, ShipForm, TransferDocUpload, TransferHeaderForm,
+  AddLineForm, ArrivalForm, DeleteTransferForm, EditLineForm, ShipForm, TransferCostForm, TransferDocUpload, TransferHeaderForm,
 } from "@/components/transfer-forms";
 import { PageHead } from "@/components/ui";
 import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
 import { can } from "@/lib/permissions";
 import { fmtInt, todayIn } from "@/lib/format";
+import { currencyRates } from "@/lib/expenses-data";
 import { catalogChoices } from "@/lib/imports-data";
-import { byDestination, dayLabel, destinationsFor, lineLabel, goodUnits, hasIssues, isLate, shortage, totals, transferStatus } from "@/lib/transfers";
-import { getTransfer, listPoints } from "@/lib/transfers-data";
+import { moneySymbol, toUsd } from "@/lib/money";
+import { marketAccounts } from "@/lib/profit-data";
+import { byDestination, dayLabel, destinationsFor, lineLabel, goodUnits, hasIssues, isLate, shortage, totals, transferCostSummary, transferStatus } from "@/lib/transfers";
+import { getTransfer, listPoints, listTransferCosts } from "@/lib/transfers-data";
 import {
-  addTransferLine, deleteTransfer, registerArrival, removeTransferDocument, removeTransferLine, setTransferCancelled, shipTransfer, updateTransfer,
-  updateTransferLine,
+  addTransferCost, addTransferLine, deleteTransfer, registerArrival, removeTransferCost, removeTransferDocument, removeTransferLine, setTransferCancelled, shipTransfer,
+  updateTransfer, updateTransferLine,
 } from "../actions";
 import "../../imports.css";
 import "../transfers.css";
@@ -28,6 +31,7 @@ const day = dayLabel;
 const when = (iso: string) => new Date(iso).toLocaleString("es-HN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Tegucigalpa" });
 const kb = (n: number | null) => (n ? (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`) : "");
 const DOC_LABEL: Record<string, string> = { manifest: "Manifiesto", photo: "Foto", other: "Documento" };
+const amount = (n: number, currency = "USD") => `${moneySymbol(currency)}${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default async function TransferPage({ params }: { params: Promise<{ id: string }> }) {
   const [user, { id }] = await Promise.all([requireAnyPermission("imports", "imports_view"), params]);
@@ -51,6 +55,11 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const choices = [...catalog.choices, ...catalog.foreign.map((f) => ({ ...f, account_name: undefined, also: undefined }))];
   const countries = COUNTRIES.map((c) => ({ code: c.code, name: c.name }));
   const manifest = t.documents.filter((d) => d.kind === "manifest");
+  // lo que costó el traslado: solo con Dinero (para cargarlo, además, Compras)
+  const money = can(user, "money");
+  const [costs, rates] = money ? await Promise.all([listTransferCosts(t.id), marketAccounts().then(currencyRates)]) : [[], {}];
+  const cost = transferCostSummary(costs, t.items, rates);
+  const destCurrency = countryByCode(t.dest_country)?.currency;
 
   return (
     <div className="page im-page tr-page">
@@ -195,6 +204,46 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
             <AddLineForm action={addTransferLine} transferId={t.id} dests={dests.filter((d) => !t.arrivals.some((a) => a.dest_id === d.id))} choices={choices} foreign={[]} country={country} />
           </SideSheet>
         </div>
+      )}
+
+      {money && (
+        <section className="panel tr-cost" aria-labelledby="tr-cost">
+          <div className="panel-head">
+            <h2 id="tr-cost">Costo del traslado</h2>
+            <span className="aside">
+              {cost.per_unit !== null
+                ? <><b>{amount(cost.total_usd)}</b> en total · <b>{amount(cost.per_unit)}</b> por unidad ({fmtInt(cost.units)} u.)</>
+                : costs.length ? "Sin tipo de cambio para pasarlo a dólares" : "Todavía sin costos"}
+            </span>
+          </div>
+          <div className="panel-body">
+            {costs.length > 0 && (
+              <ul className="im-list">
+                {costs.map((c) => {
+                  const usd = toUsd(c.amount, c.currency, rates);
+                  return (
+                    <li key={c.id}>
+                      <span className="grow">{c.label}</span>
+                      <span className="num">
+                        {amount(c.amount, c.currency)}
+                        {c.currency !== "USD" && <span className="sub"> {usd === null ? "· sin tipo de cambio" : `≈ ${amount(usd)}`}</span>}
+                      </span>
+                      {edit && <RemoveButton action={removeTransferCost} name="cost_id" value={c.id} confirmText={`¿Quitar el costo “${c.label}”?`} />}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {cost.per_unit !== null && (
+              <p className="tr-cost-note">
+                Se reparte por igual entre las unidades{tt.counted ? " buenas (lo que faltó o llegó dañado lo pagan las demás)" : " enviadas"}. Sirve para revisar el traslado
+                de cada ficha en Costos por producto.
+              </p>
+            )}
+            {edit && <TransferCostForm action={addTransferCost} transferId={t.id} defaultCurrency={destCurrency === "GTQ" || destCurrency === "HNL" || destCurrency === "CRC" ? destCurrency : "USD"} />}
+            {!edit && costs.length === 0 && <p className="muted">Nadie cargó todavía lo que costó este traslado.</p>}
+          </div>
+        </section>
       )}
 
       <div className="im-two">

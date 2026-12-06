@@ -27,6 +27,8 @@ const profit_markets: Row[] = [
 const profit_links: Row[] = [
   { product_id: id(1), account_id: HN, product_key: `name:${DLG}`, created_at: at },
   { product_id: id(1), account_id: GT, product_key: `name:${DLG}`, created_at: at },
+  // el mismo producto con su id del catálogo: así lo usan las importaciones y los traslados
+  { product_id: id(1), account_id: HN, product_key: "p2", created_at: at },
   { product_id: id(2), account_id: HN, product_key: `name:${BELT}`, created_at: at },
   { product_id: id(3), account_id: HN, product_key: `name:${NAD}`, created_at: at },
 ];

@@ -5,7 +5,9 @@ import { authorizeAction } from "@/lib/auth";
 import { automaticCostFx, cleanProfitProduct, parseMoney, type MarketInput } from "@/lib/profit";
 import { cleanCostProduct, costMarketWrites } from "@/lib/profit-access";
 import { can } from "@/lib/permissions";
-import { marketAccounts } from "@/lib/profit-data";
+import { listProfitProducts, marketAccounts } from "@/lib/profit-data";
+import { purchaseWrites, transferWrites } from "@/lib/real-costs";
+import { loadRealCosts } from "@/lib/real-costs-data";
 import { db } from "@/lib/supabase";
 
 // Rentabilidad: guardar y borrar fichas de costos, y vincular productos de la plataforma a una ficha.
@@ -143,6 +145,54 @@ export async function deleteProfitProduct(_prev: ProfitFormState, form: FormData
   if (error) return fail(`No se pudo borrar: ${error.message}`);
   refresh();
   return { ok: true, msg: "Ficha borrada." };
+}
+
+/**
+ * Usar en la ficha el costo real: el de su última importación (compra e importación por unidad) o el
+ * de su último traslado a una cuenta. El monto se vuelve a calcular aquí; del formulario solo llega cuál.
+ */
+export async function applyRealCost(_prev: ProfitFormState, form: FormData): Promise<ProfitFormState> {
+  const auth = await authorizeAction("product_costs");
+  if (!auth.ok) return auth;
+  if (!can(auth.user, "money")) return fail("Los costos de importaciones y traslados requieren el permiso de Dinero.");
+  const id = field(form, "id");
+  const what = field(form, "what");
+  const accountId = field(form, "account_id");
+  if (!UUID.test(id)) return fail(GONE);
+  const [products, accounts] = await Promise.all([listProfitProducts(), marketAccounts()]);
+  const p = products.find((x) => x.id === id);
+  if (!p) return fail(GONE);
+  const real = (await loadRealCosts(products, accounts)).find((r) => r.product_id === id);
+  const now = new Date().toISOString();
+  const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const STALE = "Ese costo ya cambió: vuelve a abrir la página.";
+
+  if (what === "purchase") {
+    const buy = real?.purchase;
+    // el código de la importación con que se mostró: si ya es otra, no se aplica a ciegas
+    if (!buy || buy.code !== field(form, "code")) return fail(STALE);
+    const extra = buy.import_cost;
+    if (extra === null) return fail(`A ${buy.code} le faltan el flete y los impuestos: cárgalos en Compras para usar su costo.`);
+    const w = purchaseWrites(p, { unit_cost: buy.unit_cost, import_cost: extra });
+    const { data, error } = await db().from("profit_products").update({ ...w.product, updated_at: now }).eq("id", id).select("id");
+    if (error) return fail(`No se pudo guardar: ${error.message}`);
+    if (!data?.length) return fail(GONE);
+    if (w.markets.length) {
+      const { error: mErr } = await db().from("profit_markets").upsert(w.markets.map((m) => ({ product_id: id, ...m })), { onConflict: "product_id,account_id" });
+      if (mErr) return fail(`Se guardó el costo, pero no la moneda de las cuentas: ${mErr.message}. Revisa la ficha.`);
+    }
+    refresh();
+    return { ok: true, msg: `${p.name}: costo ${usd(buy.unit_cost)} + ${usd(extra)} de importación, según ${buy.code}.` };
+  }
+  if (what === "transfer") {
+    const t = real?.transfers.find((x) => x.account_id === accountId);
+    if (!t || t.code !== field(form, "code")) return fail(STALE);
+    const { error } = await db().from("profit_markets").upsert({ product_id: id, ...transferWrites(p, accountId, t.per_unit) }, { onConflict: "product_id,account_id" });
+    if (error) return fail(`No se pudo guardar: ${error.message}`);
+    refresh();
+    return { ok: true, msg: `${p.name}: traslado ${usd(t.per_unit)} por unidad, según ${t.code}.` };
+  }
+  return fail("No se indicó qué costo usar.");
 }
 
 /** Desde "Entregados sin ficha": este producto de la plataforma es el de una ficha que ya existe. */

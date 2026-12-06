@@ -96,3 +96,15 @@
 .tr-filters .segmented::-webkit-scrollbar { display: none; }
 .tr-filters .segmented a { white-space: nowrap; }
 .tr-page .panel + .panel, .tr-page .panel + .tr-filters, .tr-page .panel + .table-wrap { margin-top: 16px; }
+
+/* costo del traslado (solo con Dinero) */
+.tr-cost { margin-bottom: 16px; }
+.tr-cost .panel-head .aside b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.tr-cost .im-list .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tr-cost-note { margin: -4px 0 14px; font-size: var(--t-xs); color: var(--ink-3); }
+.tr-cost-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.tr-cost-grid .field { margin: 0; }
+@media (max-width: 640px) {
+  .tr-cost-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .tr-cost-grid .field:first-child { grid-column: 1 / -1; }
+}

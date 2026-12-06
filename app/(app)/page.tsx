@@ -10,11 +10,12 @@ import { listAccounts } from "@/lib/accounts";
 import { requireUser } from "@/lib/auth";
 import { fmtInt, fmtLongDay, fmtMoney, fmtShort, todayIn } from "@/lib/format";
 import { attentionOrders, dashboardSummary, ownerAlerts, type RankRow } from "@/lib/queries";
-import { mergeAlerts } from "@/lib/alerts";
+import { mergeAlerts, missingCostAlerts } from "@/lib/alerts";
 import { exclusiveAlerts, privatizedByStore } from "@/lib/exclusive-idle";
 import { exclusiveIdle } from "@/lib/exclusive-idle-data";
 import { surgeAlerts } from "@/lib/product-surge";
 import { productSurges } from "@/lib/product-surge-data";
+import { recentMissingCosts } from "@/lib/missing-costs-data";
 import { activeStores, orderGrowth } from "@/lib/overview";
 import { getScope } from "@/lib/scope";
 import { can } from "@/lib/permissions";
@@ -29,6 +30,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const canOrders = can(user, "orders");
   const canMoney = can(user, "money");
   const canStores = can(user, "stores");
+  const canProfit = can(user, "profit");
   const scope = await getScope(accounts);
 
   if (accounts.length === 0) return <Welcome canConnect={can(user, "accounts")} />;
@@ -37,7 +39,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const range = resolveRange(sp.r ?? sp.days, scope.tz, { from: sp.from, to: sp.to });
   const rq = rangeQuery(range);
   const here = rq ? `/?${rq}` : "/";
-  const [s, attention, dbAlerts, overview, growth, exclusive, surges] = await Promise.all([
+  const [s, attention, dbAlerts, overview, growth, exclusive, surges, missing] = await Promise.all([
     dashboardSummary({ account: scope.account, from: range.from, to: range.to, tz: scope.tz, bucket: range.bucket }),
     // órdenes con problemas: datos del cliente, solo con permiso de Órdenes
     canOrders ? attentionOrders(scope.account) : null,
@@ -60,10 +62,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
       console.error("product_surges", e);
       return [];
     }),
+    // ventas sin costo cargado (solo con permiso de Rentabilidad); si falla, Inicio sigue igual
+    canProfit
+      ? recentMissingCosts(scope.account, todayIn(scope.tz)).catch((e) => {
+          console.error("missing_costs", e);
+          return null;
+        })
+      : null,
   ]);
   // un aviso por cuenta con lo privatizado sin pautar y uno por producto que se disparó, junto a los de la
   // base, del más grave al menos grave
-  const alerts = mergeAlerts(dbAlerts, [...exclusiveAlerts(privatizedByStore(exclusive), accounts), ...surgeAlerts(surges, accounts)]);
+  const alerts = mergeAlerts(dbAlerts, [
+    ...exclusiveAlerts(privatizedByStore(exclusive), accounts), ...surgeAlerts(surges, accounts),
+    ...(missing ? missingCostAlerts(missing.list, missing.accounts) : []),
+  ]);
 
   const snap = s.snapshot;
   const periodOrders = s.daily.reduce((t, d) => t + d.orders, 0);
@@ -90,7 +102,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
 
       <AccountChips accounts={accounts} current={scope.account} next={here} />
 
-      <OwnerAlertsPanel data={alerts} tz={scope.tz} access={{ money: canMoney, orders: canOrders, products: can(user, "products"), stores: canStores }} />
+      <OwnerAlertsPanel data={alerts} tz={scope.tz} access={{ money: canMoney, orders: canOrders, products: can(user, "products"), stores: canStores, profit: canProfit }} />
 
       <section className="metrics" aria-label="Resumen">
         <Metric href={canOrders ? "/orders?group=dispatch" : undefined}>

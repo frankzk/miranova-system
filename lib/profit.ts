@@ -467,6 +467,34 @@ export function realize(data: Delivered, products: ProfitProduct[], rates: Map<s
   };
 }
 
+/** Una cuenta donde parte de lo entregado no tiene costo cargado (productos sin ficha o fichas sin costo). */
+export type MissingCost = {
+  account_id: string;
+  /** Productos entregados sin ficha. */
+  products: number;
+  /** Lo entregado sin costo, en dólares, y qué parte es de lo entregado en la cuenta. */
+  revenue: number;
+  share: number;
+  /** Los que más pesan, por nombre. */
+  top: string[];
+};
+
+/**
+ * Cuentas donde falta el costo de una parte que importa de lo entregado (por defecto, más de $100 y
+ * más del 10%): hasta cargarlo, su utilidad solo se puede estimar. De la que más falta a la que menos.
+ */
+export function missingCosts(r: Pick<Realized, "accounts" | "unlinked">, min = { revenue: 100, share: 0.1 }): MissingCost[] {
+  const out: MissingCost[] = [];
+  for (const a of r.accounts) {
+    const revenue = a.revenue - a.covered_revenue;
+    const share = a.revenue > 0 ? revenue / a.revenue : 0;
+    if (revenue < min.revenue || share < min.share) continue;
+    const mine = r.unlinked.filter((u) => u.account_id === a.account_id).sort((x, y) => y.revenue - x.revenue);
+    out.push({ account_id: a.account_id, products: mine.length, revenue, share, top: mine.slice(0, 3).map((u) => u.name) });
+  }
+  return out.sort((a, b) => b.revenue - a.revenue);
+}
+
 /** Totales por día (para los gráficos y los comparativos). */
 export function dailyTotals(data: Delivered, products: ProfitProduct[], rates: Map<string, number | null>, account?: string): Map<string, Acc> {
   const index = costIndex(products);

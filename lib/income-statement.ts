@@ -2,7 +2,10 @@
 // bruta; − los gastos del negocio = utilidad neta. Y el registro de esos gastos (sueldos, publicidad,
 // bodega…). Sin base de datos ni Next: sirve en servidor, cliente y pruebas. Todo en dólares.
 
+import { isMoneyCurrency, MONEY_CURRENCIES, moneySymbol, toUsd, type CurrencyRates, type MoneyCurrency } from "./money.ts";
 import { addDays, monthEnd, monthStart, parseMoney, sumDays, type Acc } from "./profit.ts";
+
+export { toUsd, type CurrencyRates };
 
 // ─── Gastos ───
 
@@ -22,15 +25,10 @@ export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number]["id"];
 export const isExpenseCategory = (v: unknown): v is ExpenseCategory => EXPENSE_CATEGORIES.some((c) => c.id === v);
 export const expenseCategory = (id: string) => EXPENSE_CATEGORIES.find((c) => c.id === id) ?? EXPENSE_CATEGORIES[EXPENSE_CATEGORIES.length - 1];
 
-export const EXPENSE_CURRENCIES = [
-  { id: "USD", label: "Dólares", symbol: "$" },
-  { id: "HNL", label: "Lempiras", symbol: "L" },
-  { id: "GTQ", label: "Quetzales", symbol: "Q" },
-  { id: "CRC", label: "Colones", symbol: "₡" },
-] as const;
-export type ExpenseCurrency = (typeof EXPENSE_CURRENCIES)[number]["id"];
-export const isExpenseCurrency = (v: unknown): v is ExpenseCurrency => EXPENSE_CURRENCIES.some((c) => c.id === v);
-export const expenseSymbol = (c: string) => EXPENSE_CURRENCIES.find((x) => x.id === c)?.symbol ?? "$";
+export const EXPENSE_CURRENCIES = MONEY_CURRENCIES;
+export type ExpenseCurrency = MoneyCurrency;
+export const isExpenseCurrency = isMoneyCurrency;
+export const expenseSymbol = moneySymbol;
 
 export type Expense = {
   id: string;
@@ -95,16 +93,6 @@ export function cleanExpense(input: ExpenseInput, countries: readonly string[], 
     ok: true,
     row: { spent_on, category: input.category, description, amount, currency, country: countryIn || null, recurring, ends_on: endsIn || null, notes: notes || null },
   };
-}
-
-/** Dólares por unidad de cada moneda (USD = 1); null o ausente = no se conoce. */
-export type CurrencyRates = Partial<Record<string, number | null>>;
-
-/** Un monto en su moneda → dólares (null si no se conoce el tipo de cambio). */
-export function toUsd(amount: number, currency: string, rates: CurrencyRates): number | null {
-  if (currency === "USD") return amount;
-  const r = rates[currency];
-  return r && Number.isFinite(r) && r > 0 ? amount * r : null;
 }
 
 // ─── Meses ───
