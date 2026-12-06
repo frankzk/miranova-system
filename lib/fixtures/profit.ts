@@ -54,6 +54,39 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export const fixtures: FixtureModule = {
   tables: { profit_products, profit_markets, profit_links, expenses },
   rpc: {
+    // flujo de caja: lo que pagó Drop por día y cuenta (el día siguiente a la entrega) y lo que sigue abierto
+    cash_flow_drop: (args, ctx) => {
+      const now = Date.now();
+      const paid = new Map<string, Row>();
+      const open = new Map<string, Row>();
+      for (const o of ctx.ORDERS) {
+        const g = ctx.groupOf(o.status_code);
+        const tz = ctx.ACCOUNTS.find((a) => a.id === o.account_id)?.timezone ?? "America/Tegucigalpa";
+        const net = Number(o.vendor_net ?? 0);
+        const ord = Date.parse(o.ordered_at);
+        const r = open.get(o.account_id) ?? { a: o.account_id, unpaid: 0, unpaid_n: 0, flight: 0, flight_n: 0, stale: 0, stale_n: 0, delivered: 0, failed: 0 };
+        if (g === "delivered" && !o.paid) { r.unpaid = round2(r.unpaid + net); r.unpaid_n += 1; }
+        if (g === "dispatch" || g === "transit" || g === "problem") {
+          if (now - ord <= 30 * 86_400_000) { r.flight = round2(r.flight + net); r.flight_n += 1; } else { r.stale = round2(r.stale + net); r.stale_n += 1; }
+        }
+        if (now - ord >= 7 * 86_400_000 && now - ord <= 60 * 86_400_000) {
+          if (g === "delivered") r.delivered += 1;
+          if (g === "failed") r.failed += 1;
+        }
+        open.set(o.account_id, r);
+        if (g !== "delivered" || !o.paid) continue;
+        const tl = o.raw?.orderInfo?.statusTimeline ?? [];
+        const deliveredAt = tl.length ? Date.parse(tl[tl.length - 1].occurredAt) : ord;
+        const d = ctx.localDay(new Date(Math.min(now, deliveredAt + 86_400_000)).toISOString(), tz);
+        if (d < args.p_from) continue;
+        const key = `${d}|${o.account_id}`;
+        const p = paid.get(key) ?? { d, a: o.account_id, n: 0, v: 0 };
+        p.n += 1;
+        p.v = round2(p.v + net);
+        paid.set(key, p);
+      }
+      return { paid: [...paid.values()], open: [...open.values()] };
+    },
     profit_delivered: (args, ctx) => {
       const rows = new Map<string, Row>();
       const orders = new Map<string, Row>();

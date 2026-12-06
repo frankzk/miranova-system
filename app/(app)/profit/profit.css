@@ -162,3 +162,19 @@
 .rc-diff { font-weight: 550; font-variant-numeric: tabular-nums; }
 .rc-diff[data-tone="up"] { color: var(--danger); }
 .rc-diff[data-tone="down"] { color: var(--success); }
+
+/* ─── Flujo de caja ─── */
+.pf-est { margin-left: 4px; font-size: var(--t-xs); font-weight: 400; color: var(--ink-3); }
+.cf-notes { display: grid; gap: 8px; margin: -4px 0 16px; }
+.cf-notes .pf-cover { margin: 0; }
+.cf-two { margin-bottom: 16px; align-items: start; }
+.cf-next td:first-child { min-width: 220px; }
+.cf-next tr.cf-group th {
+  padding: 12px 14px 6px; text-align: left; font-size: var(--t-xs); font-weight: 600; color: var(--ink-3);
+  background: var(--bg-surface); border-bottom: 1px solid var(--line);
+}
+.cf-next tr.cf-sum td { font-weight: 550; background: var(--bg-subtle); }
+.cf-next tr.cf-net td { font-weight: 600; background: var(--bg-subtle); border-top: 1px solid var(--line-strong); }
+.cf-next tr.cf-net td b[data-tone="down"], .cf-two td b[data-tone="down"] { color: var(--danger); }
+.cf-next tbody tr:hover { background: transparent; }
+.cf-pill { margin-left: 8px; vertical-align: 1px; }

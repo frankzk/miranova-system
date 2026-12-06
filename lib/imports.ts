@@ -240,6 +240,17 @@ export function customsCost(
   return { ok: true, row: { kind: "import", label: `${CUSTOMS_COST_DOCS[input.kind]}${original}`, amount, allocation: "value" } };
 }
 
+/**
+ * Los costos registrados con su comprobante de aduana son también pagos (el comprobante es de un pago
+ * hecho): se suman a lo pagado de la importación, el día en que se subió el comprobante.
+ */
+export function receiptPayments<T extends { import_id: string; amount: number; document_id?: string | null; created_at?: string }>(costs: readonly T[], tz = "America/Tegucigalpa") {
+  const day = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(iso));
+  return costs.filter((c) => c.document_id && Number(c.amount) > 0).map((c) => ({
+    import_id: c.import_id, amount: Number(c.amount), paid_at: c.created_at ? day(c.created_at) : "", document_id: c.document_id!,
+  }));
+}
+
 /** Tipos de evento del historial: los de actividad y montos no cuentan como novedad del envío. */
 export type EventKind = "status" | "tracking" | "activity" | "money";
 export const isNews = (kind: string | null | undefined) => !kind || kind === "status" || kind === "tracking";
