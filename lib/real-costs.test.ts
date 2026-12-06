@@ -113,17 +113,35 @@ test("si ninguna llegó se usa la última pedida; sin flete ni impuestos cargado
   // la compra sola ($0.50) contra una ficha que lleva todo junto ($3) no es comparable: nada que revisar
   assert.equal(p.differs, false);
   assert.deepEqual(pendingRealCosts(r), []);
-  assert.deepEqual(incompleteImports(r), ["IMP-2026-002"]);
+  assert.deepEqual(incompleteImports(r), [{ import_id: "i2", code: "IMP-2026-002" }]);
   assert.deepEqual(comparable(r), []);
 });
 
-test("se prefiere la importación con sus costos cargados, y se compara el total con la ficha", () => {
-  // la más reciente (i2) llegó pero no tiene costos; la anterior (i1) sí: se usa i1
+test("con flete pero sin impuestos de importación, el costo sigue incompleto y no se propone", () => {
+  const r = realCosts(input({
+    products: [sheet({ unit_cost: 9, import_cost: null })],
+    imports: [imp({})],
+    items: [item({ unit_cost: 2 })],
+    costs: [{ import_id: "i1", kind: "shipping", amount: 150, allocation: "units" }, { import_id: "i1", kind: "other", amount: 20, allocation: "units" }],
+  }));
+  const p = r[0].purchase!;
+  assert.equal(p.import_cost, null);
+  assert.deepEqual(p.has, { shipping: true, import: false, other: true });
+  assert.equal(p.differs, false);
+  assert.deepEqual(pendingRealCosts(r), []);
+  assert.deepEqual(incompleteImports(r), [{ import_id: "i1", code: "IMP-2026-001" }]);
+});
+
+test("se prefiere la importación con sus impuestos cargados, y se compara el total con la ficha", () => {
+  // la más reciente (i2) llegó pero solo tiene flete; la anterior (i1) tiene flete e impuestos: se usa i1
   const r = realCosts(input({
     products: [sheet({ unit_cost: 3.5, import_cost: null })], // la ficha lleva todo junto en el costo
     imports: [imp({}), imp({ id: "i2", code: "IMP-2026-002", arrived_at: "2026-11-20" })],
     items: [item({ unit_cost: 2 }), item({ id: "it2", import_id: "i2", unit_cost: 9 })],
-    costs: [{ import_id: "i1", kind: "shipping", amount: 150, allocation: "units" }],
+    costs: [
+      { import_id: "i1", kind: "shipping", amount: 100, allocation: "units" }, { import_id: "i1", kind: "import", amount: 50, allocation: "value" },
+      { import_id: "i2", kind: "shipping", amount: 300, allocation: "units" },
+    ],
   }));
   const p = r[0].purchase!;
   assert.equal(p.code, "IMP-2026-001");

@@ -172,7 +172,7 @@ export async function applyRealCost(_prev: ProfitFormState, form: FormData): Pro
     // el código de la importación con que se mostró: si ya es otra, no se aplica a ciegas
     if (!buy || buy.code !== field(form, "code")) return fail(STALE);
     const extra = buy.import_cost;
-    if (extra === null) return fail(`A ${buy.code} le faltan el flete y los impuestos: cárgalos en Compras para usar su costo.`);
+    if (extra === null) return fail(`A ${buy.code} le faltan los impuestos de importación: cárgalos en Compras (Costos, tipo Importación) para usar su costo.`);
     const w = purchaseWrites(p, { unit_cost: buy.unit_cost, import_cost: extra });
     const { data, error } = await db().from("profit_products").update({ ...w.product, updated_at: now }).eq("id", id).select("id");
     if (error) return fail(`No se pudo guardar: ${error.message}`);

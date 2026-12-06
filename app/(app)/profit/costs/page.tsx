@@ -155,9 +155,7 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
                           <div className="sub">
                             {b.arrived ? `llegó el ${dayLabel(b.day)}` : `pedida el ${dayLabel(b.day)} · todavía no llega`}
                           </div>
-                          {(!b.has.import || !b.has.shipping) && (
-                            <div className="sub"><span className="im-warn-text">{!b.has.import ? "Sin impuestos cargados" : "Sin flete cargado"}:</span> si faltan, el costo real es mayor</div>
-                          )}
+                          {!b.has.shipping && <div className="sub"><span className="im-warn-text">Sin flete cargado:</span> si falta, el costo real es mayor</div>}
                         </td>
                         <td className="num">
                           <b>{usd(realBuy)}</b>
@@ -171,7 +169,7 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
                         <td className="pf-actions-cell">
                           <ApplyRealCostForm
                             action={applyRealCost} id={r.product_id} what="purchase" code={b.code}
-                            confirmText={`¿Usar en la ficha de ${r.name} el costo de ${b.code}: ${usd(b.unit_cost)} + ${usd(b.import_cost)} de importación?${!b.has.import ? " Esa importación no tiene impuestos cargados." : ""} Reemplaza lo escrito a mano.`}
+                            confirmText={`¿Usar en la ficha de ${r.name} el costo de ${b.code}: ${usd(b.unit_cost)} + ${usd(b.import_cost)} de importación? Reemplaza lo escrito a mano.`}
                           />
                         </td>
                       </tr>
@@ -215,8 +213,12 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
       )}
       {incomplete.length > 0 && (
         <p className="pf-cover">
-          {incomplete.length === 1 ? "A una importación le faltan" : `A ${fmtInt(incomplete.length)} importaciones les faltan`} el flete y los impuestos, así que todavía no se
-          {incomplete.length === 1 ? " puede" : " pueden"} comparar con su ficha: <b>{incomplete.join(", ")}</b>. Se cargan en Compras, en “Costos” de cada importación.
+          {incomplete.length === 1 ? "A una importación le faltan" : `A ${fmtInt(incomplete.length)} importaciones les faltan`} los impuestos de importación, así que su costo
+          todavía no se compara con la ficha:{" "}
+          {incomplete.map((i, k) => (
+            <span key={i.import_id}>{k > 0 && ", "}{seeImports ? <Link href={`/imports/${i.import_id}`}><b>{i.code}</b></Link> : <b>{i.code}</b>}</span>
+          ))}
+          . Se cargan en cada importación, en “Costos”, con el tipo “Importación”.
         </p>
       )}
 
