@@ -78,6 +78,9 @@
 .im-docup .select { width: auto; }
 .im-docup .hint { font-size: var(--t-xs); color: var(--ink-3); }
 .im-docup .im-msg { flex-basis: 100%; }
+.im-docup-amount { display: inline-flex; gap: 6px; }
+.im-docup-amount .input { width: 132px; }
+.im-docup .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 
 .im-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .im-timeline li { display: flex; gap: 10px; align-items: flex-start; font-size: var(--t-sm); }
@@ -220,6 +223,13 @@
 .im-check .o { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink-4); }
 .im-check li[data-done] > * { background: var(--success-bg); color: var(--success); box-shadow: none; }
 .im-check li[data-done] svg { width: 12px; height: 12px; stroke-width: 2.4; }
+/* costos: el que ya debería estar y falta, en naranja; la etiqueta de la fila, sin fondo */
+.im-check li[data-due] > * { background: var(--warning-bg); color: var(--warning); box-shadow: none; }
+.im-check li[data-due] .o { box-shadow: inset 0 0 0 1.5px var(--warning-dot); }
+.im-check li.t > span { padding: 0 2px 0 0; background: none; box-shadow: none; font-weight: 400; color: var(--ink-3); }
+.im-check + .im-check { margin-top: 4px; }
+.im-cost-check { margin: 0 0 12px; }
+.im-gap { margin-top: 4px; }
 
 /* dónde va el envío según la paquetera: origen, en tránsito, destino, entregado */
 .im-where { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--t-xs); font-weight: 550; color: var(--ink-2); white-space: nowrap; }

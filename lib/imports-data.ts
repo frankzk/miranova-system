@@ -75,7 +75,11 @@ export type ImportItem = {
   received_by: string | null;
 };
 
-export type ImportCost = { id: string; import_id: string; kind: CostKind; label: string; amount: number; allocation: Allocation; item_id: string | null; created_at: string };
+export type ImportCost = {
+  id: string; import_id: string; kind: CostKind; label: string; amount: number; allocation: Allocation; item_id: string | null; created_at: string;
+  /** el comprobante con el que se registró (los de aduana), o null */
+  document_id?: string | null;
+};
 export type ImportDoc = { id: string; import_id: string; kind: DocKind; storage_path: string; filename: string | null; content_type: string; size_bytes: number | null; uploaded_by: string | null; created_at: string };
 export type ImportPayment = { id: string; import_id: string; paid_at: string; amount: number; method: string; note: string | null; document_id: string | null; created_at: string };
 export type ImportEvent = { id: string; import_id: string; status: string | null; note: string | null; by_user: string | null; at: string; kind?: string | null };
@@ -101,6 +105,9 @@ export type ImportSummary = ImportRow & {
   products: { name: string; qty: number; image: string | null }[];
   /** tipos de documento ya subidos (para el checklist de la lista) */
   docs: string[];
+  /** productos sin costo y tipos de costo ya cargados (para el control de costos completos) */
+  unpriced: number;
+  cost_kinds: string[];
 };
 
 /** Última novedad (cambio de estado, nota, aviso) de cada importación. */
@@ -148,6 +155,8 @@ export async function listImports(): Promise<ImportSummary[]> {
       last_event_at: last.get(r.id) ?? null,
       products: li.map((i) => ({ name: i.name, qty: i.qty, image: i.photo_path ? `/api/imports/item/${i.id}` : i.image_url ?? null })),
       docs: [...new Set((byDocs.get(r.id) ?? []).map((d) => d.kind))],
+      unpriced: li.filter((i) => !(i.unit_cost > 0)).length,
+      cost_kinds: [...new Set((byCosts.get(r.id) ?? []).filter((c) => c.amount > 0).map((c) => c.kind))],
     };
   });
 }

@@ -5,9 +5,10 @@ import { redirect } from "next/navigation";
 import type { ImportFormState } from "@/components/import-forms";
 import { authorizeActionAny, type SessionUser } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
+import { currencyRates } from "@/lib/expenses-data";
 import {
   importFileProblem, importFileType, IMPORT_FILE_TYPES, isAllocation, isCostKind, isDocKind, isImportFilePath, isImportStatus,
-  allocationLabel, customsStage, docKindLabel, isActive, isCustomsStage, MAX_IMPORT_FILE_BYTES, MONEY_DOCS, nextCode, PAYMENT_METHODS, receptionSummary, statusForCustoms,
+  allocationLabel, customsCost, customsStage, docKindLabel, isActive, isCustomsCostDoc, isCustomsStage, MAX_IMPORT_FILE_BYTES, MONEY_DOCS, nextCode, PAYMENT_METHODS, receptionSummary, statusForCustoms,
   statusInfo, TRANSPORTS,
   type EventKind,
 } from "@/lib/imports";
@@ -17,6 +18,7 @@ import { integrationKey } from "@/lib/integrations";
 import { chargeAllocation, withMatches, wholeQty, type Proposal } from "@/lib/invoice";
 import { readInvoice } from "@/lib/invoice-ai";
 import { can, importAmounts, IMPORTS_CUSTOMS, IMPORTS_EDIT } from "@/lib/permissions";
+import { marketAccounts } from "@/lib/profit-data";
 import { db } from "@/lib/supabase";
 
 // Importaciones: permiso Compras o Importaciones (IMPORTS_EDIT); costos, pagos, precios y documentos con montos (factura,
@@ -525,6 +527,40 @@ export async function registerImportDocument(importId: string, path: string, kin
   return { ok: true, id: (data as { id: string }).id };
 }
 
+/**
+ * El costo de un comprobante de aduana recién subido ("Pago de impuestos" o "Pago de servicios / traslado"):
+ * el monto pagado queda como costo de importación, ligado al documento. Lo puede cargar quien hace la
+ * aduana; un comprobante lleva un solo costo.
+ */
+export async function addCustomsCost(importId: string, docId: string, amount: string, currency: string): Promise<Result<{ msg: string }>> {
+  const auth = await authorizeActionAny(...IMPORTS_CUSTOMS);
+  if (!auth.ok) return auth;
+  if (!importAmounts(auth.user)) return { ok: false, msg: "Registrar el monto requiere el permiso de Dinero o de Importaciones: aduana." };
+  const imp = await importOf(importId);
+  if (!imp) return { ok: false, msg: "Esa importación ya no existe." };
+  if (!UUID.test(String(docId ?? ""))) return { ok: false, msg: "Ese documento ya no existe." };
+  const { data: doc } = await db().from("import_documents").select("id, import_id, kind, filename").eq("id", docId).maybeSingle();
+  const d = doc as { id: string; import_id: string; kind: string; filename: string | null } | null;
+  if (!d || d.import_id !== imp.id) return { ok: false, msg: "Ese documento ya no existe." };
+  if (!isCustomsCostDoc(d.kind)) return { ok: false, msg: "Ese tipo de documento no lleva monto." };
+  const { data: taken, error: readErr } = await db().from("import_costs").select("id").eq("document_id", d.id).limit(1);
+  if (readErr) return { ok: false, msg: missingColumn(readErr) ? NO_COLUMN : `No se pudo guardar el costo: ${readErr.message}` };
+  if (taken?.length) return { ok: false, msg: "Ese comprobante ya tiene su costo registrado." };
+  const c = customsCost({ kind: d.kind, amount: String(amount ?? ""), currency: String(currency ?? "") }, currencyRates(await marketAccounts()));
+  if (!c.ok) return c;
+  const { error } = await db().from("import_costs").insert({ import_id: imp.id, ...c.row, item_id: null, document_id: d.id, created_at: new Date().toISOString() });
+  if (error) return { ok: false, msg: missingColumn(error) ? NO_COLUMN : `No se pudo guardar el costo: ${error.message}` };
+  await logEvent(imp.id, auth.user.id, null, `Costo agregado con su comprobante: ${c.row.label} · ${usd(c.row.amount)} · por valor`, "money");
+  revalidatePath("/imports");
+  revalidatePath(`/imports/${imp.id}`);
+  revalidatePath("/profit/costs");
+  return { ok: true, msg: `${c.row.label}: ${usd(c.row.amount)} registrado como costo.` };
+}
+
+// columna que todavía no existe (migración sin aplicar)
+const missingColumn = (e: { code?: string }) => e.code === "42703" || e.code === "PGRST204";
+const NO_COLUMN = "Falta preparar la base de datos para ligar el costo al comprobante. Avísale al administrador.";
+
 export async function removeImportDocument(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {
   const auth = await authorizeActionAny(...IMPORTS_CUSTOMS);
   if (!auth.ok) return auth;
@@ -534,11 +570,23 @@ export async function removeImportDocument(_prev: ImportFormState, form: FormDat
   if (!data) return fail("Ese documento ya no existe.");
   const doc = data as { import_id: string; kind: string; storage_path: string; filename: string | null };
   if (MONEY_DOCS.includes(doc.kind as never) && !importAmounts(auth.user)) return fail("Ese documento requiere el permiso de Dinero.");
+  // el costo que se registró con este comprobante se va con él (y queda en el historial)
+  const linked = await db().from("import_costs").select("id, label, amount").eq("document_id", id);
+  const costs = linked.error ? [] : ((linked.data ?? []) as { id: string; label: string; amount: number }[]);
+  if (costs.length) {
+    const del = await db().from("import_costs").delete().in("id", costs.map((c) => c.id));
+    if (del.error) return fail(`No se pudo quitar el costo del comprobante: ${del.error.message}`);
+  }
   const { error } = await db().from("import_documents").delete().eq("id", id);
   if (error) return fail(`No se pudo borrar: ${error.message}`);
   await removeFiles([doc.storage_path]).catch(() => {});
   await logEvent(doc.import_id, auth.user.id, null, `Documento borrado: ${doc.filename ?? "archivo"} (${docKindLabel(doc.kind)})`, MONEY_DOCS.includes(doc.kind as never) ? "money" : "activity");
-  return done(doc.import_id, "Documento borrado.");
+  for (const c of costs) await logEvent(doc.import_id, auth.user.id, null, `Costo quitado con su comprobante: ${c.label} · ${usd(Number(c.amount))}`, "money");
+  if (costs.length) {
+    revalidatePath("/imports");
+    revalidatePath("/profit/costs");
+  }
+  return done(doc.import_id, costs.length ? "Documento y su costo borrados." : "Documento borrado.");
 }
 
 /** Borra la importación con todo (productos, costos, pagos, documentos y archivos). Solo con Compras completo. */

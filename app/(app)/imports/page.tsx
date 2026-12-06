@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { RowLink } from "@/components/client";
 import { IconCheck, IconPlus } from "@/components/icons";
+import { CostChecks } from "@/components/import-cost-checks";
 import { NewImportForm } from "@/components/import-forms";
 import { ImportsSubnav } from "@/components/imports-subnav";
 import { SideSheet } from "@/components/side-sheet";
@@ -9,11 +10,11 @@ import { listAccounts } from "@/lib/accounts";
 import { requireAnyPermission } from "@/lib/auth";
 import { countryByCode, COUNTRIES } from "@/lib/countries";
 import { fmtInt, fmtMoney, todayIn } from "@/lib/format";
-import { ARRIVED, customsStage, importChecklist, isActive, isLate, needsReport, staleDays, statusInfo, trackingUrl } from "@/lib/imports";
-import { listImports, listSuppliers } from "@/lib/imports-data";
+import { ARRIVED, costChecklist, customsStage, importChecklist, isActive, isLate, missingCostChecks, needsReport, staleDays, statusInfo, trackingUrl } from "@/lib/imports";
+import { listImports, listSuppliers, type ImportSummary } from "@/lib/imports-data";
 import { trackPlace } from "@/lib/track-place";
 import { trackAlert, trackStatusInfo } from "@/lib/tracking17";
-import { can, comprasViews, importsAccess, IMPORTS_ANY } from "@/lib/permissions";
+import { can, comprasViews, importAmounts, importsAccess, IMPORTS_ANY } from "@/lib/permissions";
 import { createImport } from "./actions";
 import "./imports.css";
 
@@ -25,12 +26,17 @@ const one = (sp: SP, k: string) => {
   return (Array.isArray(v) ? v[0] : v)?.trim() || undefined;
 };
 
-const VIEWS = [
-  { id: "activas", label: "Activas", test: (s: string) => isActive(s) },
-  { id: "recibidas", label: "Recibidas", test: (s: string) => (ARRIVED as string[]).includes(s) },
-  { id: "canceladas", label: "Canceladas", test: (s: string) => s === "cancelled" },
+/** Le falta registrar algún costo que ya debería tener (producto, envío o nacionalización). */
+const costGaps = (r: ImportSummary) => missingCostChecks(costChecklist(r));
+
+/** `amounts`: pestaña solo para quien ve los costos (Dinero o Importaciones: aduana). */
+const VIEWS: { id: string; label: string; test: (r: ImportSummary) => boolean; amounts?: boolean }[] = [
+  { id: "activas", label: "Activas", test: (r) => isActive(r.status) },
+  { id: "recibidas", label: "Recibidas", test: (r) => (ARRIVED as string[]).includes(r.status) },
+  { id: "costos", label: "Costos incompletos", test: (r) => costGaps(r).length > 0, amounts: true },
+  { id: "canceladas", label: "Canceladas", test: (r) => r.status === "cancelled" },
   { id: "todas", label: "Todas", test: () => true },
-] as const;
+];
 
 /** "14 oct" */
 const shortDay = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("es-HN", { day: "numeric", month: "short", timeZone: "UTC" }) : "—");
@@ -38,15 +44,18 @@ const shortDay = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleD
 export default async function ImportsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const [user, accounts, all, suppliers, sp] = await Promise.all([requireAnyPermission(...IMPORTS_ANY), listAccounts(), listImports(), listSuppliers(), searchParams]);
   const money = can(user, "money");
+  // el control de costos completos: para quien ve los costos (Dinero o quien hace la aduana)
+  const amounts = importAmounts(user);
   // de solo ver (Compras o Importaciones): sin crear ni avisos internos
   const edit = importsAccess(user) === "edit";
   const today = todayIn();
-  const view = VIEWS.find((v) => v.id === one(sp, "v")) ?? VIEWS[0];
+  const views = VIEWS.filter((v) => !v.amounts || amounts);
+  const view = views.find((v) => v.id === one(sp, "v")) ?? views[0];
   const country = one(sp, "c");
   const supplierId = one(sp, "s");
   const supplierName = supplierId ? suppliers.find((x) => x.id === supplierId)?.name ?? "proveedor" : null;
   const inScope = (r: (typeof all)[number]) => (!country || r.dest_country === country) && (!supplierId || r.supplier_id === supplierId);
-  const rows = all.filter((r) => view.test(r.status) && inScope(r));
+  const rows = all.filter((r) => view.test(r) && inScope(r));
 
   // países: primero los de las cuentas (y los que ya tienen importaciones), luego el resto
   const mine = [...new Set([...accounts.map((a) => a.country), ...all.map((r) => r.dest_country)])];
@@ -59,6 +68,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
   const toReport = active.filter((r) => needsReport(r, today)).length;
   const lateCount = active.filter((r) => isLate(r, today)).length;
   const staleCount = active.filter((r) => staleDays(r, r.last_event_at, today) !== null).length;
+  const gapCount = amounts ? all.filter((r) => costGaps(r).length > 0).length : 0;
   const href = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
     const merged = { v: view.id === "activas" ? undefined : view.id, c: country, s: supplierId, ...patch };
@@ -77,6 +87,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
           {edit && toReport > 0 && <> · <span className="im-alert-text">{toReport} sin avisar a la bodega</span></>}
           {lateCount > 0 && <> · <span className="im-alert-text">{lateCount} {lateCount === 1 ? "atrasada" : "atrasadas"}</span></>}
           {staleCount > 0 && <> · <span className="im-warn-text">{staleCount} sin novedades</span></>}
+          {gapCount > 0 && <> · <Link className="im-warn-text" href={href({ v: "costos" })}>{gapCount} con costos incompletos</Link></>}
         </>}
         actions={
           edit && (
@@ -89,9 +100,9 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
       <ImportsSubnav money={money} views={comprasViews(user)} />
 
       <nav className="tabs" aria-label="Importaciones">
-        {VIEWS.map((v) => (
+        {views.map((v) => (
           <Link key={v.id} href={href({ v: v.id === "activas" ? undefined : v.id })} aria-current={view.id === v.id}>
-            {v.label} <span className="c">{fmtInt(all.filter((r) => v.test(r.status) && inScope(r)).length)}</span>
+            {v.label} <span className="c">{fmtInt(all.filter((r) => v.test(r) && inScope(r)).length)}</span>
           </Link>
         ))}
       </nav>
@@ -111,8 +122,12 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
       <div className="table-wrap">
         {rows.length === 0 ? (
           <div className="empty">
-            <h3>{all.length ? "Nada en esta vista" : "Aún no hay importaciones"}</h3>
-            <p>{all.length ? "Cambia de pestaña o de país." : "Crea la primera con “Nueva importación”: país destino, proveedor y guía; luego sus productos y costos."}</p>
+            <h3>{!all.length ? "Aún no hay importaciones" : view.id === "costos" ? "Todas tienen sus costos al día" : "Nada en esta vista"}</h3>
+            <p>
+              {!all.length
+                ? "Crea la primera con “Nueva importación”: país destino, proveedor y guía; luego sus productos y costos."
+                : view.id === "costos" ? "Cada importación tiene registrado el costo del producto, del envío y de la nacionalización que ya le toca." : "Cambia de pestaña o de país."}
+            </p>
           </div>
         ) : (
           <div className="table-scroll">
@@ -137,12 +152,14 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
                   const link = trackingUrl(r.carrier, r.tracking_number, r.tracking_url);
                   const alert = needsReport(r, today);
                   const stale = staleDays(r, r.last_event_at, today);
+                  const gaps = amounts ? costGaps(r) : [];
                   return (
                     <RowLink key={r.id} href={`/imports/${r.id}`}>
                       <td data-slot="id">
                         <Link className="order-no" href={`/imports/${r.id}`}>{r.code}</Link>
                         <div className="sub clip">{r.supplier ?? "Sin proveedor"}{r.order_ref && <> · orden {r.order_ref}</>}</div>
                         {r.status !== "cancelled" && <Checklist r={r} />}
+                        {amounts && r.status !== "cancelled" && r.status !== "quote" && <CostChecks checks={costChecklist(r)} href={`/imports/${r.id}#im-costs`} />}
                         {r.products.length > 0 && (
                           <ul className="im-prods" aria-label="Productos">
                             {r.products.slice(0, 3).map((p, i) => (
@@ -172,6 +189,9 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
                           <div className="sub im-customs-line">Aduana {customsStage(r.customs_stage)!.n}/{customsStage(r.customs_stage)!.of}: {customsStage(r.customs_stage)!.label}</div>
                         )}
                         {stale !== null && <div className="sub im-warn-text">sin novedades hace {stale} días</div>}
+                        {gaps.length > 0 && (
+                          <div className="im-gap"><span className="pill" data-tone="warning" title={gaps.map((g) => g.missing).join(" · ")}>Costos incompletos</span></div>
+                        )}
                       </td>
                       <td className="num">{fmtInt(r.units)}<div className="sub">{r.lines} {r.lines === 1 ? "producto" : "productos"}</div></td>
                       <td className="nowrap">

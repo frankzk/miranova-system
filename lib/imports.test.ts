@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  allInDrop, customsStage, dropState, foreignOnly, statusForCustoms, goodUnits, importChecklist, importFileProblem, importOrders, importsDigest, isImportFilePath, landedCosts, marginOf, matchNewProduct,
+  allInDrop, costChecklist, customsCost, customsStage, dropState, foreignOnly, statusForCustoms, goodUnits, importChecklist, importFileProblem, importOrders, importsDigest, isImportFilePath, landedCosts, marginOf, matchNewProduct,
+  missingCostChecks,
   needsReport, nextCode, receptionSummary, recoveryShare, trackingUrl, whatsappMessage, type DropState,
 } from "./imports.ts";
 import { trackOrders } from "./inventory.ts";
@@ -277,4 +278,51 @@ test("aduana: 8 pasos con número; el estado avanza a En aduana o Liberado y nun
   assert.equal(statusForCustoms("to_warehouse", "notified"), null);
   assert.equal(statusForCustoms("received", "released"), null);
   assert.equal(statusForCustoms("cancelled", "notified"), null);
+});
+
+test("costos completos: cada costo se exige según por dónde va la importación", () => {
+  const base = { lines: 2, unpriced: 0, cost_kinds: [] as string[], customs_stage: null };
+  const missing = (r: Parameters<typeof costChecklist>[0]) => missingCostChecks(costChecklist(r)).map((c) => c.id);
+  // cotización: todavía no se exige nada; cancelada, tampoco
+  assert.deepEqual(missing({ ...base, status: "quote", unpriced: 2 }), []);
+  assert.deepEqual(missing({ ...base, status: "cancelled", unpriced: 2 }), []);
+  // comprada: el costo de cada producto
+  assert.deepEqual(missing({ ...base, status: "paid", unpriced: 1 }), ["product"]);
+  assert.deepEqual(missing({ ...base, status: "production" }), []);
+  assert.deepEqual(missing({ ...base, status: "paid", lines: 0 }), ["product"]);
+  // en tránsito: además el envío; la nacionalización todavía no
+  assert.deepEqual(missing({ ...base, status: "transit" }), ["shipping"]);
+  assert.deepEqual(missing({ ...base, status: "customs", cost_kinds: ["shipping"] }), []);
+  // con los impuestos ya pagados en la aduana, o al salir de ella: la nacionalización
+  assert.deepEqual(missing({ ...base, status: "customs", cost_kinds: ["shipping"], customs_stage: "tax_paid" }), ["import"]);
+  assert.deepEqual(missing({ ...base, status: "customs", cost_kinds: ["shipping"], customs_stage: "tax_due" }), []);
+  assert.deepEqual(missing({ ...base, status: "in_drop", cost_kinds: ["shipping"] }), ["import"]);
+  assert.deepEqual(missing({ ...base, status: "received" }), ["shipping", "import"]);
+  assert.deepEqual(missing({ ...base, status: "closed", cost_kinds: ["shipping", "import", "other"] }), []);
+  // lo que falta se dice claro
+  const checks = costChecklist({ ...base, status: "in_drop", unpriced: 3, cost_kinds: ["shipping"] });
+  assert.deepEqual(checks.map((c) => [c.label, c.done, c.due]), [["Producto", false, true], ["Envío", true, true], ["Nacionalización", false, true]]);
+  assert.equal(checks[0].missing, "Falta el costo de 3 productos");
+  assert.equal(checks[2].missing, "Falta el costo de nacionalización (impuestos y agente)");
+});
+
+test("comprobante de aduana con monto: queda como costo de importación en dólares", () => {
+  const rates = { USD: 1, GTQ: 0.13 };
+  assert.deepEqual(customsCost({ kind: "customs_tax", amount: "Q 3,450.00", currency: "GTQ" }, rates), {
+    ok: true, row: { kind: "import", label: "Impuestos de nacionalización (Q3,450.00)", amount: 448.5, allocation: "value" },
+  });
+  assert.deepEqual(customsCost({ kind: "customs_fee", amount: "120" }, rates), {
+    ok: true, row: { kind: "import", label: "Servicios de aduana y traslado", amount: 120, allocation: "value" },
+  });
+  const msg = (i: Parameters<typeof customsCost>[0]) => {
+    const r = customsCost(i, rates);
+    return r.ok ? null : r.msg;
+  };
+  assert.equal(msg({ kind: "invoice", amount: "5" }), "Ese tipo de documento no lleva monto.");
+  assert.equal(msg({ kind: "customs_tax", amount: "" }), "Escribe el monto que se pagó.");
+  assert.match(msg({ kind: "customs_tax", amount: "abc" })!, /número mayor que cero/);
+  assert.match(msg({ kind: "customs_tax", amount: "0" })!, /número mayor que cero/);
+  assert.equal(msg({ kind: "customs_tax", amount: "5", currency: "EUR" }), "Elige una moneda válida.");
+  // sin tipo de cambio no se inventa: que lo escriban en dólares
+  assert.match(msg({ kind: "customs_tax", amount: "5000", currency: "HNL" })!, /tipo de cambio/);
 });
