@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { IconDownload, IconExternal, IconPlus } from "@/components/icons";
+import { CostChecks } from "@/components/import-cost-checks";
 import {
   AddCostForm, AddItemForm, AddPaymentForm, DeleteImportForm, DocUpload, EditItemForm, ImportHeaderForm, LinkItemForm, ReceptionForm, RemoveButton,
   CustomsForm, ReportBox, StatusForm, TrackRefreshForm,
@@ -13,8 +14,8 @@ import { requireAnyPermission } from "@/lib/auth";
 import { countryByCode, COUNTRIES } from "@/lib/countries";
 import { fmtInt, fmtMoney, todayIn } from "@/lib/format";
 import {
-  allInDrop, allocationLabel, costKindLabel, counted, CUSTOMS_STAGES, customsStage, docKindLabel, DOC_KINDS, INBOUND, isActive, landedCosts, marginOf, MONEY_DOCS, needsReport, PRIVATE_DOCS,
-  isNews, receptionSummary, recoveryShare, staleDays, STALE_DAYS, statusInfo, TRACKED_STATUSES, trackingUrl, transportLabel, whatsappMessage, type DropState,
+  allInDrop, allocationLabel, costChecklist, costKindLabel, counted, CUSTOMS_STAGES, customsStage, docKindLabel, DOC_KINDS, INBOUND, isActive, landedCosts, marginOf, missingCostChecks, MONEY_DOCS,
+  needsReport, PRIVATE_DOCS, isNews, receptionSummary, recoveryShare, staleDays, STALE_DAYS, statusInfo, TRACKED_STATUSES, trackingUrl, transportLabel, whatsappMessage, type DropState,
   type ImportStatus,
 } from "@/lib/imports";
 import { catalogChoices, dropStates, getImport, listSuppliers, salePrices } from "@/lib/imports-data";
@@ -70,6 +71,15 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
 
   const landed = landedCosts(items, costs);
   const byItem = new Map(landed.items.map((r) => [r.id, r]));
+  // costos que toda importación debe tener (producto, envío, nacionalización) y los que ya le faltan
+  const costChecks = costChecklist({
+    status: imp.status, customs_stage: imp.customs_stage, lines: items.length, unpriced: items.filter((i) => !(i.unit_cost > 0)).length,
+    cost_kinds: [...new Set(costs.filter((c) => c.amount > 0).map((c) => c.kind))],
+  });
+  const costGaps = missingCostChecks(costChecks);
+  // el costo que se registró con cada comprobante de aduana
+  const costOfDoc = new Map(costs.filter((c) => c.document_id).map((c) => [c.document_id!, c]));
+  const destCurrency = countryByCode(imp.dest_country)?.currency ?? "USD";
   /** unidades buenas de la línea (recibidas sin daño o, sin contar, las pedidas) */
   const good = (i: (typeof items)[number]) => byItem.get(i.id)?.good ?? i.qty;
   const reception = receptionSummary(items);
@@ -129,6 +139,17 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
           )}
         </>}
       />
+
+      {amounts && costGaps.length > 0 && (
+        <div className="banner" data-tone="warning">
+          <span>
+            <b>Costos incompletos.</b> {costGaps.map((c) => c.missing).join(" · ")}.{" "}
+            {costGaps.some((c) => c.id === "import") && customs
+              ? <>La nacionalización se registra al subir su comprobante en <a href="#im-docs">Documentos</a> (“Pago de impuestos” o “Pago de servicios / traslado”), con el monto pagado.</>
+              : <a href="#im-costs">Ver los costos</a>}
+          </span>
+        </div>
+      )}
 
       {/* resumen */}
       <section className="metrics" aria-label="Resumen">
@@ -445,6 +466,7 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
           <section className="panel" aria-labelledby="im-costs">
             <div className="panel-head"><h2 id="im-costs">Costos</h2><span className="aside">USD · se reparten entre los productos</span></div>
             <div className="panel-body">
+              {imp.status !== "cancelled" && imp.status !== "quote" && <CostChecks checks={costChecks} href="#im-costs" className="im-cost-check" />}
               <dl className="im-cost-sum">
                 <div><dt>Productos</dt><dd>{usd(landed.totals.product)}</dd></div>
                 <div><dt>Envío</dt><dd>{usd(landed.totals.shipping)}</dd></div>
@@ -457,7 +479,10 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                   {costs.map((c) => (
                     <li key={c.id}>
                       <span className="tag">{costKindLabel(c.kind)}</span>
-                      <span className="grow">{c.label}<span className="sub"> · {allocationLabel(c.allocation)}{c.allocation === "item" ? `: ${items.find((i) => i.id === c.item_id)?.name ?? "—"}` : ""}</span></span>
+                      <span className="grow">
+                        {c.label}<span className="sub"> · {allocationLabel(c.allocation)}{c.allocation === "item" ? `: ${items.find((i) => i.id === c.item_id)?.name ?? "—"}` : ""}</span>
+                        {c.document_id && docName.has(c.document_id) && <> · <a href={`/api/imports/doc/${c.document_id}`} target="_blank" rel="noreferrer">comprobante</a></>}
+                      </span>
                       <span className="num strong">{usd(c.amount)}</span>
                       {edit && money && <RemoveButton action={removeImportCost} name="cost_id" value={c.id} confirmText={`¿Quitar el costo "${c.label}"?`} />}
                     </li>
@@ -501,19 +526,27 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                 {DOC_KINDS.flatMap((k) => visibleDocs.filter((d) => d.kind === k.id)).map((d) => (
                   <li key={d.id}>
                     <span className="tag">{docKindLabel(d.kind)}</span>
-                    <span className="grow clip"><a href={`/api/imports/doc/${d.id}`} target="_blank" rel="noreferrer">{d.filename ?? "archivo"}</a><span className="sub"> · {kb(d.size_bytes)}</span></span>
+                    <span className="grow clip">
+                      <a href={`/api/imports/doc/${d.id}`} target="_blank" rel="noreferrer">{d.filename ?? "archivo"}</a><span className="sub"> · {kb(d.size_bytes)}</span>
+                      {amounts && costOfDoc.has(d.id) && <span className="sub"> · {usd(costOfDoc.get(d.id)!.amount)} registrado como costo</span>}
+                    </span>
                     {edit && readable(d) && (money || !MONEY_DOCS.includes(d.kind)) && (
                       <SideSheet trigger="Leer con IA" triggerClass="btn btn-ghost btn-sm im-ai-btn" title="Leer con IA" sub={d.filename ?? "Documento"}>
                         <InvoiceReader docId={d.id} docName={d.filename ?? "el documento"} importId={imp.id} money={money} action={addInvoiceLines} />
                       </SideSheet>
                     )}
                     <a className="btn btn-ghost btn-sm" href={`/api/imports/doc/${d.id}?dl=1`} aria-label={`Descargar ${d.filename ?? "archivo"}`}><IconDownload /></a>
-                    {customs && (amounts || !MONEY_DOCS.includes(d.kind)) && <RemoveButton action={removeImportDocument} name="doc_id" value={d.id} label="Borrar" confirmText={`¿Borrar ${d.filename ?? "el archivo"}?`} />}
+                    {customs && (amounts || !MONEY_DOCS.includes(d.kind)) && (
+                      <RemoveButton
+                        action={removeImportDocument} name="doc_id" value={d.id} label="Borrar"
+                        confirmText={`¿Borrar ${d.filename ?? "el archivo"}?${costOfDoc.has(d.id) ? ` También se quita su costo de ${usd(costOfDoc.get(d.id)!.amount)}.` : ""}`}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
             )}
-            {customs && <DocUpload importId={imp.id} money={amounts} />}
+            {customs && <DocUpload importId={imp.id} money={amounts} defaultCurrency={destCurrency} />}
           </div>
         </section>
 

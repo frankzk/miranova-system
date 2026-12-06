@@ -1,6 +1,8 @@
 // Importaciones: estados, catálogos y el costo final por unidad (landed cost). Sin base de
 // datos ni Next, para usarlo en servidor, en el navegador y en pruebas. Todo en USD.
 import type { RestockOrder, TrackedOrder } from "./inventory.ts";
+import { isMoneyCurrency, moneySymbol, toUsd, type CurrencyRates } from "./money.ts";
+import { parseMoney } from "./profit.ts";
 
 export const IMPORT_STATUSES = [
   { id: "quote", label: "Cotización", tone: "neutral" },
@@ -160,6 +162,82 @@ export function importChecklist(r: { docs: readonly string[]; tracking_number: s
     { id: "invoice", label: "Factura comercial", done: r.docs.includes("invoice"), missing: "Falta subir la factura comercial en Documentos" },
     { id: "tracking", label: "Tracking", done: tracking, missing: "Falta el número de guía o subir la guía (AWB / BL)" },
   ] as const;
+}
+
+// ─── Costos completos ───
+
+/** Uno de los tres costos que toda importación debe tener registrados. */
+export type CostCheck = {
+  id: "product" | "shipping" | "import";
+  label: string;
+  done: boolean;
+  /** Ya debería estar cargado (según por dónde va la importación). */
+  due: boolean;
+  missing: string;
+};
+
+/** Desde que sale ya se sabe lo que costó el envío. */
+const SHIPPING_DUE: ImportStatus[] = ["transit", "customs", "released", "to_warehouse", "received", "in_drop", "closed"];
+/** Desde que sale de la aduana ya se pagó la nacionalización. */
+const IMPORT_DUE: ImportStatus[] = ["released", "to_warehouse", "received", "in_drop", "closed"];
+/** Pasos del trámite de aduana en los que los impuestos ya están pagados. */
+const TAXES_PAID: CustomsStage[] = ["tax_paid", "selective", "released", "nationalized"];
+
+/**
+ * Qué costos tiene registrados la importación y cuáles ya deberían estar: el del producto (todos con
+ * su costo) desde que se compra, el envío desde que sale y la nacionalización (impuestos y agente)
+ * desde que se pagan los impuestos o sale de la aduana. `unpriced`: productos sin costo;
+ * `cost_kinds`: tipos de costo cargados (shipping, import, other).
+ */
+export function costChecklist(r: { status: string; customs_stage?: string | null; lines: number; unpriced: number; cost_kinds: readonly string[] }): CostCheck[] {
+  const status = r.status as ImportStatus;
+  const live = status !== "quote" && status !== "cancelled";
+  return [
+    {
+      id: "product", label: "Producto", done: r.lines > 0 && r.unpriced === 0, due: live,
+      missing: r.lines === 0 ? "Faltan los productos con su costo" : r.unpriced === 1 ? "Falta el costo de un producto" : `Falta el costo de ${r.unpriced} productos`,
+    },
+    { id: "shipping", label: "Envío", done: r.cost_kinds.includes("shipping"), due: SHIPPING_DUE.includes(status), missing: "Falta el costo del envío (flete)" },
+    {
+      id: "import", label: "Nacionalización", done: r.cost_kinds.includes("import"),
+      due: status !== "cancelled" && (IMPORT_DUE.includes(status) || (TAXES_PAID as string[]).includes(r.customs_stage ?? "")),
+      missing: "Falta el costo de nacionalización (impuestos y agente)",
+    },
+  ];
+}
+
+/** Los costos que ya deberían estar y faltan (vacío = al día). */
+export const missingCostChecks = (checks: readonly CostCheck[]) => checks.filter((c) => c.due && !c.done);
+
+/** Comprobantes de aduana que llevan su monto: al subirlos se registra su costo de nacionalización. */
+export const CUSTOMS_COST_DOCS = {
+  customs_tax: "Impuestos de nacionalización",
+  customs_fee: "Servicios de aduana y traslado",
+} as const;
+export type CustomsCostDoc = keyof typeof CUSTOMS_COST_DOCS;
+export const isCustomsCostDoc = (k: string): k is CustomsCostDoc => Object.hasOwn(CUSTOMS_COST_DOCS, k);
+
+/**
+ * El costo que nace de un comprobante de aduana: el monto pagado (en dólares o en la moneda en que se
+ * pagó, que se pasa a dólares con el tipo de cambio de hoy) como costo de importación repartido por
+ * valor. Si se pagó en otra moneda, el nombre guarda el monto original.
+ */
+export function customsCost(
+  input: { kind: string; amount?: string; currency?: string }, rates: CurrencyRates,
+): { ok: true; row: { kind: "import"; label: string; amount: number; allocation: "value" } } | { ok: false; msg: string } {
+  if (!isCustomsCostDoc(input.kind)) return { ok: false, msg: "Ese tipo de documento no lleva monto." };
+  const n = parseMoney(input.amount);
+  if (n === null) return { ok: false, msg: "Escribe el monto que se pagó." };
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, msg: "El monto debe ser un número mayor que cero (por ejemplo 3,450.00)." };
+  if (n > 10_000_000) return { ok: false, msg: "El monto es demasiado alto." };
+  const currency = (input.currency ?? "").trim() || "USD";
+  if (!isMoneyCurrency(currency)) return { ok: false, msg: "Elige una moneda válida." };
+  const usd = toUsd(n, currency, rates);
+  if (usd === null) return { ok: false, msg: "Todavía no hay tipo de cambio para esa moneda: escribe el monto en dólares." };
+  const amount = Math.round(usd * 100) / 100;
+  if (amount <= 0) return { ok: false, msg: "El monto es demasiado pequeño." };
+  const original = currency === "USD" ? "" : ` (${moneySymbol(currency)}${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
+  return { ok: true, row: { kind: "import", label: `${CUSTOMS_COST_DOCS[input.kind]}${original}`, amount, allocation: "value" } };
 }
 
 /** Tipos de evento del historial: los de actividad y montos no cuentan como novedad del envío. */

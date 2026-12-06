@@ -3,11 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { registerImportDocument, startImportUpload } from "@/app/(app)/imports/actions";
+import { addCustomsCost, registerImportDocument, startImportUpload } from "@/app/(app)/imports/actions";
 import { quickCreateSupplier, type SupplierOption } from "@/app/(app)/imports/suppliers/actions";
 import {
-  ALLOCATIONS, CARRIERS, COST_KINDS, CUSTOMS_STAGES, DOC_KINDS, IMPORT_FILE_ACCEPT, IMPORT_STATUSES, importFileProblem, MONEY_DOCS, PAYMENT_METHODS, TRANSPORTS, type DocKind,
+  ALLOCATIONS, CARRIERS, COST_KINDS, CUSTOMS_STAGES, DOC_KINDS, IMPORT_FILE_ACCEPT, IMPORT_STATUSES, importFileProblem, isCustomsCostDoc, MONEY_DOCS, PAYMENT_METHODS, TRANSPORTS,
+  type DocKind,
 } from "@/lib/imports";
+import { MONEY_CURRENCIES } from "@/lib/money";
+import { parseMoney } from "@/lib/profit";
 import { IconCheck, IconCopy, IconUpload } from "./icons";
 import { useSheet } from "./side-sheet";
 import { StickyForm } from "./sticky-form";
@@ -775,19 +778,37 @@ export function AddPaymentForm({ action, importId }: { action: Action; importId:
 
 // ─── Documentos ───
 
-export function DocUpload({ importId, money, fixedKind, label = "Subir archivos" }: { importId: string; money: boolean; fixedKind?: DocKind; label?: string }) {
+/**
+ * Subir documentos de la importación. Los comprobantes de aduana ("Pago de impuestos" y "Pago de
+ * servicios / traslado") llevan su monto: al subirlos se registra solo el costo de nacionalización,
+ * así no hay que escribirlo dos veces.
+ */
+export function DocUpload({ importId, money, fixedKind, label = "Subir archivos", defaultCurrency = "USD" }: {
+  importId: string; money: boolean; fixedKind?: DocKind; label?: string;
+  /** Moneda en que se suelen pagar los impuestos (la del país de destino). */
+  defaultCurrency?: string;
+}) {
   const router = useRouter();
   const kinds = DOC_KINDS.filter((k) => money || !MONEY_DOCS.includes(k.id));
   const [kind, setKind] = useState<string>(fixedKind ?? kinds[0].id);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<ImportFormState>(null);
+  const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState(MONEY_CURRENCIES.some((c) => c.id === defaultCurrency) ? defaultCurrency : "USD");
+  const withAmount = money && isCustomsCostDoc(kind);
+  const paid = parseMoney(amount);
+  const amountOk = paid !== null && Number.isFinite(paid) && paid > 0;
 
-  async function send(files: File[]) {
-    if (!files.length || busy) return;
+  async function send(all: File[]) {
+    if (!all.length || busy) return;
+    if (withAmount && !amountOk) return setMsg({ ok: false, msg: "Escribe primero el monto que se pagó (por ejemplo 3,450.00)." });
+    // un comprobante con monto es un solo costo: se sube de a uno
+    const files = withAmount ? all.slice(0, 1) : all.slice(0, 10);
     setBusy(true);
     setMsg(null);
     let ok = 0;
-    for (const f of files.slice(0, 10)) {
+    let cost: { ok: boolean; msg: string } | null = null;
+    for (const f of files) {
       const problem = importFileProblem(f.type, f.name, f.size, fixedKind === "photo");
       if (problem) { setMsg({ ok: false, msg: `${f.name}: ${problem}` }); continue; }
       try {
@@ -797,29 +818,49 @@ export function DocUpload({ importId, money, fixedKind, label = "Subir archivos"
         const reg = await registerImportDocument(importId, start.path, kind, f.name);
         if (!reg.ok) { setMsg({ ok: false, msg: reg.msg }); continue; }
         ok++;
+        if (withAmount) cost = await addCustomsCost(importId, reg.id, amount, currency);
       } catch {
         setMsg({ ok: false, msg: `${f.name}: no se pudo subir. Inténtalo de nuevo.` });
       }
     }
     setBusy(false);
-    if (ok) {
+    if (!ok) return;
+    if (cost) {
+      setMsg(cost.ok ? { ok: true, msg: `Comprobante subido. ${cost.msg}` } : { ok: false, msg: `El comprobante se subió, pero su costo no se guardó: ${cost.msg}` });
+      if (cost.ok) setAmount("");
+    } else {
       setMsg({ ok: true, msg: ok === 1 ? "Documento subido." : `${ok} documentos subidos.` });
-      router.refresh();
     }
+    router.refresh();
   }
 
   return (
     <div className="im-docup">
       {!fixedKind && (
-        <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Tipo de documento">
+        <select className="select" value={kind} onChange={(e) => { setKind(e.target.value); setMsg(null); }} aria-label="Tipo de documento">
           {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
         </select>
       )}
-      <label className="btn">
-        <IconUpload /> {busy ? "Subiendo…" : label}
-        <input type="file" accept={fixedKind === "photo" ? "image/jpeg,image/png,image/webp" : IMPORT_FILE_ACCEPT} multiple hidden disabled={busy} onChange={(e) => { send(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+      {withAmount && (
+        <span className="im-docup-amount">
+          <input className="input" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" autoComplete="off" placeholder="Monto pagado" aria-label="Monto pagado" />
+          <select className="select" value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Moneda del pago">
+            {MONEY_CURRENCIES.map((c) => <option key={c.id} value={c.id}>{c.id} ({c.symbol})</option>)}
+          </select>
+        </span>
+      )}
+      <label className="btn" aria-disabled={withAmount && !amountOk ? true : undefined}>
+        <IconUpload /> {busy ? "Subiendo…" : withAmount ? "Subir comprobante" : label}
+        <input
+          type="file" accept={fixedKind === "photo" ? "image/jpeg,image/png,image/webp" : IMPORT_FILE_ACCEPT} multiple={!withAmount} hidden disabled={busy || (withAmount && !amountOk)}
+          onChange={(e) => { send(Array.from(e.target.files ?? [])); e.target.value = ""; }}
+        />
       </label>
-      <span className="hint">{fixedKind === "photo" ? "JPG, PNG o WEBP, hasta 25 MB" : "PDF, fotos o Excel, hasta 25 MB"}</span>
+      <span className="hint">
+        {withAmount
+          ? "Escribe el monto y sube el comprobante: queda registrado como costo de nacionalización"
+          : fixedKind === "photo" ? "JPG, PNG o WEBP, hasta 25 MB" : "PDF, fotos o Excel, hasta 25 MB"}
+      </span>
       <Msg state={msg} />
     </div>
   );

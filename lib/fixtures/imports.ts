@@ -66,7 +66,6 @@ export const fixtures: FixtureModule = {
       { id: "c2000000-0000-4000-8000-000000000002", import_id: A, kind: "import", label: "Aranceles e impuestos", amount: 185, allocation: "value", item_id: null, created_at: iso(-3) },
       { id: "c2000000-0000-4000-8000-000000000003", import_id: A, kind: "other", label: "Etiquetado", amount: 30, allocation: "units", item_id: null, created_at: iso(-3) },
       { id: "c2000000-0000-4000-8000-000000000004", import_id: C, kind: "shipping", label: "FedEx", amount: 88, allocation: "weight", item_id: null, created_at: iso(-30) },
-      { id: "c2000000-0000-4000-8000-000000000005", import_id: C, kind: "import", label: "Impuestos de nacionalización", amount: 52, allocation: "value", item_id: null, created_at: iso(-16) },
     ],
     import_payments: [
       { id: "c3000000-0000-4000-8000-000000000001", import_id: A, paid_at: date(-12), amount: 600, method: "Transferencia", note: "Anticipo", document_id: null, created_by: OWNER, created_at: iso(-12) },
