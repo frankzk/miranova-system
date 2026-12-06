@@ -31,10 +31,26 @@ const profit_links: Row[] = [
   { product_id: id(3), account_id: HN, product_key: `name:${NAD}`, created_at: at },
 ];
 
+// Gastos del negocio para el estado de resultados: fijos (se repiten cada mes) y de una vez.
+const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+const ex = (n: number, row: Row): Row => ({
+  id: `e1000000-0000-4000-8000-00000000000${n}`, currency: "USD", country: null, recurring: false, ends_on: null, notes: null,
+  created_by: OWNER, created_at: at, updated_at: at, ...row,
+});
+const expenses: Row[] = [
+  ex(1, { spent_on: day(150), category: "payroll", description: "Sueldo de bodega", amount: 12000, currency: "HNL", country: "HN", recurring: true }),
+  ex(2, { spent_on: day(120), category: "rent", description: "Alquiler de bodega Guatemala", amount: 2500, currency: "GTQ", country: "GT", recurring: true }),
+  ex(3, { spent_on: day(90), category: "software", description: "Suscripciones (Shopify, Canva, iComfly)", amount: 145, recurring: true }),
+  ex(4, { spent_on: day(200), category: "services", description: "Contador", amount: 180, recurring: true, ends_on: day(70), notes: "Cambió de contador" }),
+  ex(5, { spent_on: day(38), category: "ads", description: "Meta Ads: campaña de lanzamiento", amount: 420.5 }),
+  ex(6, { spent_on: day(12), category: "ads", description: "Creativos para anuncios", amount: 95 }),
+  ex(7, { spent_on: day(3), category: "taxes", description: "Registro sanitario", amount: 1800, currency: "GTQ", country: "GT", notes: "Factura 4471" }),
+];
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export const fixtures: FixtureModule = {
-  tables: { profit_products, profit_markets, profit_links },
+  tables: { profit_products, profit_markets, profit_links, expenses },
   rpc: {
     profit_delivered: (args, ctx) => {
       const rows = new Map<string, Row>();
