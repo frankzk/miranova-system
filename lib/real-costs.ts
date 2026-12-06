@@ -25,7 +25,10 @@ export type RealPurchase = {
   units: number;
   /** Compra por unidad. */
   unit_cost: number;
-  /** Flete + impuestos + adicionales por unidad; null si la importación no tiene ningún costo cargado. */
+  /**
+   * Flete + impuestos + adicionales por unidad; null mientras la importación no tenga cargados sus
+   * impuestos de importación (el flete no los incluye): sin ellos el costo está incompleto y no se compara.
+   */
   import_cost: number | null;
   /** Qué tipos de costo tiene cargados la importación. */
   has: { shipping: boolean; import: boolean; other: boolean };
@@ -89,8 +92,8 @@ export function realCosts(input: RealCostInput): RealCost[] {
   const kinds = new Map<string, Set<string>>();
   for (const c of input.costs) if (Number(c.amount) > 0) kinds.set(c.import_id, (kinds.get(c.import_id) ?? new Set()).add(c.kind));
   const purchases = new Map<string, RealPurchase>();
-  // primero la que tiene sus costos cargados (sin flete ni impuestos no hay costo real que comparar),
-  // después la que ya llegó, y entre iguales la más reciente
+  // primero la que tiene sus impuestos cargados (sin ellos no hay costo real que comparar), después la
+  // que ya llegó, y entre iguales la más reciente
   const rank = (p: RealPurchase) => `${p.import_cost !== null ? 1 : 0}${p.arrived ? 1 : 0}${p.day}${p.code}`;
   const better = (a: RealPurchase, b: RealPurchase | undefined) => !b || rank(a) > rank(b);
   for (const imp of real) {
@@ -114,7 +117,7 @@ export function realCosts(input: RealCostInput): RealCost[] {
     for (const [id, s] of sums) {
       const p: RealPurchase = {
         import_id: imp.id, code: imp.code, day: (imp.arrived_at ?? orderedDay(imp)).slice(0, 10), arrived: arrived(imp), units: s.units,
-        unit_cost: s.product / s.units, import_cost: has.size ? s.extra / s.units : null,
+        unit_cost: s.product / s.units, import_cost: has.has("import") ? s.extra / s.units : null,
         has: { shipping: has.has("shipping"), import: has.has("import"), other: has.has("other") },
       };
       if (better(p, purchases.get(id))) purchases.set(id, p);
@@ -162,8 +165,8 @@ export function realCosts(input: RealCostInput): RealCost[] {
       name: p.name,
       purchase: buy ? {
         ...buy, sheet_unit, sheet_import,
-        // se compara el total (muchas fichas llevan todo junto en el costo); sin flete ni impuestos
-        // cargados la importación está incompleta y no se propone
+        // se compara el total (muchas fichas llevan todo junto en el costo); sin los impuestos cargados
+        // la importación está incompleta y no se propone
         differs: buy.import_cost !== null && differs(buy.unit_cost + buy.import_cost, sheet_unit === null ? null : sheet_unit + (sheet_import ?? 0)),
       } : null,
       transfers,
@@ -172,11 +175,14 @@ export function realCosts(input: RealCostInput): RealCost[] {
   return out.sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
-/** Importaciones que no se pueden comparar porque no tienen flete ni impuestos cargados (sus códigos, sin repetir). */
-export const incompleteImports = (list: readonly RealCost[]): string[] =>
-  [...new Set(list.filter((r) => r.purchase && r.purchase.import_cost === null).map((r) => r.purchase!.code))].sort();
+/** Importaciones que no se pueden comparar porque les faltan los impuestos de importación (sin repetir, por código). */
+export function incompleteImports(list: readonly RealCost[]): { import_id: string; code: string }[] {
+  const out = new Map<string, { import_id: string; code: string }>();
+  for (const r of list) if (r.purchase && r.purchase.import_cost === null) out.set(r.purchase.import_id, { import_id: r.purchase.import_id, code: r.purchase.code });
+  return [...out.values()].sort((a, b) => a.code.localeCompare(b.code));
+}
 
-/** Fichas con algo que se pudo comparar: una importación con sus costos o un traslado con costo. */
+/** Fichas con algo que se pudo comparar: una importación con sus impuestos cargados o un traslado con costo. */
 export const comparable = (list: readonly RealCost[]) => list.filter((r) => (r.purchase && r.purchase.import_cost !== null) || r.transfers.length);
 
 /** Solo lo que no coincide con la ficha (lo que hay que revisar). */
