@@ -171,7 +171,9 @@ export async function applyRealCost(_prev: ProfitFormState, form: FormData): Pro
     const buy = real?.purchase;
     // el código de la importación con que se mostró: si ya es otra, no se aplica a ciegas
     if (!buy || buy.code !== field(form, "code")) return fail(STALE);
-    const w = purchaseWrites(p, buy);
+    const extra = buy.import_cost;
+    if (extra === null) return fail(`A ${buy.code} le faltan el flete y los impuestos: cárgalos en Compras para usar su costo.`);
+    const w = purchaseWrites(p, { unit_cost: buy.unit_cost, import_cost: extra });
     const { data, error } = await db().from("profit_products").update({ ...w.product, updated_at: now }).eq("id", id).select("id");
     if (error) return fail(`No se pudo guardar: ${error.message}`);
     if (!data?.length) return fail(GONE);
@@ -180,7 +182,7 @@ export async function applyRealCost(_prev: ProfitFormState, form: FormData): Pro
       if (mErr) return fail(`Se guardó el costo, pero no la moneda de las cuentas: ${mErr.message}. Revisa la ficha.`);
     }
     refresh();
-    return { ok: true, msg: `${p.name}: costo ${usd(buy.unit_cost)}${buy.import_cost !== null ? ` + ${usd(buy.import_cost)} de importación` : ""}, según ${buy.code}.` };
+    return { ok: true, msg: `${p.name}: costo ${usd(buy.unit_cost)} + ${usd(extra)} de importación, según ${buy.code}.` };
   }
   if (what === "transfer") {
     const t = real?.transfers.find((x) => x.account_id === accountId);

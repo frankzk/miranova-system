@@ -89,8 +89,10 @@ export function realCosts(input: RealCostInput): RealCost[] {
   const kinds = new Map<string, Set<string>>();
   for (const c of input.costs) if (Number(c.amount) > 0) kinds.set(c.import_id, (kinds.get(c.import_id) ?? new Set()).add(c.kind));
   const purchases = new Map<string, RealPurchase>();
-  const better = (a: RealPurchase, b: RealPurchase | undefined) =>
-    !b || Number(a.arrived) > Number(b.arrived) || (a.arrived === b.arrived && (a.day > b.day || (a.day === b.day && a.code > b.code)));
+  // primero la que tiene sus costos cargados (sin flete ni impuestos no hay costo real que comparar),
+  // después la que ya llegó, y entre iguales la más reciente
+  const rank = (p: RealPurchase) => `${p.import_cost !== null ? 1 : 0}${p.arrived ? 1 : 0}${p.day}${p.code}`;
+  const better = (a: RealPurchase, b: RealPurchase | undefined) => !b || rank(a) > rank(b);
   for (const imp of real) {
     const lc = landed.get(imp.id);
     if (!lc) continue;
@@ -160,13 +162,22 @@ export function realCosts(input: RealCostInput): RealCost[] {
       name: p.name,
       purchase: buy ? {
         ...buy, sheet_unit, sheet_import,
-        differs: differs(buy.unit_cost, sheet_unit) || (buy.import_cost !== null && differs(buy.import_cost, sheet_import)),
+        // se compara el total (muchas fichas llevan todo junto en el costo); sin flete ni impuestos
+        // cargados la importación está incompleta y no se propone
+        differs: buy.import_cost !== null && differs(buy.unit_cost + buy.import_cost, sheet_unit === null ? null : sheet_unit + (sheet_import ?? 0)),
       } : null,
       transfers,
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
+
+/** Importaciones que no se pueden comparar porque no tienen flete ni impuestos cargados (sus códigos, sin repetir). */
+export const incompleteImports = (list: readonly RealCost[]): string[] =>
+  [...new Set(list.filter((r) => r.purchase && r.purchase.import_cost === null).map((r) => r.purchase!.code))].sort();
+
+/** Fichas con algo que se pudo comparar: una importación con sus costos o un traslado con costo. */
+export const comparable = (list: readonly RealCost[]) => list.filter((r) => (r.purchase && r.purchase.import_cost !== null) || r.transfers.length);
 
 /** Solo lo que no coincide con la ficha (lo que hay que revisar). */
 export function pendingRealCosts(list: readonly RealCost[]): RealCost[] {
@@ -183,13 +194,14 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
  * dólares. Si la ficha estaba en otra moneda, los demás costos (recolección, traslado y recolecta de
  * cada cuenta) conservan la suya de forma explícita, para que no cambien de valor.
  */
-export function purchaseWrites(p: ProfitProduct, buy: Pick<RealPurchase, "unit_cost" | "import_cost">) {
+export function purchaseWrites(p: ProfitProduct, buy: { unit_cost: number; import_cost: number }) {
   const base = p.cost_currency;
   return {
     product: {
       cost_currency: "USD" as const,
       unit_cost: round3(buy.unit_cost),
-      ...(buy.import_cost !== null ? { import_cost: round3(buy.import_cost), import_currency: "USD" as const } : { import_currency: p.import_currency ?? base }),
+      import_cost: round3(buy.import_cost),
+      import_currency: "USD" as const,
       pickup_currency: p.pickup_currency ?? base,
     },
     markets: base === "USD" ? [] : p.markets

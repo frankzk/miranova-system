@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RCost, RImport, RItem } from "./import-reports.ts";
 import type { ProfitProduct } from "./profit.ts";
-import { differs, pendingRealCosts, purchaseWrites, realCosts, transferWrites, type RealCostInput } from "./real-costs.ts";
+import { comparable, differs, incompleteImports, pendingRealCosts, purchaseWrites, realCosts, transferWrites, type RealCostInput } from "./real-costs.ts";
 import { cleanTransferCost, costUnits, transferCostSummary, type TransferCost, type TransferFull, type TransferItem } from "./transfers.ts";
 
 const HN = "acc-hn";
@@ -94,21 +94,44 @@ test("la compra sale de la última importación que llegó, con flete e impuesto
   assert.ok(Math.abs(p.import_cost! - (75 + (40 * 200) / 700) / 95) < 1e-9);
   assert.deepEqual(p.has, { shipping: true, import: true, other: false });
   assert.deepEqual([p.sheet_unit, p.sheet_import], [2, 1]);
-  assert.equal(p.differs, true);
+  // en total, $3.02 real contra $3.00 de la ficha: coincide (menos de 2 centavos)
+  assert.equal(p.differs, false);
+  // con una ficha que dice otra cosa, sí hay que revisarla
+  const off = realCosts(input({ products: [sheet({ unit_cost: 2.6, import_cost: 1 })], imports: [imp({})], items: [item({ received_qty: 98, damaged_qty: 3 })], costs }));
+  assert.equal(off[0].purchase!.differs, true);
 });
 
-test("si ninguna llegó se usa la última pedida; sin costos cargados, la importación no se compara", () => {
+test("si ninguna llegó se usa la última pedida; sin flete ni impuestos cargados, la importación no se propone", () => {
   const r = realCosts(input({
     imports: [imp({ status: "transit", arrived_at: null, ordered_at: "2026-10-01" }), imp({ id: "i2", code: "IMP-2026-002", status: "paid", arrived_at: null, ordered_at: "2026-11-01" })],
-    items: [item({ unit_cost: 2 }), item({ id: "it2", import_id: "i2", unit_cost: 2.01 })],
+    items: [item({ unit_cost: 2 }), item({ id: "it2", import_id: "i2", unit_cost: 0.5 })],
   }));
   const p = r[0].purchase!;
   assert.equal(p.code, "IMP-2026-002");
   assert.equal(p.arrived, false);
   assert.equal(p.import_cost, null);
-  // la compra coincide (1 centavo) y no hay con qué comparar la importación: nada que revisar
+  // la compra sola ($0.50) contra una ficha que lleva todo junto ($3) no es comparable: nada que revisar
   assert.equal(p.differs, false);
   assert.deepEqual(pendingRealCosts(r), []);
+  assert.deepEqual(incompleteImports(r), ["IMP-2026-002"]);
+  assert.deepEqual(comparable(r), []);
+});
+
+test("se prefiere la importación con sus costos cargados, y se compara el total con la ficha", () => {
+  // la más reciente (i2) llegó pero no tiene costos; la anterior (i1) sí: se usa i1
+  const r = realCosts(input({
+    products: [sheet({ unit_cost: 3.5, import_cost: null })], // la ficha lleva todo junto en el costo
+    imports: [imp({}), imp({ id: "i2", code: "IMP-2026-002", arrived_at: "2026-11-20" })],
+    items: [item({ unit_cost: 2 }), item({ id: "it2", import_id: "i2", unit_cost: 9 })],
+    costs: [{ import_id: "i1", kind: "shipping", amount: 150, allocation: "units" }],
+  }));
+  const p = r[0].purchase!;
+  assert.equal(p.code, "IMP-2026-001");
+  assert.deepEqual([p.unit_cost, p.import_cost], [2, 1.5]);
+  // $2 + $1.50 = $3.50, lo mismo que la ficha aunque lo tenga todo en el costo: coincide
+  assert.equal(p.differs, false);
+  assert.deepEqual(incompleteImports(r), []);
+  assert.equal(comparable(r).length, 1);
 });
 
 test("variantes del mismo producto en una importación: promedio por unidades", () => {
@@ -170,9 +193,6 @@ test("usar el costo de la importación: pasa la ficha a dólares sin mover los d
   assert.deepEqual(w.product, { cost_currency: "USD", unit_cost: 2.123, import_cost: 0.988, import_currency: "USD", pickup_currency: "GTQ" });
   // la cuenta con traslado y recolecta conserva sus quetzales; la que solo tiene precios no se toca
   assert.deepEqual(w.markets, [{ account_id: HN, transfer_currency: "GTQ", collection_currency: "GTQ" }]);
-  // sin costos en la importación: la importación de la ficha queda como estaba, en su moneda
-  const keep = purchaseWrites(p, { unit_cost: 2, import_cost: null });
-  assert.deepEqual(keep.product, { cost_currency: "USD", unit_cost: 2, import_currency: "GTQ", pickup_currency: "GTQ" });
   // una ficha que ya estaba en dólares no necesita tocar sus cuentas
   assert.deepEqual(purchaseWrites(sheet({}), { unit_cost: 3, import_cost: 1 }).markets, []);
 });

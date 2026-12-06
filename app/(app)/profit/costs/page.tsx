@@ -13,7 +13,7 @@ import {
   type Carrier, type MarketAccount, type ProfitProduct,
 } from "@/lib/profit";
 import { listProfitProducts, marketAccounts, profitCatalog, profitDelivered } from "@/lib/profit-data";
-import { pendingRealCosts } from "@/lib/real-costs";
+import { comparable, incompleteImports, pendingRealCosts } from "@/lib/real-costs";
 import { loadRealCosts } from "@/lib/real-costs-data";
 import { applyRealCost, deleteProfitProduct, saveProfitProduct } from "../actions";
 import "../../imports/imports.css";
@@ -44,6 +44,8 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
   // costo real según importaciones y traslados: son montos de Compras, solo con Dinero
   const real = can(user, "money") ? await loadRealCosts(full, accounts).catch((e) => (console.error("costos reales", e), [])) : [];
   const review = pendingRealCosts(real);
+  const compared = comparable(real).length;
+  const incomplete = incompleteImports(real);
   const seeImports = importsAccess(user) !== null;
   const seeTransfers = transfersAccess(user) !== null;
   // Also retain older links outside the historical window so editing cannot silently clear them.
@@ -133,9 +135,10 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
                 </tr>
               </thead>
               {review.map((r) => {
-                const b = r.purchase;
-                const realBuy = b ? b.unit_cost + (b.import_cost ?? 0) : 0;
-                const sheetBuy = b ? (b.sheet_unit === null ? null : b.sheet_unit + (b.import_cost === null ? 0 : b.sheet_import ?? 0)) : null;
+                // por revisar solo llegan importaciones con sus costos cargados
+                const b = r.purchase && r.purchase.import_cost !== null ? { ...r.purchase, import_cost: r.purchase.import_cost } : null;
+                const realBuy = b ? b.unit_cost + b.import_cost : 0;
+                const sheetBuy = b ? (b.sheet_unit === null ? null : b.sheet_unit + (b.sheet_import ?? 0)) : null;
                 const diff = (real: number, sheet: number | null) => sheet === null
                   ? <span className="subtle">—</span>
                   : <span className="rc-diff" data-tone={real > sheet ? "up" : "down"} title={real > sheet ? "Cuesta más de lo que dice la ficha" : "Cuesta menos de lo que dice la ficha"}>{real > sheet ? "+" : "−"}{usd(Math.abs(real - sheet))}</span>;
@@ -145,30 +148,30 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
                       <tr>
                         <td>
                           <span className="strong">{r.name}</span>
-                          <div className="sub">{b.import_cost === null ? "Compra" : "Compra e importación"}</div>
+                          <div className="sub">Compra e importación</div>
                         </td>
                         <td>
                           {seeImports ? <Link className="pf-name strong" href={`/imports/${b.import_id}`}>{b.code}</Link> : <span className="strong">{b.code}</span>}
                           <div className="sub">
                             {b.arrived ? `llegó el ${dayLabel(b.day)}` : `pedida el ${dayLabel(b.day)} · todavía no llega`}
-                            {b.import_cost !== null && !b.has.import && <> · sin impuestos cargados</>}
-                            {b.import_cost !== null && !b.has.shipping && <> · sin flete cargado</>}
                           </div>
-                          {b.import_cost === null && <div className="sub"><span className="im-warn-text">Sin flete ni impuestos cargados:</span> solo se compara la compra</div>}
+                          {(!b.has.import || !b.has.shipping) && (
+                            <div className="sub"><span className="im-warn-text">{!b.has.import ? "Sin impuestos cargados" : "Sin flete cargado"}:</span> si faltan, el costo real es mayor</div>
+                          )}
                         </td>
                         <td className="num">
                           <b>{usd(realBuy)}</b>
-                          {b.import_cost !== null && <div className="sub">{usd(b.unit_cost)} + {usd(b.import_cost)}</div>}
+                          <div className="sub">{usd(b.unit_cost)} + {usd(b.import_cost)}</div>
                         </td>
                         <td className="num">
                           {sheetBuy === null ? <span className="pill" data-tone="warning">Falta el costo</span> : usd(sheetBuy)}
-                          {sheetBuy !== null && b.import_cost !== null && <div className="sub">{usd(b.sheet_unit)} + {usd(b.sheet_import ?? 0)}</div>}
+                          {sheetBuy !== null && (b.sheet_import ?? 0) > 0 && <div className="sub">{usd(b.sheet_unit)} + {usd(b.sheet_import)}</div>}
                         </td>
                         <td className="num">{diff(realBuy, sheetBuy)}</td>
                         <td className="pf-actions-cell">
                           <ApplyRealCostForm
                             action={applyRealCost} id={r.product_id} what="purchase" code={b.code}
-                            confirmText={`¿Usar en la ficha de ${r.name} el costo de ${b.code}: ${usd(b.unit_cost)}${b.import_cost !== null ? ` + ${usd(b.import_cost)} de importación` : ""}? Reemplaza lo escrito a mano.`}
+                            confirmText={`¿Usar en la ficha de ${r.name} el costo de ${b.code}: ${usd(b.unit_cost)} + ${usd(b.import_cost)} de importación?${!b.has.import ? " Esa importación no tiene impuestos cargados." : ""} Reemplaza lo escrito a mano.`}
                           />
                         </td>
                       </tr>
@@ -205,9 +208,15 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
           </p>
         </section>
       )}
-      {review.length === 0 && real.length > 0 && (
+      {review.length === 0 && compared > 0 && (
         <p className="pf-cover">
-          Los costos de {real.length === 1 ? "la ficha que tiene" : `las ${fmtInt(real.length)} fichas que tienen`} importaciones o traslados cargados coinciden con lo real.
+          Los costos de {compared === 1 ? "la ficha que tiene" : `las ${fmtInt(compared)} fichas que tienen`} importaciones o traslados con sus costos cargados coinciden con lo real.
+        </p>
+      )}
+      {incomplete.length > 0 && (
+        <p className="pf-cover">
+          {incomplete.length === 1 ? "A una importación le faltan" : `A ${fmtInt(incomplete.length)} importaciones les faltan`} el flete y los impuestos, así que todavía no se
+          {incomplete.length === 1 ? " puede" : " pueden"} comparar con su ficha: <b>{incomplete.join(", ")}</b>. Se cargan en Compras, en “Costos” de cada importación.
         </p>
       )}
 
