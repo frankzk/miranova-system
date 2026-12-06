@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeAlert, type OwnerAlert } from "./alerts.ts";
+import { describeAlert, missingCostAlerts, visibleAlerts, type OwnerAlert } from "./alerts.ts";
 
 const base = { account_id: "11111111-1111-4111-8111-111111111111", account: "Drop Honduras", country: "HN", currency: "HNL" };
 
@@ -41,4 +41,24 @@ test("entrega baja por paquetera: tasas en porcentaje", () => {
   assert.equal(v.title, "Wyn Plataforma Envio: 52\u00a0% de entrega en Drop Costa Rica");
   assert.match(v.detail, /57\u00a0%/);
   assert.equal(v.tone, "warning");
+});
+
+test("ventas sin ficha de costos: un aviso por cuenta, con el monto, los que más pesan y enlace a Rentabilidad", () => {
+  const accounts = [{ id: base.account_id, name: "Drop Honduras", country: "HN", currency: "HNL" }];
+  const [a] = missingCostAlerts([{ account_id: base.account_id, products: 6, revenue: 7507.4, share: 0.31, top: ["Brasier", "AMUA", "Crema"] }, { account_id: "otra", products: 1, revenue: 500, share: 0.5, top: [] }], accounts);
+  assert.equal(a.kind, "no_cost_sheet");
+  assert.equal(a.severity, 2);
+  const v = describeAlert(a);
+  assert.equal(v.tone, "warning");
+  assert.equal(v.title, "Drop Honduras: 6 productos se venden sin ficha de costos");
+  assert.match(v.detail, /\$7,507 entregados en 30\u00a0días sin costo \(31\u00a0% de lo entregado\)/);
+  assert.match(v.detail, /Brasier, AMUA, Crema\.$/);
+  assert.match(decodeURIComponent(v.href), /next=\/profit\?r=30#sin-ficha/);
+  // sin permiso de Rentabilidad: sin enlace, y no se muestra
+  assert.equal(describeAlert(a, undefined, { money: true, orders: true, products: true, stores: true }).href, "");
+  assert.equal(visibleAlerts({ total: 1, alerts: [a] }, { money: true, orders: true, products: true, stores: true }).alerts.length, 0);
+  assert.equal(visibleAlerts({ total: 1, alerts: [a] }, { money: true, orders: true, products: true, stores: true, profit: true }).alerts.length, 1);
+  // solo fichas sin costo (ningún producto sin ficha)
+  const [b] = missingCostAlerts([{ account_id: base.account_id, products: 0, revenue: 300, share: 0.2, top: [] }], accounts);
+  assert.equal(describeAlert(b).title, "Drop Honduras: hay ventas con la ficha sin costo");
 });

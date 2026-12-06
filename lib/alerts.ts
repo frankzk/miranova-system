@@ -9,8 +9,8 @@ export type AlertKind =
   | "store_inactive" | "store_drop"
   | "product_growth" | "stock_rejections" | "product_delivery"
   | "stuck_orders" | "carrier_delivery" | "unpaid_late"
-  // calculadas en el panel (lib/exclusive-idle.ts y lib/product-surge.ts), no en owner_alerts
-  | "exclusive_idle" | "product_surge";
+  // calculadas en el panel (lib/exclusive-idle.ts, lib/product-surge.ts y lib/profit.ts), no en owner_alerts
+  | "exclusive_idle" | "product_surge" | "no_cost_sheet";
 
 export type OwnerAlert = {
   kind: AlertKind;
@@ -36,8 +36,8 @@ export type AlertView = {
 };
 
 /** Qué secciones puede ver quien mira las alertas: decide montos y enlaces. */
-export type AlertAccess = { money: boolean; orders: boolean; products: boolean; stores: boolean };
-const ALL: AlertAccess = { money: true, orders: true, products: true, stores: true };
+export type AlertAccess = { money: boolean; orders: boolean; products: boolean; stores: boolean; profit?: boolean };
+const ALL: AlertAccess = { money: true, orders: true, products: true, stores: true, profit: true };
 
 /**
  * Deja solo las alertas que el usuario puede ver: sin Dinero no ve "sin liquidar" y sin Tiendas no
@@ -45,8 +45,9 @@ const ALL: AlertAccess = { money: true, orders: true, products: true, stores: tr
  * El total se recalcula para que "X de Y hallazgos" no delate las ocultas.
  */
 export function visibleAlerts(data: OwnerAlerts, access: AlertAccess): OwnerAlerts {
-  if (access.money && access.stores) return data;
-  const hidden = (a: OwnerAlert) => (!access.money && a.kind === "unpaid_late") || (!access.stores && a.kind === "exclusive_idle");
+  if (access.money && access.stores && access.profit) return data;
+  const hidden = (a: OwnerAlert) =>
+    (!access.money && a.kind === "unpaid_late") || (!access.stores && a.kind === "exclusive_idle") || (!access.profit && a.kind === "no_cost_sheet");
   const alerts = data.alerts.filter((a) => !hidden(a));
   return { total: Math.max(alerts.length, data.total - (data.alerts.length - alerts.length)), alerts };
 }
@@ -63,6 +64,20 @@ export function mergeAlerts(data: OwnerAlerts, extra: readonly OwnerAlert[]): Ow
     total: data.total - (data.alerts.length - kept.length) + extra.length,
     alerts: [...kept, ...extra].sort((a, b) => a.severity - b.severity),
   };
+}
+
+/** Un aviso por cuenta con ventas sin costo cargado (lib/profit.ts missingCosts): para esta semana. */
+export function missingCostAlerts(
+  list: readonly { account_id: string; products: number; revenue: number; share: number; top: string[] }[],
+  accounts: readonly { id: string; name: string; country: string | null; currency: string }[],
+): OwnerAlert[] {
+  return list.flatMap((m) => {
+    const a = accounts.find((x) => x.id === m.account_id);
+    return a ? [{
+      kind: "no_cost_sheet" as const, severity: 2 as const, account_id: a.id, account: a.name, country: a.country ?? "", currency: a.currency,
+      data: { products: m.products, revenue_usd: m.revenue, share: m.share, top: m.top },
+    }] : [];
+  });
 }
 
 const TONE = { 1: "danger", 2: "warning", 3: "info" } as const;
@@ -178,6 +193,20 @@ export function describeAlert(a: OwnerAlert, tz?: string, access: AlertAccess = 
         detail: [a.account, baseText(num(d.base)), `${fmtInt(stock)}${NBSP}u. en existencia`, incomingText(num(d.incoming), refs), who].filter(Boolean).join(" · ") + ".",
         // abre el producto en Inventario, en su cuenta
         href: products(inAccount(a.account_id, `/products/inventory?p=${encodeURIComponent(str(d.key))}`)),
+      };
+    }
+    case "no_cost_sheet": {
+      const n = num(d.products);
+      const top = Array.isArray(d.top) ? d.top.map(str).filter(Boolean) : [];
+      const usd = `$${Math.round(num(d.revenue_usd)).toLocaleString("en-US")}`;
+      return {
+        ...base,
+        title: n > 0
+          ? `${a.account}: ${fmtInt(n)} ${n === 1 ? "producto se vende" : "productos se venden"} sin ficha de costos`
+          : `${a.account}: hay ventas con la ficha sin costo`,
+        detail: [`${usd} entregados en 30${NBSP}días sin costo (${pct(num(d.share))} de lo entregado): su utilidad solo se estima`, top.join(", ")].filter(Boolean).join(" · ") + ".",
+        // abre lo entregado sin ficha en Rentabilidad, en su cuenta
+        href: access.profit ? inAccount(a.account_id, "/profit?r=30#sin-ficha") : "",
       };
     }
     case "exclusive_idle": {

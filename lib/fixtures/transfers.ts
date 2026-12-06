@@ -6,6 +6,7 @@ const DAY = 86_400_000;
 const at = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 const day = (days: number) => new Date(Date.now() - days * DAY - 6 * 3_600_000).toISOString().slice(0, 10);
 const OWNER = "a0000000-0000-4000-8000-000000000001";
+const HN = "11111111-1111-4111-8111-111111111111";
 
 const P = (n: number, code: string, name: string, country: string, extra: Row = {}): Row => ({
   id: `d0000000-0000-4000-8000-00000000000${n}`, code, name, country, city: null, goods: "both", is_origin: false, is_destination: true, accounts: [],
@@ -40,7 +41,8 @@ const I = (n: number, t: number, dest: string, kind: string, name: string, qty: 
   product_external_id: null, image_url: null, qty, source: null, received_qty: null, damaged_qty: 0, received_note: null, position: pos++, created_at: at(4), ...extra,
 });
 const transfer_items: Row[] = [
-  I(1, 1, "miranova_sps", "import", "Drenaje Linfático en Gotas", 250, { source: "req:e0000000-0000-4000-8000-000000000001:drenaje linfatico en gotas:HN" }),
+  // vinculado al producto de Drop de la ficha "Drenaje linfático DLG": su traslado real sale de aquí
+  I(1, 1, "miranova_sps", "import", "Drenaje Linfático en Gotas", 250, { source: "req:e0000000-0000-4000-8000-000000000001:drenaje linfatico en gotas:HN", account_id: HN, product_external_id: "p2" }),
   I(2, 1, "miranova_sps", "import", "Cinturón sin hebilla", 250),
   I(3, 1, "miranova_sps", "import", "Autogrip", 250),
   I(4, 1, "mireva_tgu", "maquila", "Drenaje linfático Maya Verra", 100, { source: "lab:f0000000-0000-4000-8000-000000000001:mireva_hn", received_qty: 100 }),
@@ -66,6 +68,13 @@ const transfer_documents: Row[] = [
   { id: "c3000000-0000-4000-8000-000000000001", transfer_id: tr(2), kind: "manifest", storage_path: `${tr(2)}/c3000000-0000-4000-8000-000000000001.pdf`, filename: "manifiesto-4402.pdf", content_type: "application/pdf", size_bytes: 92_000, uploaded_by: OWNER, created_at: at(11) },
 ];
 
+// lo que costó cada traslado (solo se ve con Dinero)
+const transfer_costs: Row[] = [
+  { id: "c5000000-0000-4000-8000-000000000001", transfer_id: tr(1), label: "Flete Boxful", amount: 2600, currency: "GTQ", created_by: OWNER, created_at: at(3) },
+  { id: "c5000000-0000-4000-8000-000000000002", transfer_id: tr(1), label: "Trámite de frontera", amount: 1500, currency: "HNL", created_by: OWNER, created_at: at(3) },
+  { id: "c5000000-0000-4000-8000-000000000003", transfer_id: tr(2), label: "Flete Boxful", amount: 210, currency: "USD", created_by: OWNER, created_at: at(11) },
+];
+
 const E = (n: number, t: number, days: number, note: string): Row => ({ id: `c4000000-0000-4000-8000-00000000000${n}`, transfer_id: tr(t), note, by_user: OWNER, at: at(days) });
 const transfer_events: Row[] = [
   E(1, 1, 4, "Traslado creado"), E(2, 1, 3, `Salió el ${day(3)}; llegada estimada ${day(-1)}`), E(3, 1, 1, `Llegó a Mireva · Tegucigalpa el ${day(1)}: 100 de 100 u.`),
@@ -74,5 +83,5 @@ const transfer_events: Row[] = [
 ];
 
 export const fixtures: FixtureModule = {
-  tables: { transfer_points, transfers, transfer_items, transfer_arrivals, transfer_documents, transfer_events, transfer_settled: [] },
+  tables: { transfer_points, transfers, transfer_items, transfer_arrivals, transfer_documents, transfer_events, transfer_costs, transfer_settled: [] },
 };

@@ -4,6 +4,8 @@
 // servidor, cliente y pruebas.
 
 import { LAB_DESTINATIONS, labStatus, type LabPurchase } from "./lab-purchases.ts";
+import { isMoneyCurrency, toUsd, type CurrencyRates, type MoneyCurrency } from "./money.ts";
+import { parseMoney } from "./profit.ts";
 import { norm, requestAllocation, requestItems, requestStatus, TO_SEND_STATUSES, type StoreRequest } from "./store-requests.ts";
 import { isWarehouse, type Warehouse } from "./warehouses.ts";
 
@@ -178,6 +180,58 @@ export function totals(items: readonly Pick<TransferItem, "qty" | "received_qty"
     t.shortage += shortage(i) ?? 0;
   }
   return t;
+}
+
+// ─── Costo del traslado ───
+
+/** Una línea de lo que costó el traslado (flete, trámite de frontera…), en su moneda. */
+export type TransferCost = { id: string; transfer_id: string; label: string; amount: number; currency: MoneyCurrency; created_at: string };
+
+/**
+ * Unidades entre las que se reparte el costo: las buenas de lo ya contado en destino y, de lo que
+ * falta contar, las enviadas. Lo que no llegó o llegó dañado lo pagan las que sí se pueden vender.
+ */
+export const costUnits = (items: readonly Pick<TransferItem, "qty" | "received_qty" | "damaged_qty">[]) =>
+  items.reduce((t, i) => t + (goodUnits(i) ?? i.qty), 0);
+
+export type TransferCostSummary = {
+  /** Total en dólares de las líneas que se pudieron convertir. */
+  total_usd: number;
+  /** Líneas en una moneda sin tipo de cambio (no cuentan en el total). */
+  unconverted: number;
+  units: number;
+  /** Costo por unidad en dólares; null sin costos o sin unidades. */
+  per_unit: number | null;
+};
+
+/** Total del traslado en dólares y cuánto le toca a cada unidad (igual para todas: se reparte por unidades). */
+export function transferCostSummary(
+  costs: readonly Pick<TransferCost, "amount" | "currency">[], items: readonly Pick<TransferItem, "qty" | "received_qty" | "damaged_qty">[], rates: CurrencyRates,
+): TransferCostSummary {
+  let total_usd = 0;
+  let unconverted = 0;
+  for (const c of costs) {
+    const usd = toUsd(c.amount, c.currency, rates);
+    if (usd === null) unconverted++;
+    else total_usd += usd;
+  }
+  const units = costUnits(items);
+  return { total_usd, unconverted, units, per_unit: costs.length > unconverted && units > 0 ? total_usd / units : null };
+}
+
+/** Valida una línea de costo: nombre, monto mayor que cero y moneda. */
+export function cleanTransferCost(input: { label?: string; amount?: string; currency?: string }): { ok: true; row: Pick<TransferCost, "label" | "amount" | "currency"> } | { ok: false; msg: string } {
+  const label = (input.label ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
+  if (!label) return { ok: false, msg: "Ponle un nombre al costo (por ejemplo, Flete Raulito)." };
+  const n = parseMoney(input.amount);
+  if (n === null) return { ok: false, msg: "Escribe el monto." };
+  if (!Number.isFinite(n)) return { ok: false, msg: "El monto debe ser un número (por ejemplo 350.00)." };
+  const amount = Math.round(n * 100) / 100;
+  if (amount <= 0) return { ok: false, msg: "El monto debe ser mayor que cero." };
+  if (amount > 10_000_000) return { ok: false, msg: "El monto es demasiado alto." };
+  const currency = (input.currency ?? "").trim() || "USD";
+  if (!isMoneyCurrency(currency)) return { ok: false, msg: "Elige una moneda válida." };
+  return { ok: true, row: { label, amount, currency } };
 }
 
 /** ¿Llegó con diferencias? (merma o dañadas) */

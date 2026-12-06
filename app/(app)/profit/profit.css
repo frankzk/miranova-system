@@ -154,3 +154,11 @@
   .st-table tbody th[scope="row"] { min-width: 140px; white-space: normal; }
   .ex-search { flex: 1 1 100%; }
 }
+
+/* ─── Costos reales por revisar (Costos por producto) ─── */
+.rc-table { min-width: 860px; }
+.rc-table td:first-child { min-width: 200px; }
+.rc-table tbody.pf-group + tbody.pf-group tr:first-child td { border-top: 1px solid var(--line-strong); }
+.rc-diff { font-weight: 550; font-variant-numeric: tabular-nums; }
+.rc-diff[data-tone="up"] { color: var(--danger); }
+.rc-diff[data-tone="down"] { color: var(--success); }

@@ -4,9 +4,10 @@ import type { IncomingLine } from "./product-surge";
 import { listRequests } from "./store-requests-data";
 import { db } from "./supabase";
 import { isWarehouse } from "./warehouses";
+import { isMoneyCurrency } from "./money";
 import {
-  isGoods, isItemKind, isTransferStatus, pendingToSend, sentBySource, type PendingRow, type Transfer, type TransferArrival, type TransferFull, type TransferItem,
-  type TransferPoint,
+  isGoods, isItemKind, isTransferStatus, pendingToSend, sentBySource, type PendingRow, type Transfer, type TransferArrival, type TransferCost, type TransferFull,
+  type TransferItem, type TransferPoint,
 } from "./transfers";
 
 // Compras › Traslados: lectura de la base y archivos (bucket privado transfer-files).
@@ -103,6 +104,21 @@ export async function pendingTransferLines(): Promise<IncomingLine[]> {
       name: i.name,
       qty: Number(i.qty),
     }));
+}
+
+/**
+ * Lo que costó un traslado (o, sin id, todos), en el orden en que se cargó. Son montos: solo se piden
+ * para quien tiene permiso de Dinero.
+ */
+export async function listTransferCosts(transferId?: string): Promise<TransferCost[]> {
+  let q = db().from("transfer_costs").select("id, transfer_id, label, amount, currency, created_at").order("created_at").limit(20000);
+  if (transferId) q = q.eq("transfer_id", transferId);
+  const { data, error } = await q;
+  if (error) {
+    if (missingTable(error)) return [];
+    throw error;
+  }
+  return ((data ?? []) as TransferCost[]).map((c) => ({ ...c, amount: Number(c.amount), currency: isMoneyCurrency(c.currency) ? c.currency : "USD" }));
 }
 
 export type TransferDocument ={ id: string; kind: string; filename: string | null; content_type: string; size_bytes: number | null; uploaded_by: string | null; created_at: string };

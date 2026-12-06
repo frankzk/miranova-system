@@ -279,3 +279,29 @@ export function LinkProfitForm({ action, accountId, productKey, products }: {
     </form>
   );
 }
+
+/**
+ * "Costos reales por revisar": usar en la ficha el costo de su última importación o de su último
+ * traslado. Solo viaja cuál (ficha, cuenta y código); el monto lo vuelve a calcular el servidor.
+ */
+export function ApplyRealCostForm({ action, id, what, code, accountId, confirmText }: {
+  action: Action;
+  id: string;
+  what: "purchase" | "transfer";
+  /** Importación o traslado con que se mostró el costo: si ya es otro, no se aplica. */
+  code: string;
+  accountId?: string;
+  confirmText: string;
+}) {
+  const [state, run] = useActionState(action, null);
+  return (
+    <form action={run} className="pf-link" onSubmit={(e) => { if (!window.confirm(confirmText)) e.preventDefault(); }}>
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="what" value={what} />
+      <input type="hidden" name="code" value={code} />
+      {accountId && <input type="hidden" name="account_id" value={accountId} />}
+      <SubmitButton className="btn btn-sm" pending="Guardando…">Usar en la ficha</SubmitButton>
+      {state && <p className="im-msg" data-ok={state.ok} role={state.ok ? "status" : "alert"}>{state.msg}</p>}
+    </form>
+  );
+}

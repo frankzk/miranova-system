@@ -5,6 +5,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { registerTransferDocument, startTransferUpload, transferProductVariants } from "@/app/(app)/imports/transfers/actions";
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
+import { MONEY_CURRENCIES } from "@/lib/money";
 import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type TransferPoint } from "@/lib/transfers";
 import { WAREHOUSES } from "@/lib/warehouses";
 import { IconUpload } from "./icons";
@@ -130,6 +131,39 @@ export function TransferHeaderForm({ action, v, points, countries, hasItems }: {
       <HeaderFields v={v} points={points} countries={countries} locked={hasItems} />
       <Msg state={state} />
       <SubmitButton className="btn btn-primary" pending="Guardando…">Guardar</SubmitButton>
+    </StickyForm>
+  );
+}
+
+/** Una línea de lo que costó el traslado (flete, trámite de frontera…): nombre, monto y moneda. */
+export function TransferCostForm({ action, transferId, defaultCurrency = "USD" }: { action: Action; transferId: string; defaultCurrency?: string }) {
+  const [state, run] = useActionState(action, null);
+  const [n, setN] = useState(0);
+  // al guardar se vacía para cargar la siguiente línea
+  useEffect(() => {
+    if (state?.ok) setN((x) => x + 1);
+  }, [state]);
+  return (
+    <StickyForm key={n} state={state} action={run} className="im-form tr-cost-form">
+      <input type="hidden" name="id" value={transferId} />
+      <div className="tr-cost-grid">
+        <label className="field">
+          <span>Concepto</span>
+          <input className="input" name="label" maxLength={80} required autoComplete="off" placeholder="Flete, trámite de frontera…" />
+        </label>
+        <label className="field">
+          <span>Monto</span>
+          <input className="input" name="amount" inputMode="decimal" required autoComplete="off" placeholder="0.00" />
+        </label>
+        <label className="field">
+          <span>Moneda</span>
+          <select className="select" name="currency" defaultValue={defaultCurrency}>
+            {MONEY_CURRENCIES.map((c) => <option key={c.id} value={c.id}>{c.label} ({c.symbol})</option>)}
+          </select>
+        </label>
+      </div>
+      <Msg state={state} />
+      <SubmitButton className="btn" pending="Guardando…">Agregar costo</SubmitButton>
     </StickyForm>
   );
 }

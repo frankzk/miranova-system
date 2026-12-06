@@ -1,19 +1,21 @@
 import Link from "next/link";
 import { IconPlus, IconSearch } from "@/components/icons";
-import { DeleteProfitForm, ProfitForm } from "@/components/profit-forms";
+import { ApplyRealCostForm, DeleteProfitForm, ProfitForm } from "@/components/profit-forms";
 import { ProfitSubnav } from "@/components/profit-subnav";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
 import { fmtInt, todayIn } from "@/lib/format";
-import { can, permissionFlags } from "@/lib/permissions";
+import { can, importsAccess, permissionFlags, transfersAccess } from "@/lib/permissions";
 import { costProduct, type CostProduct } from "@/lib/profit-access";
 import {
-  automaticCostFx, carrierLabel, costSymbol, costFx, FULFILLMENT_USD, normName, profitPeriod, unitCosts, windowStart,
+  automaticCostFx, carrierLabel, costSymbol, costFx, dayLabel, FULFILLMENT_USD, normName, profitPeriod, unitCosts, windowStart,
   type Carrier, type MarketAccount, type ProfitProduct,
 } from "@/lib/profit";
 import { listProfitProducts, marketAccounts, profitCatalog, profitDelivered } from "@/lib/profit-data";
-import { deleteProfitProduct, saveProfitProduct } from "../actions";
+import { pendingRealCosts } from "@/lib/real-costs";
+import { loadRealCosts } from "@/lib/real-costs-data";
+import { applyRealCost, deleteProfitProduct, saveProfitProduct } from "../actions";
 import "../../imports/imports.css";
 import "../profit.css";
 
@@ -32,12 +34,18 @@ const money = (n: number | null, c: ProfitProduct["cost_currency"]) => (n === nu
 export default async function ProfitCostsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const [user, sp] = await Promise.all([requirePermission("product_costs"), searchParams]);
   const today = todayIn();
-  const [accounts, products, catalog] = await Promise.all([
+  const [accounts, full, catalog] = await Promise.all([
     marketAccounts(),
-    listProfitProducts().then((ps) => ps.map(costProduct)),
+    listProfitProducts(),
     // Keep historical products available for linking. Only catalog names/keys reach the form.
     profitDelivered(windowStart(today, profitPeriod("mes", today)), "delivered").then(profitCatalog),
   ]);
+  const products = full.map(costProduct);
+  // costo real según importaciones y traslados: son montos de Compras, solo con Dinero
+  const real = can(user, "money") ? await loadRealCosts(full, accounts).catch((e) => (console.error("costos reales", e), [])) : [];
+  const review = pendingRealCosts(real);
+  const seeImports = importsAccess(user) !== null;
+  const seeTransfers = transfersAccess(user) !== null;
   // Also retain older links outside the historical window so editing cannot silently clear them.
   const catalogKeys = new Set(catalog.map((c) => `${c.account_id}|${c.product_key}`));
   for (const p of products) for (const l of p.links) {
@@ -105,6 +113,103 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
         </form>
         {q && <Link className="btn btn-ghost btn-sm" href="/profit/costs">Ver todas</Link>}
       </div>
+
+      {review.length > 0 && (
+        <section className="table-wrap pf-block" aria-labelledby="rc-h">
+          <div className="panel-head st-head">
+            <h2 id="rc-h">Costos reales por revisar</h2>
+            <span className="aside">{fmtInt(review.length)} {review.length === 1 ? "ficha no coincide" : "fichas no coinciden"} con su última importación o traslado</span>
+          </div>
+          <div className="table-scroll">
+            <table className="table pf-table rc-table">
+              <thead>
+                <tr>
+                  <th>Producto · costo</th>
+                  <th>Según</th>
+                  <th className="r">Costo real<span className="th-sub">por unidad</span></th>
+                  <th className="r">En la ficha</th>
+                  <th className="r">Diferencia</th>
+                  <th><span className="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
+              {review.map((r) => {
+                const b = r.purchase;
+                const realBuy = b ? b.unit_cost + (b.import_cost ?? 0) : 0;
+                const sheetBuy = b ? (b.sheet_unit === null ? null : b.sheet_unit + (b.import_cost === null ? 0 : b.sheet_import ?? 0)) : null;
+                const diff = (real: number, sheet: number | null) => sheet === null
+                  ? <span className="subtle">—</span>
+                  : <span className="rc-diff" data-tone={real > sheet ? "up" : "down"} title={real > sheet ? "Cuesta más de lo que dice la ficha" : "Cuesta menos de lo que dice la ficha"}>{real > sheet ? "+" : "−"}{usd(Math.abs(real - sheet))}</span>;
+                return (
+                  <tbody key={r.product_id} className="pf-group">
+                    {b && (
+                      <tr>
+                        <td>
+                          <span className="strong">{r.name}</span>
+                          <div className="sub">{b.import_cost === null ? "Compra" : "Compra e importación"}</div>
+                        </td>
+                        <td>
+                          {seeImports ? <Link className="pf-name strong" href={`/imports/${b.import_id}`}>{b.code}</Link> : <span className="strong">{b.code}</span>}
+                          <div className="sub">
+                            {b.arrived ? `llegó el ${dayLabel(b.day)}` : `pedida el ${dayLabel(b.day)} · todavía no llega`}
+                            {b.import_cost !== null && !b.has.import && <> · sin impuestos cargados</>}
+                            {b.import_cost !== null && !b.has.shipping && <> · sin flete cargado</>}
+                          </div>
+                          {b.import_cost === null && <div className="sub"><span className="im-warn-text">Sin flete ni impuestos cargados:</span> solo se compara la compra</div>}
+                        </td>
+                        <td className="num">
+                          <b>{usd(realBuy)}</b>
+                          {b.import_cost !== null && <div className="sub">{usd(b.unit_cost)} + {usd(b.import_cost)}</div>}
+                        </td>
+                        <td className="num">
+                          {sheetBuy === null ? <span className="pill" data-tone="warning">Falta el costo</span> : usd(sheetBuy)}
+                          {sheetBuy !== null && b.import_cost !== null && <div className="sub">{usd(b.sheet_unit)} + {usd(b.sheet_import ?? 0)}</div>}
+                        </td>
+                        <td className="num">{diff(realBuy, sheetBuy)}</td>
+                        <td className="pf-actions-cell">
+                          <ApplyRealCostForm
+                            action={applyRealCost} id={r.product_id} what="purchase" code={b.code}
+                            confirmText={`¿Usar en la ficha de ${r.name} el costo de ${b.code}: ${usd(b.unit_cost)}${b.import_cost !== null ? ` + ${usd(b.import_cost)} de importación` : ""}? Reemplaza lo escrito a mano.`}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                    {r.transfers.map((t) => (
+                      <tr key={t.account_id}>
+                        <td>
+                          <span className="strong">{r.name}</span>
+                          <div className="sub">Traslado a {accountOf(t.account_id)?.name ?? "la cuenta"}</div>
+                        </td>
+                        <td>
+                          {seeTransfers ? <Link className="pf-name strong" href={`/imports/transfers/${t.transfer_id}`}>{t.code}</Link> : <span className="strong">{t.code}</span>}
+                          <div className="sub">salió el {dayLabel(t.day)}</div>
+                        </td>
+                        <td className="num"><b>{usd(t.per_unit)}</b></td>
+                        <td className="num">{t.sheet === null ? <span className="subtle">Sin traslado</span> : usd(t.sheet)}</td>
+                        <td className="num">{diff(t.per_unit, t.sheet)}</td>
+                        <td className="pf-actions-cell">
+                          <ApplyRealCostForm
+                            action={applyRealCost} id={r.product_id} what="transfer" code={t.code} accountId={t.account_id}
+                            confirmText={`¿Usar ${usd(t.per_unit)} por unidad como traslado de ${r.name} a ${accountOf(t.account_id)?.name ?? "esa cuenta"}, según ${t.code}?`}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                );
+              })}
+            </table>
+          </div>
+          <p className="pf-help">
+            El costo real sale de lo cargado en Compras: la compra, el flete y los impuestos de la última importación que llegó, y lo que costó el último
+            traslado a cada país, repartido entre las unidades buenas. “Usar en la ficha” lo deja en dólares; los demás costos de la ficha no cambian.
+          </p>
+        </section>
+      )}
+      {review.length === 0 && real.length > 0 && (
+        <p className="pf-cover">
+          Los costos de {real.length === 1 ? "la ficha que tiene" : `las ${fmtInt(real.length)} fichas que tienen`} importaciones o traslados cargados coinciden con lo real.
+        </p>
+      )}
 
       <div className="table-wrap">
         {rows.length === 0 ? (
