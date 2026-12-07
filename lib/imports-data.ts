@@ -1,7 +1,7 @@
 import "server-only";
 import {
   allInDrop, dropState, foreignOnly, IMPORT_FILE_TYPES, INBOUND, isNews, landedCosts, matchNewProduct, type Allocation, type CostKind, type DigestImport, type DocKind,
-  type DropState,
+  type DropState, receiptPayments,
 } from "./imports";
 import type { RCost, RImport, RItem, RPayment } from "./import-reports";
 import { productKey, trackOrders, type TrackedOrder } from "./inventory";
@@ -127,7 +127,7 @@ export async function listImports(): Promise<ImportSummary[]> {
   const [imp, it, co, pa, last, dc] = await Promise.all([
     db().from("imports").select("*").order("created_at", { ascending: false }),
     db().from("import_items").select("id, import_id, name, position, qty, unit_cost, unit_weight_kg, received_qty, damaged_qty, image_url, photo_path").order("position"),
-    db().from("import_costs").select("import_id, kind, amount, allocation, item_id"),
+    db().from("import_costs").select("import_id, kind, amount, allocation, item_id, document_id"),
     db().from("import_payments").select("import_id, amount"),
     lastEvents(),
     db().from("import_documents").select("import_id, kind"),
@@ -140,7 +140,8 @@ export async function listImports(): Promise<ImportSummary[]> {
   };
   const byItems = group(items((it.data ?? []) as ImportItem[]));
   const byCosts = group(costs((co.data ?? []) as ImportCost[]));
-  const byPaid = group((pa.data ?? []) as { import_id: string; amount: number }[]);
+  // lo pagado: los pagos y los comprobantes de aduana con su monto
+  const byPaid = group([...((pa.data ?? []) as { import_id: string; amount: number }[]), ...receiptPayments(costs((co.data ?? []) as ImportCost[]))]);
   const byDocs = group((dc.data ?? []) as { import_id: string; kind: string }[]);
   return ((imp.data ?? []) as ImportRow[]).map((r) => {
     const li = byItems.get(r.id) ?? [];
@@ -183,17 +184,22 @@ export async function reportData(): Promise<{ imports: RImport[]; items: RItem[]
   const [imp, it, co, pa] = await Promise.all([
     db().from("imports").select("id, code, supplier_id, supplier, dest_country, status, ordered_at, created_at, eta, arrived_at"),
     db().from("import_items").select("id, import_id, account_id, product_external_id, name, sku, qty, unit_cost, unit_weight_kg, received_qty, damaged_qty"),
-    db().from("import_costs").select("import_id, kind, amount, allocation, item_id"),
+    db().from("import_costs").select("import_id, kind, amount, allocation, item_id, document_id, created_at"),
     db().from("import_payments").select("import_id, paid_at, amount"),
   ]);
   for (const r of [imp, it, co, pa]) if (r.error) throw r.error;
+  const allCosts = ((co.data ?? []) as (RCost & { document_id: string | null; created_at: string })[]).map((c) => ({ ...c, amount: Number(c.amount) }));
   return {
     imports: (imp.data ?? []) as RImport[],
     items: ((it.data ?? []) as RItem[]).map((i) => ({
       ...i, qty: Number(i.qty), unit_cost: Number(i.unit_cost), unit_weight_kg: num(i.unit_weight_kg), received_qty: num(i.received_qty), damaged_qty: Number(i.damaged_qty ?? 0),
     })),
-    costs: ((co.data ?? []) as RCost[]).map((c) => ({ ...c, amount: Number(c.amount) })),
-    payments: ((pa.data ?? []) as RPayment[]).map((p) => ({ ...p, amount: Number(p.amount) })),
+    costs: allCosts,
+    // los comprobantes de aduana con su monto también son pagos (marcados con su documento)
+    payments: [
+      ...((pa.data ?? []) as RPayment[]).map((p) => ({ ...p, amount: Number(p.amount) })),
+      ...receiptPayments(allCosts),
+    ],
   };
 }
 

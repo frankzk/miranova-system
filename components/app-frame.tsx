@@ -27,6 +27,7 @@ const NAV: { href: string; label: string; icon: typeof IconHome; perm?: Permissi
   { href: "/profit/prices", label: "Precios comerciales", icon: IconMoney, perm: "product_prices", match: (p: string) => p.startsWith("/profit/prices") },
   { href: "/profit", label: "Rentabilidad", icon: IconTrend, perm: "profit", match: (p: string) => p === "/profit" },
   { href: "/profit/statement", label: "Estado de resultados", icon: IconTrend, perm: "statement", match: (p: string) => p.startsWith("/profit/statement") || p.startsWith("/profit/expenses") },
+  { href: "/profit/cash", label: "Flujo de caja", icon: IconMoney, perm: "statement", match: (p: string) => p.startsWith("/profit/cash") },
 ];
 
 const initials = (name: string) =>

@@ -8,7 +8,8 @@ export type RImport = {
 };
 export type RItem = CostItem & { import_id: string; account_id: string | null; product_external_id: string | null; name: string; sku: string | null };
 export type RCost = CostLine & { import_id: string };
-export type RPayment = { import_id: string; paid_at: string; amount: number };
+/** Un pago de la importación; `document_id`: el de un comprobante de aduana con su monto. */
+export type RPayment = { import_id: string; paid_at: string; amount: number; document_id?: string };
 
 const DAY = 86_400_000;
 const n = (v: unknown) => Number(v) || 0;

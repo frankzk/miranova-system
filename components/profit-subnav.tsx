@@ -13,6 +13,7 @@ export function ProfitSubnav({ sheets = 0, perms }: { sheets?: number; perms: Pi
   const items = [
     { href: "/profit", label: "Rentabilidad", show: perms.profit },
     { href: "/profit/statement", label: "Estado de resultados", show: perms.statement },
+    { href: "/profit/cash", label: "Flujo de caja", show: perms.statement },
     { href: "/profit/expenses", label: "Gastos", show: perms.statement },
     { href: "/profit/costs", label: `Costos por producto${sheets ? ` (${sheets})` : ""}`, show: perms.product_costs },
     { href: "/profit/prices", label: "Precios comerciales", show: perms.product_prices },

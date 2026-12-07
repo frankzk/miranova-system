@@ -20,7 +20,7 @@ export const PERMISSIONS = [
   { key: "product_costs", label: "Costos de productos", hint: "Crear y editar costos, importación, recolección y traslado; vincular productos por cuenta. No incluye precios comerciales ni utilidades" },
   { key: "product_prices", label: "Precios comerciales", hint: "Consultar y editar precios comunidad y usuarios por cuenta. No incluye costos, márgenes ni utilidades" },
   { key: "profit", label: "Rentabilidad", hint: "Consultar costos, precios, márgenes y utilidad real de lo entregado. La edición requiere Costos de productos o Precios comerciales" },
-  { key: "statement", label: "Estado de resultados", hint: "Estado de resultados mensual y gastos del negocio (sueldos, publicidad, alquiler…): verlos, registrarlos y editarlos" },
+  { key: "statement", label: "Estado de resultados y caja", hint: "Estado de resultados mensual, flujo de caja y gastos del negocio (sueldos, publicidad, alquiler…): verlos, registrarlos y editarlos" },
   { key: "export", label: "Exportar", hint: "Descargar órdenes, catálogo y solicitudes en Excel o CSV" },
   { key: "accounts", label: "Cuentas", hint: "Cuentas de Drop y Dropi: accesos, sincronización y mantenimiento" },
   { key: "users", label: "Usuarios", hint: "Crear usuarios, cambiar sus permisos y restablecer contraseñas" },

@@ -15,7 +15,7 @@ import { countryByCode, COUNTRIES } from "@/lib/countries";
 import { fmtInt, fmtMoney, todayIn } from "@/lib/format";
 import {
   allInDrop, allocationLabel, costChecklist, costKindLabel, counted, CUSTOMS_STAGES, customsStage, docKindLabel, DOC_KINDS, INBOUND, isActive, landedCosts, marginOf, missingCostChecks, MONEY_DOCS,
-  needsReport, PRIVATE_DOCS, isNews, receptionSummary, recoveryShare, staleDays, STALE_DAYS, statusInfo, TRACKED_STATUSES, trackingUrl, transportLabel, whatsappMessage, type DropState,
+  needsReport, PRIVATE_DOCS, isNews, receiptPayments, receptionSummary, recoveryShare, staleDays, STALE_DAYS, statusInfo, TRACKED_STATUSES, trackingUrl, transportLabel, whatsappMessage, type DropState,
   type ImportStatus,
 } from "@/lib/imports";
 import { catalogChoices, dropStates, getImport, listSuppliers, salePrices } from "@/lib/imports-data";
@@ -90,7 +90,9 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
   const country = countryByCode(imp.dest_country)?.name ?? imp.dest_country;
   const st = statusInfo(imp.status);
   const link = trackingUrl(imp.carrier, imp.tracking_number, imp.tracking_url);
-  const paid = payments.reduce((t, p) => t + p.amount, 0);
+  // lo pagado: los pagos y los comprobantes de aduana con su monto (también son pagos)
+  const receipts = receiptPayments(costs);
+  const paid = payments.reduce((t, p) => t + p.amount, 0) + receipts.reduce((t, p) => t + p.amount, 0);
   const revenue = items.reduce((t, i) => t + (prices.get(i.id) ?? 0) * good(i), 0);
   const priced = items.every((i) => (prices.get(i.id) ?? 0) > 0);
   const profit = items.reduce((t, i) => {
@@ -496,8 +498,21 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
           <section className="panel" aria-labelledby="im-pay">
             <div className="panel-head"><h2 id="im-pay">Pagos</h2><span className="aside">{usd(paid)} de {usd(landed.totals.total)}</span></div>
             <div className="panel-body">
-              {payments.length > 0 && (
+              {payments.length + receipts.length > 0 && (
                 <ul className="im-list">
+                  {receipts.map((r) => {
+                    const c = costs.find((x) => x.document_id === r.document_id);
+                    return (
+                      <li key={`r-${r.document_id}`}>
+                        <span className="nowrap">{day(r.paid_at)}</span>
+                        <span className="grow">
+                          {c?.label ?? "Aduana"}<span className="sub"> · con su comprobante</span>
+                          {docName.has(r.document_id) && <> · <a href={`/api/imports/doc/${r.document_id}`} target="_blank" rel="noreferrer">comprobante</a></>}
+                        </span>
+                        <span className="num strong">{usd(r.amount)}</span>
+                      </li>
+                    );
+                  })}
                   {payments.map((p) => {
                     const d = p.document_id ? docName.get(p.document_id) : null;
                     return (
