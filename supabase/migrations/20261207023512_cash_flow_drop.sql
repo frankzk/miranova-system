@@ -12,6 +12,7 @@ create or replace function public.cash_flow_drop(p_from date)
 returns jsonb
 language sql
 stable
+set search_path = public
 as $$
   with f as (
     select f.account_id, f.grp, coalesce(f.paid, false) as paid, f.paid_at, f.ordered_at, f.vendor_net, a.timezone
@@ -41,3 +42,6 @@ as $$
         from f group by account_id) s), '[]'::jsonb)
   )
 $$;
+
+revoke all on function public.cash_flow_drop(date) from public, anon, authenticated;
+grant execute on function public.cash_flow_drop(date) to service_role;
