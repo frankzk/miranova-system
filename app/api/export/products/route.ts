@@ -6,6 +6,8 @@ import { mediaKey } from "@/lib/media-rules";
 import { mediaByKey } from "@/lib/product-media";
 import { listProducts, productSales } from "@/lib/queries";
 import { getScope } from "@/lib/scope";
+import { listPoints } from "@/lib/transfers-data";
+import { warehouseName } from "@/lib/warehouses";
 import { buildXlsx, XLSX_TYPE, type Cell } from "@/lib/xlsx";
 
 // Exporta el catálogo de productos (cuenta activa) en Excel (.xlsx, `format=xlsx`) o CSV, con los
@@ -24,6 +26,7 @@ const COLUMNS = [
   { header: "Código", width: 12 },
   { header: "Producto", width: 44 },
   { header: "SKU", width: 16 },
+  { header: "Bodega", width: 20 },
   { header: "Estado", width: 12 },
   { header: "Precio", width: 11 },
   { header: "Precio sugerido", width: 15 },
@@ -39,7 +42,7 @@ export async function GET(req: NextRequest) {
   const user = await authorizeRoute("products", "export");
   if (user instanceof Response) return user;
   const scope = await getScope(await listAccounts());
-  const [products, sales, media] = await Promise.all([listProducts(scope.account), productSales(scope.account, SALES_DAYS), mediaByKey()]);
+  const [products, sales, media, points] = await Promise.all([listProducts(scope.account), productSales(scope.account, SALES_DAYS), mediaByKey(), listPoints()]);
   const photos = (p: (typeof products)[number]) => media.get(mediaKey(p))?.length ?? 0;
   const list = applyProductFilters(products, parseProductFilters(Object.fromEntries(req.nextUrl.searchParams)), sales, (p) => photos(p) > 0);
 
@@ -48,6 +51,7 @@ export async function GET(req: NextRequest) {
     p.code,
     p.name,
     p.sku,
+    p.warehouse && p.accounts?.country ? warehouseName(points, p.warehouse, p.accounts.country) : null,
     p.status,
     num(p.price),
     num(p.suggested_price),

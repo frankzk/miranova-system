@@ -3,6 +3,8 @@
 // El Salvador, la Bodega de Alex). El nombre visible sale de Compras › Traslados › Bodegas: la bodega del
 // país marcada con ese tipo («En Drop despacha»); sin ninguna, o con varias, el nombre genérico.
 
+import { countryByCode } from "./countries.ts";
+
 export const WAREHOUSES = [
   { id: "boxful", label: "Boxful", hint: "Pedidos de productos guardados en Boxful" },
   { id: "vendor", label: "Bodega propia", hint: "Pedidos de productos guardados en la dirección del proveedor" },
@@ -20,4 +22,15 @@ export function warehouseLabel(points: readonly WarehousePoint[], warehouse: str
   if (!isWarehouse(warehouse)) return null;
   const own = points.filter((p) => p.active && p.drop_warehouse === warehouse && (!country || p.country === country));
   return own.length === 1 ? own[0].name : WAREHOUSES.find((w) => w.id === warehouse)!.label;
+}
+
+/**
+ * Nombre de la bodega en un país, siempre con algo que la distinga: la de ese país marcada con ese tipo o,
+ * sin una sola, el genérico con el país ("Boxful Honduras").
+ */
+export function warehouseName(points: readonly WarehousePoint[], warehouse: Warehouse | null, country: string): string {
+  const countryName = countryByCode(country)?.name ?? country;
+  if (!warehouse) return `Bodega sin identificar ${countryName}`;
+  const own = points.filter((p) => p.active && p.drop_warehouse === warehouse && p.country === country);
+  return own.length === 1 ? own[0].name : `${WAREHOUSES.find((w) => w.id === warehouse)!.label} ${countryName}`;
 }

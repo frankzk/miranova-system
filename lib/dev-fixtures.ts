@@ -158,8 +158,24 @@ const CATALOG: Row[] = [
   code: `ID-${["Z1GIC", "96CMB", "76BX6", "JYKG0", "DG241", "43149", "EINVS", "N261K"][i]}`, name, sku, status, price,
   suggested_price: null, stock, image_url: null, variants_count: 0, currency: "HNL",
   // raw_sku: lo que lee `raw->>sku` en la base (el SKU que Drop manda en el producto)
-  created_at_platform: new Date(Date.now() - (i * 5 + 2) * DAY).toISOString(), updated_at: new Date().toISOString(), raw: { sku }, raw_sku: sku,
+  created_at_platform: new Date(Date.now() - (i * 5 + 2) * DAY).toISOString(), updated_at: new Date().toISOString(), raw: { sku, warehouse: "BOXFUL" }, raw_sku: sku,
+  // raw_warehouse: lo que lee `raw->>warehouse` (dónde guarda Drop el producto: BOXFUL o VENDOR_ADDRESS)
+  raw_warehouse: "BOXFUL",
 }));
+
+// El Salvador: unos en Boxful y otros en la dirección del proveedor (la Bodega de Alex)
+for (const [i, [name, sku, price, stock, wh]] of ([
+  ["Bividi Camiseta de Alta Compresión", "BIVIDI.CAMISETA", 8.6, 63, "VENDOR_ADDRESS"],
+  ["Cinturón sin Hebilla Pack de 5", "CINTURON.HEBILLA", 7.49, 529, "VENDOR_ADDRESS"],
+  ["Drenaje Linfático en gotas 100ml", "LINFATICO.GOTAS", 9.95, 267, "BOXFUL"],
+] as const).entries()) {
+  CATALOG.push({
+    id: `99999999-0000-4000-8000-0000000002${i}0`, account_id: ACCOUNTS[2].id, external_id: `p-sv${i}`, code: `ID-SV${i}0A`, name, sku,
+    status: "Activo", price, suggested_price: null, stock, image_url: null, variants_count: 0, currency: "USD",
+    created_at_platform: new Date(Date.now() - (i * 7 + 3) * DAY).toISOString(), updated_at: new Date().toISOString(),
+    raw: { sku, warehouse: wh }, raw_sku: sku, raw_warehouse: wh,
+  });
+}
 
 // un producto con variantes (color × talla), como las manda Drop en raw.variants
 CATALOG.push({
@@ -189,7 +205,7 @@ function withRelations(table: string, r: Row): Row {
   if (table === "accounts") return { ...r, orders: [{ count: ORDERS.filter((o) => o.account_id === r.id).length }] };
   if (table === "products") {
     const a = ACCOUNTS.find((x) => x.id === r.account_id);
-    return { ...r, accounts: a ? { name: a.name, timezone: a.timezone } : null };
+    return { ...r, accounts: a ? { name: a.name, timezone: a.timezone, country: a.country } : null };
   }
   return r;
 }

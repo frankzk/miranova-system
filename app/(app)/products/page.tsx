@@ -21,6 +21,8 @@ import { listProducts, productSales, type Product } from "@/lib/queries";
 import { listUsers } from "@/lib/users";
 import { can } from "@/lib/permissions";
 import { getScope } from "@/lib/scope";
+import { listPoints } from "@/lib/transfers-data";
+import { WAREHOUSES, warehouseLabel, warehouseName } from "@/lib/warehouses";
 
 export const metadata = { title: "Productos" };
 
@@ -30,11 +32,12 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const canAccounts = can(user, "accounts");
   const sp = await searchParams;
   const scope = await getScope(accounts);
-  const [all, sales, media, users, everywhere] = await Promise.all([
+  const [all, sales, media, users, points, everywhere] = await Promise.all([
     listProducts(scope.account),
     productSales(scope.account, SALES_DAYS),
     mediaByKey(),
     listUsers(),
+    listPoints(),
     // las fotos van por SKU en todos los países: para decir en cuáles, hace falta el catálogo completo
     scope.account ? listProducts() : null,
   ]);
@@ -95,6 +98,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     sold: ["sold_desc", "sold_asc"] as ProductSort[],
   };
 
+  // bodega donde Drop guarda cada producto: Boxful o la del proveedor (en El Salvador, la Bodega de Alex)
+  const bodegaOf = (p: Product) => (p.warehouse && p.accounts?.country ? warehouseName(points, p.warehouse, p.accounts.country) : null);
+  const bodegaCounts = new Map<string, number>();
+  for (const p of all) bodegaCounts.set(p.warehouse ?? "none", (bodegaCounts.get(p.warehouse ?? "none") ?? 0) + 1);
+  const bodegaOpts: FilterOption[] = [
+    ...WAREHOUSES.map((w) => ({ value: w.id as string, label: warehouseLabel(points, w.id, scope.current?.country) ?? w.label, count: bodegaCounts.get(w.id) ?? 0 })),
+    { value: "none", label: "Sin bodega en Drop", count: bodegaCounts.get("none") ?? 0 },
+  ].filter((o) => o.count > 0);
+  const bodegaLabel = bodegaOpts.find((o) => o.value === pf.bodega)?.label ?? pf.bodega;
+
   const withPhotos = all.filter(hasPhotos).length;
   const photoOpts: FilterOption[] = [
     { value: "con", label: PHOTOS.con, count: withPhotos },
@@ -105,6 +118,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     pf.status && { key: "status", label: `Estado: ${pf.status}` },
     pf.variants && { key: "var", label: VARIANTS[pf.variants] },
     pf.photos && { key: "ph", label: PHOTOS[pf.photos] },
+    pf.bodega && { key: "bod", label: `Bodega: ${bodegaLabel}` },
     pf.sort && { key: "sort", label: `Orden: ${PRODUCT_SORTS[pf.sort]}` },
   ].filter(Boolean) as { key: string; label: string }[];
 
@@ -157,10 +171,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             <FilterSelect name="status" label="Estado" value={pf.status} all="Todos los estados" options={statusOpts} />
             <FilterSelect name="var" label="Variantes" value={pf.variants} all="Con y sin variantes" options={variantOpts} />
             <FilterSelect name="ph" label="Fotos reales" value={pf.photos} all="Con y sin fotos reales" options={photoOpts} />
+            <FilterSelect name="bod" label="Bodega" value={pf.bodega} all="Todas las bodegas" options={bodegaOpts} />
             <FilterSelect name="sort" label="Ordenar por" value={pf.sort} all="Más nuevos primero" options={sortOpts(Object.keys(PRODUCT_SORTS) as ProductSort[])} />
           </div>
         </details>
-        {(pf.q || applied.length > 0) && <Link className="btn btn-ghost" href={href({ q: undefined, status: undefined, var: undefined, ph: undefined, sort: undefined })}>Limpiar</Link>}
+        {(pf.q || applied.length > 0) && <Link className="btn btn-ghost" href={href({ q: undefined, status: undefined, var: undefined, ph: undefined, bod: undefined, sort: undefined })}>Limpiar</Link>}
       </GetForm>
 
       {applied.length > 0 && (
@@ -191,6 +206,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 <tr>
                   <th><ColumnFilter path="/products" label="Producto" param="sort" query={without("sort")} current={sortIn(S.name)} allLabel="Más nuevos primero" options={sortOpts(S.name)} title="Ordenar por nombre" /></th>
                   <th className="hide-md"><ColumnFilter path="/products" label="SKU" param="var" query={without("var")} current={pf.variants} allLabel="Con y sin variantes" options={variantOpts} title="Filtrar por variantes" /></th>
+                  <th className="hide-sm"><ColumnFilter path="/products" label="Bodega" param="bod" query={without("bod")} current={pf.bodega} allLabel="Todas las bodegas" options={bodegaOpts} title="Filtrar por bodega: dónde guarda Drop el producto" /></th>
                   <th><ColumnFilter path="/products" label="Estado" param="status" query={without("status")} current={pf.status} allLabel="Todos los estados" options={statusOpts} /></th>
                   <th className="r"><ColumnFilter path="/products" label="Precio" param="sort" align="right" query={without("sort")} current={sortIn(S.price)} allLabel="Más nuevos primero" options={sortOpts(S.price)} title="Ordenar por precio" /></th>
                   <th className="r"><ColumnFilter path="/products" label="Inventario" param="sort" align="right" query={without("sort")} current={sortIn(S.stock)} allLabel="Más nuevos primero" options={sortOpts(S.stock)} title="Ordenar por inventario" /></th>
@@ -224,6 +240,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                               {p.variants_count > 0 && <> · {p.variants_count} variantes</>}
                               {showAccount && p.accounts && <> · {p.accounts.name}</>}
                             </div>
+                            {/* en el teléfono la columna "Bodega" no se ve: lo mismo, aquí */}
+                            {bodegaOf(p) && <div className="sub only-sm">{bodegaOf(p)}</div>}
                             {/* en el teléfono la columna "Vendido" no se ve: lo mismo, aquí */}
                             {sold?.units ? (
                               <ProductStores compact productId={p.id} name={p.name} units={sold.units} stores={sold.stores ?? null} sub={[p.accounts?.name, p.code].filter(Boolean).join(" · ")} />
@@ -232,6 +250,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                         </div>
                       </td>
                       <td className="hide-md hide-sm nowrap">{p.sku ?? "—"}</td>
+                      <td className="hide-sm nowrap">{bodegaOf(p) ?? "—"}</td>
                       <td data-slot="status">
                         <span className="pill" data-tone={isActive(p) ? "success" : "neutral"}>{p.status ?? "—"}</span>
                       </td>

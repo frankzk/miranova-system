@@ -1,4 +1,5 @@
 import type { Product } from "./queries";
+import { isWarehouse, type Warehouse } from "./warehouses.ts";
 
 // Filtros y orden del catálogo (en memoria: el catálogo completo ya viene cargado).
 // Los usa la página de Productos y su exportación CSV, para que coincidan.
@@ -31,7 +32,11 @@ export const VARIANTS = { con: "Con variantes", sin: "Sin variantes" } as const;
 /** Fotos reales del repositorio interno (lib/product-media.ts). */
 export const PHOTOS = { con: "Con fotos reales", sin: "Sin fotos reales" } as const;
 
-export type ProductFilters = { q: string; tab: string; status?: string; variants?: keyof typeof VARIANTS; photos?: keyof typeof PHOTOS; sort?: ProductSort };
+/** Bodega donde Drop guarda el producto; "none" = Drop no lo dice. */
+export type ProductBodega = Warehouse | "none";
+export const isProductBodega = (v: unknown): v is ProductBodega => v === "none" || isWarehouse(v);
+
+export type ProductFilters = { q: string; tab: string; status?: string; variants?: keyof typeof VARIANTS; photos?: keyof typeof PHOTOS; bodega?: ProductBodega; sort?: ProductSort };
 /** Por producto: unidades, pedidos y (si la base ya lo da) cuántas tiendas distintas lo vendieron. */
 export type Sales = Record<string, { units: number; orders: number; stores?: number }>;
 
@@ -45,12 +50,14 @@ export function parseProductFilters(sp: Record<string, string | string[] | undef
   const variants = one("var");
   const sort = one("sort");
   const photos = one("ph");
+  const bodega = one("bod");
   return {
     q: one("q") ?? "",
     tab: TABS.some((t) => t.id === tab) ? tab : "",
     status: one("status"),
     variants: variants && variants in VARIANTS ? (variants as keyof typeof VARIANTS) : undefined,
     photos: photos && photos in PHOTOS ? (photos as keyof typeof PHOTOS) : undefined,
+    bodega: isProductBodega(bodega) ? bodega : undefined,
     sort: sort && sort in PRODUCT_SORTS ? (sort as ProductSort) : undefined,
   };
 }
@@ -70,7 +77,7 @@ export const soldOf = (p: Product, sales: Sales) =>
   sales[`${p.account_id}:id:${p.external_id}`] ?? sales[`${p.account_id}:${p.sku ?? ""}`] ?? sales[`${p.account_id}:${p.name}`];
 
 /**
- * Búsqueda + estado exacto + variantes + fotos (sin la pestaña): base de los conteos de las pestañas.
+ * Búsqueda + estado exacto + variantes + fotos + bodega (sin la pestaña): base de los conteos de las pestañas.
  * `hasPhotos` dice si el producto tiene fotos reales; sin él, el filtro de fotos no se aplica.
  */
 export function refine(all: Product[], f: ProductFilters, hasPhotos?: (p: Product) => boolean): Product[] {
@@ -80,7 +87,8 @@ export function refine(all: Product[], f: ProductFilters, hasPhotos?: (p: Produc
       (!q || [p.name, p.sku, p.code].some((v) => v?.toLowerCase().includes(q))) &&
       (!f.status || (p.status ?? "") === f.status) &&
       (!f.variants || (f.variants === "con" ? p.variants_count > 0 : p.variants_count === 0)) &&
-      (!f.photos || !hasPhotos || (f.photos === "con") === hasPhotos(p)),
+      (!f.photos || !hasPhotos || (f.photos === "con") === hasPhotos(p)) &&
+      (!f.bodega || (p.warehouse ?? "none") === f.bodega),
   );
 }
 
@@ -106,7 +114,7 @@ export function applyProductFilters(all: Product[], f: ProductFilters, sales: Sa
 
 /** Query string con los filtros actuales + cambios (vacíos se omiten). */
 export function productQuery(f: ProductFilters, patch: Record<string, string | undefined> = {}): string {
-  const merged: Record<string, string | undefined> = { q: f.q, f: f.tab, status: f.status, var: f.variants, ph: f.photos, sort: f.sort, ...patch };
+  const merged: Record<string, string | undefined> = { q: f.q, f: f.tab, status: f.status, var: f.variants, ph: f.photos, bod: f.bodega, sort: f.sort, ...patch };
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
   return p.toString();
