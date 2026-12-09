@@ -367,8 +367,16 @@ export type Product = {
   currency: string | null;
   created_at_platform: string | null;
   updated_at: string;
-  accounts: { name: string; timezone: string } | null;
+  /** Bodega donde Drop guarda el producto (lib/warehouses.ts): Boxful o la dirección del proveedor. */
+  warehouse: Warehouse | null;
+  accounts: { name: string; timezone: string; country: string } | null;
 };
+
+/** Drop guarda la bodega del producto en raw.warehouse: "BOXFUL" o "VENDOR_ADDRESS". */
+export function productWarehouse(raw: string | null | undefined): Warehouse | null {
+  const v = raw?.trim().toUpperCase();
+  return v === "BOXFUL" ? "boxful" : v === "VENDOR_ADDRESS" || v === "VENDOR" ? "vendor" : null;
+}
 
 /** Catálogo completo de la cuenta (paginando de 1000 en 1000). */
 export async function listProducts(account?: string): Promise<Product[]> {
@@ -376,14 +384,16 @@ export async function listProducts(account?: string): Promise<Product[]> {
   for (let from = 0; from < 20000; from += 1000) {
     let q = db()
       .from("products")
-      .select("id, account_id, external_id, code, name, sku, status, price, suggested_price, stock, image_url, variants_count, currency, created_at_platform, updated_at, accounts(name, timezone)")
+      .select("id, account_id, external_id, code, name, sku, status, price, suggested_price, stock, image_url, variants_count, currency, created_at_platform, updated_at, raw_warehouse:raw->>warehouse, accounts(name, timezone, country)")
       .order("created_at_platform", { ascending: false, nullsFirst: false })
       .order("name")
       .range(from, from + 999);
     if (account) q = q.eq("account_id", account);
     const { data, error } = await q;
     if (error) throw error;
-    out.push(...(data as unknown as Product[]));
+    for (const { raw_warehouse, ...p } of data as unknown as (Omit<Product, "warehouse"> & { raw_warehouse?: string | null })[]) {
+      out.push({ ...p, warehouse: productWarehouse(raw_warehouse) });
+    }
     if (data.length < 1000) break;
   }
   return out;

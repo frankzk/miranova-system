@@ -3,9 +3,8 @@
 // Boxful o la bodega propia), con sus órdenes (Orden, Fecha, Guía), el mensaje listo para pegar y las
 // filas del Excel. Sin base de datos ni Next, para probarlo.
 
-import { countryByCode } from "./countries.ts";
 import { dispatchDelayHours } from "./status.ts";
-import { isWarehouse, WAREHOUSES, type Warehouse, type WarehousePoint } from "./warehouses.ts";
+import { isWarehouse, warehouseName, type Warehouse, type WarehousePoint } from "./warehouses.ts";
 
 export type DispatchOrder = {
   external_id: string;
@@ -31,18 +30,10 @@ export type DispatchGroup = {
   message: string;
 };
 
-const countryName = (c: string) => countryByCode(c)?.name ?? c;
 const keyOf = (country: string, warehouse: Warehouse | null) => `${country}-${warehouse ?? "none"}`;
 
-/**
- * Nombre de la bodega: la de Compras › Traslados › Bodegas de ese país marcada con ese tipo; sin una sola,
- * el genérico con el país ("Boxful Honduras").
- */
-export function bodegaName(points: readonly WarehousePoint[], warehouse: Warehouse | null, country: string): string {
-  if (!warehouse) return `Bodega sin identificar ${countryName(country)}`;
-  const own = points.filter((p) => p.active && p.drop_warehouse === warehouse && p.country === country);
-  return own.length === 1 ? own[0].name : `${WAREHOUSES.find((w) => w.id === warehouse)!.label} ${countryName(country)}`;
-}
+/** Nombre de la bodega en su país (lib/warehouses.ts). */
+export const bodegaName = warehouseName;
 
 /** "2026-12-09" en la zona de la cuenta. */
 export function localDay(iso: string | null, tz: string): string | null {
