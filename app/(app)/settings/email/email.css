@@ -13,3 +13,7 @@
 .em-page .panel + .panel { margin-top: 16px; }
 .em-status[data-tone="warning"] { background: var(--warning-bg); border-color: #f3d9a4; color: var(--warning); }
 .em-status b { font-weight: 600; }
+.em-provider { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+.em-provider legend { float: left; margin-right: 4px; font-size: var(--t-sm); color: var(--ink-2); }
+.em-provider label { display: inline-flex; gap: 6px; align-items: center; font-size: var(--t-sm); cursor: pointer; }
+.em-provider .hint { color: var(--ink-3); font-size: var(--t-xs); }

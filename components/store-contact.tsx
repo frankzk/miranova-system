@@ -113,7 +113,7 @@ function ContactSheet({ view, store, actions }: StoreContactProps) {
             <div><dt>Responsable</dt><dd>{c.owner_name || self?.person || "—"}</dd></div>
             <div><dt>Teléfono</dt><dd>{c.owner_phone ? formatPhone(c.owner_phone) : "—"}</dd></div>
             <div><dt>Correo de la tienda</dt><dd>{storeEmail(c.email, view.detectedEmail)?.email ?? "—"}</dd></div>
-            <div><dt>Grupo de WhatsApp</dt><dd>{c.whatsapp_group_url ? "Registrado" : "—"}</dd></div>
+            <div><dt>Grupo de WhatsApp</dt><dd>{c.whatsapp_group_url ? c.whatsapp_group_name?.trim() || "Registrado (sin nombre)" : c.whatsapp_group_name?.trim() || "—"}</dd></div>
             {c.notes && <div><dt>Notas</dt><dd>{c.notes}</dd></div>}
           </dl>
         </div>
@@ -130,7 +130,7 @@ function ContactSheet({ view, store, actions }: StoreContactProps) {
           <ContactForm
             action={actions.save}
             store={store}
-            defaults={c ? { group: c.whatsapp_group_url, phone: c.owner_phone, owner_name: c.owner_name, email: c.email, notes: c.notes } : { owner_name: self?.person }}
+            defaults={c ? { group: c.whatsapp_group_url, group_name: c.whatsapp_group_name, phone: c.owner_phone, owner_name: c.owner_name, email: c.email, notes: c.notes } : { owner_name: self?.person }}
             submit={c ? "Guardar cambios" : "Guardar contacto"}
           />
         </div>
@@ -251,7 +251,7 @@ export function StoreContactSection({ view, store, actions, fullHref }: StoreCon
             <dt>Correo de la tienda</dt>
             <dd>{mail ? <MailLink mail={mail} /> : "—"}</dd>
             <dt>Grupo de WhatsApp</dt>
-            <dd>{c.whatsapp_group_url ? "Registrado" : "Falta el enlace del grupo"}</dd>
+            <dd>{c.whatsapp_group_url ? c.whatsapp_group_name?.trim() || "Registrado (sin nombre)" : "Falta el enlace del grupo"}</dd>
             {c.notes && (
               <>
                 <dt>Notas</dt>
@@ -271,7 +271,7 @@ export function StoreContactSection({ view, store, actions, fullHref }: StoreCon
               <ContactForm
                 action={actions.save}
                 store={store}
-                defaults={{ group: c.whatsapp_group_url, phone: c.owner_phone, owner_name: c.owner_name, email: c.email, notes: c.notes }}
+                defaults={{ group: c.whatsapp_group_url, group_name: c.whatsapp_group_name, phone: c.owner_phone, owner_name: c.owner_name, email: c.email, notes: c.notes }}
                 submit="Guardar cambios"
               />
             </details>

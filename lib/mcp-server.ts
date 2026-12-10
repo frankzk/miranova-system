@@ -3,6 +3,8 @@ import { scopeLabel } from "./assistant-scopes";
 import { countryByCode } from "./countries";
 import { handleMcp, parseErrorResponse, type McpServerInfo, type McpTool } from "./mcp";
 import { orderTools, storeTools, transferTools } from "./mcp-panel-tools";
+import { BODEGA_KEY, logDispatchSend } from "./bodega-groups-data";
+import { dispatchReport, type DispatchCard } from "./dispatch-report-data";
 import { markNoticeSent, noticesToday, verifyAssistantKey, type AssistantWho, type IssuedNotice } from "./problem-notices-data";
 
 // Herramientas del panel para asistentes (Grok, Claude…) por MCP. Rutas: /api/mcp (llave en
@@ -11,9 +13,17 @@ import { markNoticeSent, noticesToday, verifyAssistantKey, type AssistantWho, ty
 const NOTICE_STEPS = [
   "Avisos diarios a las tiendas de sus pedidos con \"Problemas en gestión\":",
   "1. Llama avisos_problemas_en_gestion.",
-  "2. Por cada aviso de la lista `avisos`: abre su enlace abrir_en_whatsapp_web (o busca el grupo en WhatsApp Web), pega el campo `mensaje` EXACTAMENTE igual, sin cambiar ni un número ni el texto, y envíalo.",
+  "2. Por cada aviso de la lista `avisos`: abre su enlace abrir_en_whatsapp_web (o busca en WhatsApp Web el grupo por su nombre_del_grupo_en_whatsapp), pega el campo `mensaje` EXACTAMENTE igual, sin cambiar ni un número ni el texto, y envíalo.",
   "3. Apenas esté enviado, llama marcar_aviso_enviado con su aviso_id. Si no pudiste enviarlo, no lo marques: saldrá otra vez en la próxima consulta.",
   "Los de `sin_grupo` no tienen el grupo de WhatsApp cargado en el panel: no los envíes; dile a la persona cuáles son.",
+].join("\n");
+
+const DISPATCH_STEPS = [
+  "Reporte de órdenes por despachar a cada bodega, todos los días a las 9:00 a. m. y a las 2:00 p. m. (hora de Perú):",
+  "1. Llama despachos_a_bodegas.",
+  "2. Por cada bodega de la lista `reportes`: abre su enlace abrir_en_whatsapp_web (o busca en WhatsApp Web el grupo por su nombre_del_grupo_en_whatsapp), pega el campo `mensaje` EXACTAMENTE igual, sin cambiar ni un número ni el texto, y envíalo. No mandes archivos ni Excel: solo el mensaje.",
+  "3. Apenas esté enviado, llama marcar_despacho_enviado con su bodega_id. Si no pudiste enviarlo, no lo marques.",
+  "Las bodegas sin órdenes por despachar no se mandan. Las de `sin_grupo` no tienen el grupo de WhatsApp cargado en el panel: no las envíes; dile a la persona cuáles son.",
 ].join("\n");
 
 function info(who: AssistantWho): McpServerInfo {
@@ -22,6 +32,7 @@ function info(who: AssistantWho): McpServerInfo {
     "No hay datos del cliente final (nombre, teléfono, dirección); no los inventes ni los pidas.",
   ];
   if (who.scopes.includes("avisos")) lines.push("", NOTICE_STEPS);
+  if (who.scopes.includes("despachos")) lines.push("", DISPATCH_STEPS);
   return { name: "miranova-panel", title: "Panel de Miranova", version: "1.1.0", instructions: lines.join("\n") };
 }
 
@@ -31,6 +42,7 @@ function noticeView(g: IssuedNotice) {
   return {
     aviso_id: g.batch_id,
     grupo: g.title,
+    nombre_del_grupo_en_whatsapp: g.group_name,
     tiendas: g.stores.map((s) => `${s.name} (${countryName(s.country)})`),
     dueno: g.owner_name,
     abrir_en_whatsapp_web: g.web_url,
@@ -99,10 +111,81 @@ function noticeTools(who: AssistantWho): McpTool[] {
   ];
 }
 
+function dispatchView(g: DispatchCard) {
+  return {
+    bodega_id: g.key,
+    bodega: g.name,
+    pais: countryName(g.country),
+    nombre_del_grupo_en_whatsapp: g.whatsapp?.group_name ?? null,
+    abrir_en_whatsapp_web: g.web_url,
+    enlace_del_grupo: g.whatsapp?.group_url ?? null,
+    ordenes: g.lines.length,
+    sin_guia: g.without_guide,
+    ultimo_envio: g.last_sent ? { cuando: g.last_sent.sent_at, por: g.last_sent.sent_by, ordenes: g.last_sent.orders } : null,
+    mensaje: g.message,
+  };
+}
+
+function dispatchTools(who: AssistantWho): McpTool[] {
+  return [
+    {
+      name: "despachos_a_bodegas",
+      title: "Órdenes por despachar de cada bodega",
+      description:
+        "El reporte de órdenes por despachar de cada bodega (Bodega de Alex, Boxful El Salvador, Guatemala, Honduras, Costa Rica) para su grupo de WhatsApp: " +
+        "el mensaje ya armado con Orden, Fecha y Guía, y el nombre y enlace del grupo. Se manda a las 9:00 a. m. y a las 2:00 p. m. (hora de Perú). " +
+        "El mensaje se pega tal cual en el grupo. Después de enviar cada uno, llama marcar_despacho_enviado con su bodega_id.",
+      inputSchema: {
+        type: "object",
+        properties: { pais: { type: "string", enum: ["HN", "GT", "SV", "CR", "NI", "PA"], description: "Solo las bodegas de este país (opcional)." } },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      run: async (args) => {
+        const pais = typeof args.pais === "string" ? args.pais.toUpperCase() : null;
+        const report = await dispatchReport();
+        const inCountry = (g: DispatchCard) => !pais || g.country === pais;
+        const withOrders = report.groups.filter((g) => inCountry(g) && g.lines.length > 0);
+        const reportes = withOrders.filter((g) => g.whatsapp?.group_url || g.whatsapp?.group_name).map(dispatchView);
+        const sinGrupo = withOrders.filter((g) => !g.whatsapp?.group_url && !g.whatsapp?.group_name).map((g) => ({ bodega: g.name, pais: countryName(g.country), ordenes: g.lines.length }));
+        const sinOrdenes = report.groups.filter((g) => inCountry(g) && g.lines.length === 0).map((g) => g.name);
+        const data = { generado: new Date(report.now).toISOString(), total_reportes: reportes.length, reportes, sin_grupo: sinGrupo, sin_ordenes: sinOrdenes };
+        const head = reportes.length
+          ? `Hay ${reportes.length} ${reportes.length === 1 ? "reporte" : "reportes"} para mandar. Pega cada "mensaje" tal cual en su grupo y luego llama marcar_despacho_enviado con su bodega_id.`
+          : "No hay reportes de despacho para mandar ahora.";
+        const tail = sinGrupo.length ? ` ${sinGrupo.length} ${sinGrupo.length === 1 ? "bodega tiene" : "bodegas tienen"} órdenes pero no tienen el grupo de WhatsApp en el panel (sin_grupo): no las envíes.` : "";
+        return { text: `${head}${tail}\n\n${JSON.stringify(data, null, 2)}`, data };
+      },
+    },
+    {
+      name: "marcar_despacho_enviado",
+      title: "Marcar reporte de despacho enviado",
+      description: "Anota que el reporte de despachos de una bodega ya quedó enviado en su grupo, con el bodega_id de despachos_a_bodegas. Llámala solo cuando el mensaje ya se envió.",
+      inputSchema: {
+        type: "object",
+        properties: { bodega_id: { type: "string", description: "El bodega_id tal cual lo dio despachos_a_bodegas (por ejemplo SV-vendor)." } },
+        required: ["bodega_id"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      run: async (args) => {
+        const id = String(args.bodega_id ?? "").trim();
+        if (!BODEGA_KEY.test(id)) return { text: "bodega_id no válido: usa el que da despachos_a_bodegas (por ejemplo SV-vendor).", isError: true };
+        const g = (await dispatchReport()).groups.find((x) => x.key === id);
+        if (!g) return { text: `No hay una bodega con el id ${id}.`, isError: true };
+        const err = await logDispatchSend({ bodega_key: g.key, bodega_name: g.name, orders: g.lines.length, sent_via: "mcp", sent_by: who.name });
+        if (err) return { text: err, isError: true };
+        return { text: `Listo: reporte de ${g.name} marcado como enviado (${g.lines.length} ${g.lines.length === 1 ? "orden" : "órdenes"}).`, data: { ok: true, bodega: g.name, ordenes: g.lines.length } };
+      },
+    },
+  ];
+}
+
 /** Herramientas según lo que puede ver la llave. */
 function tools(who: AssistantWho): McpTool[] {
   return [
     ...(who.scopes.includes("avisos") ? noticeTools(who) : []),
+    ...(who.scopes.includes("despachos") ? dispatchTools(who) : []),
     ...(who.scopes.includes("pedidos") ? orderTools : []),
     ...(who.scopes.includes("tiendas") ? storeTools : []),
     ...(who.scopes.includes("traslados") ? transferTools : []),

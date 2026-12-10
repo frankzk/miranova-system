@@ -35,7 +35,7 @@ export type ProblemOrder = {
 };
 
 /** Contacto de la tienda (con o sin enlace del grupo). */
-export type StoreGroup = { contact_id: string; group_url: string | null; group_code: string | null; owner_name: string | null };
+export type StoreGroup = { contact_id: string; group_url: string | null; group_code: string | null; group_name?: string | null; owner_name: string | null };
 
 export type NoticeStore = { account_id: string; store_id: string; name: string; country: string };
 
@@ -47,6 +47,8 @@ export type NoticeGroup = {
   stores: NoticeStore[];
   owner_name: string | null;
   group_url: string | null;
+  /** Nombre del grupo tal cual se ve en WhatsApp (si está cargado). */
+  group_name: string | null;
   /** Abre el grupo directo en WhatsApp Web (si quien lo abre ya está en el grupo). */
   web_url: string | null;
   fresh: ProblemOrder[];
@@ -147,7 +149,7 @@ export function buildNotices(input: {
     if (!g) {
       g = {
         key, contact_id: contact?.contact_id ?? null, title: "", stores: [], owner_name: contact?.owner_name ?? null,
-        group_url: contact?.group_url ?? null, web_url: webGroupUrl(contact?.group_code ?? null), fresh: [], reminders: [], message: "",
+        group_url: contact?.group_url ?? null, group_name: contact?.group_name?.trim() || null, web_url: webGroupUrl(contact?.group_code ?? null), fresh: [], reminders: [], message: "",
       };
       by.set(key, g);
     }

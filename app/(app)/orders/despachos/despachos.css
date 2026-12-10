@@ -1,2 +1,14 @@
 /* Órdenes › Despachos a bodegas (usa las tarjetas de Avisos a tiendas) */
 .ds-message { font-variant-numeric: tabular-nums; }
+.ds-meta { margin: 0; display: grid; gap: 6px; font-size: var(--t-sm); }
+.ds-meta > div { display: grid; grid-template-columns: 140px 1fr; gap: 8px; }
+.ds-meta dt { color: var(--ink-3); }
+.ds-meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ds-meta .sub { color: var(--ink-3); }
+.ds-warn { color: var(--warning); }
+.ds-edit { border-top: 1px solid var(--line); padding-top: 10px; }
+.ds-edit summary { cursor: pointer; font-size: var(--t-sm); color: var(--ink-2); }
+.ds-form { display: grid; gap: 10px; margin-top: 10px; }
+@media (max-width: 560px) {
+  .ds-meta > div { grid-template-columns: 1fr; gap: 0; }
+}

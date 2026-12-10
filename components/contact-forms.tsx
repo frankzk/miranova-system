@@ -29,17 +29,23 @@ export function ContactForm({
 }: {
   action: Action;
   store: StoreRef;
-  defaults: { group?: string | null; phone?: string | null; owner_name?: string | null; email?: string | null; notes?: string | null };
+  defaults: { group?: string | null; group_name?: string | null; phone?: string | null; owner_name?: string | null; email?: string | null; notes?: string | null };
   submit: string;
 }) {
   const [state, run] = useActionState(action, null);
   return (
     <form action={run} className="ct-form">
       <StoreFields s={store} />
-      <label className="field">
-        <span>Grupo de WhatsApp <span className="hint">enlace de invitación</span></span>
-        <input className="input" name="group" type="text" inputMode="url" spellCheck={false} defaultValue={defaults.group ?? ""} placeholder="https://chat.whatsapp.com/…" autoComplete="off" />
-      </label>
+      <div className="ct-row">
+        <label className="field">
+          <span>Grupo de WhatsApp <span className="hint">enlace de invitación</span></span>
+          <input className="input" name="group" type="text" inputMode="url" spellCheck={false} defaultValue={defaults.group ?? ""} placeholder="https://chat.whatsapp.com/…" autoComplete="off" />
+        </label>
+        <label className="field">
+          <span>Nombre del grupo <span className="hint">tal cual se ve en WhatsApp</span></span>
+          <input className="input" name="group_name" maxLength={120} defaultValue={defaults.group_name ?? ""} placeholder="Ej. Miranova × Tienda Diego" autoComplete="off" />
+        </label>
+      </div>
       <div className="ct-row">
         <label className="field">
           <span>Teléfono del dueño</span>
