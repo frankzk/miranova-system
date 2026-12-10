@@ -3,6 +3,7 @@
 
 export const ASSISTANT_SCOPES = [
   { id: "avisos", label: "Avisos de Problemas en gestión", hint: "Leer los avisos del día para cada grupo de WhatsApp y marcarlos enviados" },
+  { id: "despachos", label: "Despachos a bodegas", hint: "Leer el reporte de órdenes por despachar de cada bodega (Orden, Fecha y Guía) con su grupo de WhatsApp, y marcarlo enviado" },
   { id: "pedidos", label: "Pedidos", hint: "Buscar un pedido por número o guía (estado, historial, productos) y contar pedidos por estado. Sin datos del cliente final" },
   { id: "tiendas", label: "Tiendas", hint: "Buscar una tienda: pedidos de hoy, 7 y 30 días, entregas, salud y su producto más pedido" },
   { id: "traslados", label: "Traslados", hint: "Traslados entre bodegas (en camino, llegadas, merma y dañadas) y lo que falta por enviar" },

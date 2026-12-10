@@ -48,7 +48,7 @@ async function storeGroups(): Promise<Map<string, StoreGroup>> {
   const out = new Map<string, StoreGroup>();
   for (const l of links) {
     const c = contacts.get(l.contact_id);
-    if (c) out.set(`${l.account_id}|${l.store_id}`, { contact_id: c.id, group_url: c.whatsapp_group_url, group_code: c.whatsapp_group_code, owner_name: c.owner_name });
+    if (c) out.set(`${l.account_id}|${l.store_id}`, { contact_id: c.id, group_url: c.whatsapp_group_url, group_code: c.whatsapp_group_code, group_name: c.whatsapp_group_name ?? null, owner_name: c.owner_name });
   }
   return out;
 }

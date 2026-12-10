@@ -100,6 +100,7 @@ export async function saveContact(_prev: ContactState, form: FormData): Promise<
   const patch = {
     whatsapp_group_url: group?.url ?? null,
     whatsapp_group_code: group?.code ?? null,
+    whatsapp_group_name: field(form, "group_name").replace(/\s+/g, " ").slice(0, 120) || null,
     owner_phone: phone,
     owner_name: field(form, "owner_name").slice(0, 120) || null,
     email,

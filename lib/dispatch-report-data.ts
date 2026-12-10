@@ -1,5 +1,6 @@
 import "server-only";
 import { listAccounts } from "./accounts";
+import { bodegaGroups, bodegaWebUrl, lastSends, type BodegaGroup, type BodegaSend } from "./bodega-groups-data";
 import { buildDispatchReport, type DispatchGroup, type DispatchOrder } from "./dispatch-report";
 import { groupById } from "./status";
 import { db } from "./supabase";
@@ -11,8 +12,13 @@ import { listPoints } from "./transfers-data";
 const PAGE = 1000;
 const CODES = groupById("dispatch")!.codes;
 
+/** El reporte de una bodega con su grupo de WhatsApp y su último envío. */
+export type DispatchCard = DispatchGroup & { whatsapp: BodegaGroup | null; web_url: string | null; last_sent: BodegaSend | null };
+
 export type DispatchReport = {
-  groups: DispatchGroup[];
+  groups: DispatchCard[];
+  /** false si falta la migración de los grupos de bodegas. */
+  ready: boolean;
   /** Sincronización más vieja de las cuentas incluidas: los datos de Drop son de esa hora o más nuevos. */
   synced_at: string | null;
   now: number;
@@ -44,8 +50,11 @@ export async function dispatchReport(account?: string, now = Date.now()): Promis
     const a = byId.get(o.account_id);
     return a ? [{ ...o, external_id: String(o.external_id), country: a.country, timezone: a.timezone }] : [];
   });
-  const points = await listPoints();
-  const groups = buildDispatchReport(orders, { countries: [...new Set(drop.map((a) => a.country))], points, now });
+  const [points, wa, sends] = await Promise.all([listPoints(), bodegaGroups(), lastSends()]);
+  const groups = buildDispatchReport(orders, { countries: [...new Set(drop.map((a) => a.country))], points, now }).map((g) => {
+    const whatsapp = wa.groups.get(g.key) ?? null;
+    return { ...g, whatsapp, web_url: bodegaWebUrl(whatsapp), last_sent: sends.get(g.key) ?? null };
+  });
   const synced = drop.map((a) => a.last_sync_at).filter((s): s is string => Boolean(s)).sort();
-  return { groups, synced_at: synced[0] ?? null, now };
+  return { groups, ready: wa.ready, synced_at: synced[0] ?? null, now };
 }

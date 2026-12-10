@@ -1,9 +1,9 @@
 import "server-only";
 import nodemailer from "nodemailer";
-import { appPassword, effectiveEnv, emailProvider, explainSendError, NOT_CONFIGURED, senderOf, type EmailProvider, type Env } from "./email-config";
+import { appPassword, brevoSender, effectiveEnv, emailProvider, explainSendError, NOT_CONFIGURED, panelBrevoReady, senderOf, type EmailProvider, type Env } from "./email-config";
 import { loadPanelEmail } from "./email-settings";
 
-// Correo saliente por Gmail (SMTP con contraseña de aplicación) o por Resend. La cuenta de Gmail de
+// Correo saliente por Gmail (SMTP con contraseña de aplicación), Brevo (API) o Resend. Lo configurado en
 // Ajustes → Correo gana sobre las variables de Vercel. Ver lib/email-config.ts.
 
 export type Email = { to: string[]; subject: string; html: string; text: string };
@@ -27,10 +27,11 @@ export async function emailStatus(): Promise<{ provider: EmailProvider; sender: 
   const panel = await loadPanelEmail().catch(() => null);
   const env = effectiveEnv(panel, process.env);
   const provider = emailProvider(env);
-  const fromPanel = Boolean(panel?.gmailUser && panel.gmailAppPassword);
+  const fromPanel = provider === "brevo" ? panelBrevoReady(panel) : Boolean(panel?.gmailUser && panel.gmailAppPassword);
+  const brevo = provider === "brevo" ? brevoSender(env) : null;
   return {
     provider,
-    sender: provider === "gmail" ? env.GMAIL_USER!.trim() : provider === "resend" ? senderOf(env, "onboarding@resend.dev") : null,
+    sender: provider === "gmail" ? env.GMAIL_USER!.trim() : provider === "brevo" ? (brevo ? `${brevo.name} <${brevo.email}>` : null) : provider === "resend" ? senderOf(env, "onboarding@resend.dev") : null,
     source: provider ? (fromPanel ? "panel" : "vercel") : null,
   };
 }
@@ -40,8 +41,28 @@ export async function sendEmail(e: Email): Promise<SendResult> {
   const env = await config();
   const provider = emailProvider(env);
   if (provider === "gmail") return viaGmail(e, env);
+  if (provider === "brevo") return viaBrevo(e, env);
   if (provider === "resend") return viaResend(e, env);
   return { ok: false, error: NOT_CONFIGURED };
+}
+
+/** Brevo: API de correos transaccionales (https://developers.brevo.com/reference/sendtransacemail). */
+async function viaBrevo(e: Email, env: Env): Promise<SendResult> {
+  const sender = brevoSender(env);
+  if (!sender) return { ok: false, error: "Falta el remitente de Brevo (Ajustes → Correo)." };
+  try {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": env.BREVO_API_KEY!.trim(), "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ sender, to: e.to.map((email) => ({ email })), subject: e.subject, htmlContent: e.html, textContent: e.text }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as { messageId?: string; code?: string; message?: string };
+    if (!res.ok) return { ok: false, error: explainSendError("brevo", body.message ?? body.code ?? `respondió ${res.status}`, String(res.status)) };
+    return { ok: true, id: body.messageId ?? "" };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? `No se pudo conectar con Brevo: ${err.message}` : "No se pudo conectar con Brevo." };
+  }
 }
 
 async function viaGmail(e: Email, env: Env): Promise<SendResult> {

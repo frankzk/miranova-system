@@ -32,3 +32,33 @@ test("la cuenta de Gmail de Ajustes gana sobre Vercel solo si está completa", (
   assert.equal(isEmailAddress("gaby@aurela.pe"), true);
   assert.equal(isEmailAddress("andrea"), false);
 });
+
+test("Brevo: proveedor, remitente y llave", async () => {
+  const { brevoKeyProblem, brevoSender, panelBrevoReady } = await import("./email-config.ts");
+  assert.equal(emailProvider({ BREVO_API_KEY: "xkeysib-abc", BREVO_SENDER: "avisos@miranova.com", RESEND_API_KEY: "re_x" }), "brevo");
+  // sin remitente no alcanza
+  assert.equal(emailProvider({ BREVO_API_KEY: "xkeysib-abc", RESEND_API_KEY: "re_x" }), "resend");
+  assert.deepEqual(brevoSender({ BREVO_SENDER: "avisos@miranova.com" }), { name: "Miranova", email: "avisos@miranova.com" });
+  assert.deepEqual(brevoSender({ BREVO_SENDER: "a@b.co", BREVO_SENDER_NAME: "Miranova Avisos" }), { name: "Miranova Avisos", email: "a@b.co" });
+  assert.deepEqual(brevoSender({ EMAIL_FROM: "Miranova <inventario@aurela.pe>" }), { name: "Miranova", email: "inventario@aurela.pe" });
+  assert.equal(brevoSender({}), null);
+  assert.equal(brevoKeyProblem("xkeysib-0123456789abcdef0123456789abcdef-AbCdEfGh"), null);
+  assert.match(brevoKeyProblem("xsmtpsib-0123456789abcdef")!, /clave SMTP/);
+  assert.match(brevoKeyProblem("hola")!, /xkeysib-/);
+  // Brevo de Ajustes gana sobre Gmail de Vercel y de Ajustes
+  const panel = { gmailUser: "panel@gmail.com", gmailAppPassword: "abcdefghijklmnop", digestTo: [], provider: "brevo" as const, brevoKey: "xkeysib-k", brevoSender: "avisos@miranova.com", brevoSenderName: null };
+  assert.equal(panelBrevoReady(panel), true);
+  const env = effectiveEnv(panel, { GMAIL_USER: "vercel@gmail.com", GMAIL_APP_PASSWORD: "x" });
+  assert.equal(emailProvider(env), "brevo");
+  assert.equal(env.BREVO_SENDER, "avisos@miranova.com");
+  // elegido Gmail en Ajustes: Brevo guardado no cuenta
+  assert.equal(emailProvider(effectiveEnv({ ...panel, provider: "gmail" }, {})), "gmail");
+  // Brevo elegido pero incompleto: no usa la cuenta de Gmail del panel
+  assert.equal(emailProvider(effectiveEnv({ ...panel, brevoKey: null }, {})), null);
+});
+
+test("errores de Brevo en español", () => {
+  assert.match(explainSendError("brevo", "Key not found", "401"), /clave API/);
+  assert.match(explainSendError("brevo", "Sending has been rejected because the sender you used avisos@x.com is not valid. Validate your sender or authenticate your domain", "400"), /remitente avisos@x\.com/);
+  assert.equal(explainSendError("brevo", "otro", "500"), "Brevo: otro");
+});

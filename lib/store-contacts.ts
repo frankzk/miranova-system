@@ -6,6 +6,8 @@ export type StoreContact = {
   id: string;
   whatsapp_group_url: string | null;
   whatsapp_group_code: string | null;
+  /** Nombre del grupo tal cual se ve en WhatsApp, para que un asistente lo encuentre sin el enlace. */
+  whatsapp_group_name?: string | null;
   owner_name: string | null;
   owner_phone: string | null;
   /** Correo de la tienda cargado a mano (migración 0024); tiene prioridad sobre el detectado. */
@@ -156,7 +158,7 @@ export function storeEmail(manual: string | null | undefined, detected: string |
 
 // ─── Unir dos contactos del mismo dueño ───
 
-export type ContactData = Pick<StoreContact, "whatsapp_group_url" | "whatsapp_group_code" | "owner_name" | "owner_phone" | "email" | "notes">;
+export type ContactData = Pick<StoreContact, "whatsapp_group_url" | "whatsapp_group_code" | "whatsapp_group_name" | "owner_name" | "owner_phone" | "email" | "notes">;
 
 /**
  * Dos contactos se pueden unir salvo que tengan grupos de WhatsApp distintos (sería la misma
@@ -181,7 +183,11 @@ export function contactFill(into: ContactData, sources: Partial<ContactData>[]):
   const first = <K extends keyof ContactData>(k: K) => sources.map((s) => s[k]).find((v) => typeof v === "string" && v.trim()) as string | undefined;
   if (!into.whatsapp_group_code) {
     const src = sources.find((s) => s.whatsapp_group_code && s.whatsapp_group_url);
-    if (src) Object.assign(fill, { whatsapp_group_url: src.whatsapp_group_url, whatsapp_group_code: src.whatsapp_group_code });
+    if (src) Object.assign(fill, { whatsapp_group_url: src.whatsapp_group_url, whatsapp_group_code: src.whatsapp_group_code, ...(src.whatsapp_group_name?.trim() ? { whatsapp_group_name: src.whatsapp_group_name } : {}) });
+  } else if (!into.whatsapp_group_name?.trim()) {
+    // el mismo grupo con nombre en el otro contacto
+    const named = sources.find((s) => s.whatsapp_group_code === into.whatsapp_group_code && s.whatsapp_group_name?.trim());
+    if (named) fill.whatsapp_group_name = named.whatsapp_group_name;
   }
   if (!into.owner_phone && first("owner_phone")) fill.owner_phone = first("owner_phone");
   if (!into.owner_name?.trim() && first("owner_name")) fill.owner_name = first("owner_name");

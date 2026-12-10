@@ -19,12 +19,13 @@ export default async function EmailSettingsPage() {
   return (
     <div className="page page-narrow em-page">
       <SettingsSubnav current="email" accounts={can(me, "accounts")} users={can(me, "users")} email />
-      <PageHead title="Correo" sub="Desde qué cuenta salen los correos del panel y quién recibe el resumen diario de inventario" />
+      <PageHead title="Correo" sub="Con qué salen los correos del panel (Brevo o Gmail) y quién recibe el resumen diario de inventario" />
 
       <div className="banner em-status" data-tone={status.provider ? "success" : "warning"} role="status">
         <span className="dot" data-tone={status.provider ? "success" : "warning"} aria-hidden />
         <span>
           {status.provider === "gmail" && <>Los correos salen desde <b>{status.sender}</b> (Gmail{status.source === "vercel" ? ", configurado en Vercel" : ""}).</>}
+          {status.provider === "brevo" && <>Los correos salen por Brevo desde <b>{status.sender}</b>{status.source === "vercel" ? ", configurado en Vercel" : ""}.</>}
           {status.provider === "resend" && <>Los correos salen por Resend desde <b>{status.sender}</b>, configurado en Vercel.</>}
           {!status.provider && <>Todavía no hay una cuenta para enviar: los correos del panel no salen.</>}
         </span>
@@ -35,10 +36,23 @@ export default async function EmailSettingsPage() {
         <div className="panel-body">
           <EmailSettingsForm
             action={saveEmailSettingsAction}
+            provider={panel?.provider ?? (panel?.gmailUser ? "gmail" : "brevo")}
             gmailUser={panel?.gmailUser ?? ""}
             hasPassword={Boolean(panel?.gmailAppPassword)}
             digestTo={panel?.digestTo ?? []}
+            brevoSender={panel?.brevoSender ?? ""}
+            brevoSenderName={panel?.brevoSenderName ?? ""}
+            hasBrevoKey={Boolean(panel?.brevoKey)}
           />
+          <details className="em-help">
+            <summary>Cómo conectar Brevo</summary>
+            <ol>
+              <li>Crea la cuenta gratis en <a href="https://www.brevo.com" target="_blank" rel="noreferrer">brevo.com</a> (300 correos al día sin pagar).</li>
+              <li>En Brevo → <b>Remitentes, dominios e IP dedicadas</b>, agrega y valida el correo que va a enviar. Mejor aún, autentica el dominio (por ejemplo miranova.com): así los correos no caen en spam.</li>
+              <li>En Brevo → <b>SMTP y API → Claves API</b>, crea una clave API (empieza con <code>xkeysib-</code>) y pégala aquí con ese remitente.</li>
+              <li>Guarda y envía el correo de prueba de abajo.</li>
+            </ol>
+          </details>
           <details className="em-help">
             <summary>Cómo obtener la contraseña de aplicación de Gmail</summary>
             <ol>
@@ -61,7 +75,7 @@ export default async function EmailSettingsPage() {
 
       <p className="footnote">
         También se usa para enviarle a cada usuario su contraseña temporal al crearlo o restablecerla (Ajustes → Usuarios), si su usuario es un correo.
-        La contraseña de aplicación se guarda cifrada, igual que las de las cuentas de Drop, y nunca se muestra.
+        La contraseña de aplicación y la clave de Brevo se guardan cifradas, igual que las de las cuentas de Drop, y nunca se muestran.
       </p>
     </div>
   );
