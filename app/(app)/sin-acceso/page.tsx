@@ -17,7 +17,7 @@ export default async function NoAccessPage({ searchParams }: { searchParams: Pro
           <span className="no-access-icon" aria-hidden><IconLock /></span>
           <h3>{section ? `No tienes acceso a ${section}` : "No tienes acceso a esta sección"}</h3>
           <p>Si lo necesitas, pídele a quien administra Usuarios que te active ese permiso.</p>
-          <Link className="btn" href={homeFor(user)}>{isExternal(user) ? "Volver a mis traslados" : "Ir a Inicio"}</Link>
+          <Link className="btn" href={homeFor(user)}>{isExternal(user) ? "Volver a mi sección" : "Ir a Inicio"}</Link>
         </div>
       </section>
     </div>

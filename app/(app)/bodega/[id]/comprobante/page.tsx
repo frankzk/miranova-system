@@ -42,7 +42,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
 
   return (
     <div className="page page-narrow bd-page">
-      <p className="bd-back"><Link href="/bodega">← Mis traslados</Link></p>
+      <p className="bd-back"><Link href="/bodega">← Mis recepciones</Link></p>
 
       <article className="bd-receipt" aria-label={`Comprobante de recepción de ${entry.code}`}>
         <header className="bd-receipt-head" data-issues={issues || undefined}>
@@ -117,7 +117,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       )}
 
       <div className="bd-card-actions">
-        <Link className="btn btn-primary" href="/bodega">Volver a mis traslados</Link>
+        <Link className="btn btn-primary" href="/bodega">Volver a mis recepciones</Link>
         {canCount(entry.arrival) ? (
           <Link className="btn" href={`/bodega/${entry.transfer_id}?b=${entry.dest_id}`}>Corregir conteo</Link>
         ) : (

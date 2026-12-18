@@ -6,11 +6,13 @@ import { canCount, countSummary, receptionState, type BodegaEntry } from "@/lib/
 import { listBodegaEntries } from "@/lib/bodega-data";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt } from "@/lib/format";
+import { canCountDelivery, receptionText } from "@/lib/production";
+import { listHubDeliveries, type HubDelivery } from "@/lib/production-data";
 import { dayLabel, hasIssues } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import "./bodega.css";
 
-export const metadata = { title: "Mis traslados" };
+export const metadata = { title: "Mis recepciones" };
 
 /** "14 dic" */
 const shortDay = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("es-HN", { day: "numeric", month: "short", timeZone: "UTC" }).replace(/\./g, "") : "sin fecha");
@@ -29,19 +31,27 @@ function Products({ e }: { e: BodegaEntry }) {
   );
 }
 
-/** La sección de la persona de una bodega: lo que viene en camino a su bodega y lo que ya recibió. */
+/**
+ * La sección de la persona de una bodega: lo que viene en camino a su bodega y lo que ya recibió. A una bodega
+ * de destino le llegan traslados; a la de Guatemala, las entregas del laboratorio.
+ */
 export default async function BodegaPage() {
   const user = await requireBodega();
-  const [entries, points] = await Promise.all([listBodegaEntries(user.point_ids), listPoints()]);
+  const [entries, points, lab] = await Promise.all([listBodegaEntries(user.point_ids), listPoints(), listHubDeliveries(user.point_ids)]);
   const mine = points.filter((p) => user.point_ids.includes(p.id));
   const pending = entries.filter((e) => !e.arrival);
   const received = entries.filter((e) => e.arrival).slice(0, 40);
   const many = mine.length > 1;
+  // lo que entrega el laboratorio en su bodega (la de Guatemala)
+  const labPending = lab.filter((x) => !x.delivery.reception);
+  const labReceived = lab.filter((x) => x.delivery.reception).slice(0, 40);
+  const pointName = (id: string) => points.find((p) => p.id === id)?.name ?? "Laboratorio";
+  const labTitle = (x: HubDelivery) => `${x.order.code ?? "Orden"} · entrega ${x.delivery.number}`;
 
   return (
     <div className="page page-narrow bd-page">
       <PageHead
-        title="Mis traslados"
+        title="Mis recepciones"
         sub={mine.length ? <>{mine.map((p) => `${p.name} (${countryByCode(p.country)?.name ?? p.country})`).join(" · ")}</> : "Sin bodega asignada"}
       />
 
@@ -55,11 +65,30 @@ export default async function BodegaPage() {
       ) : (
         <>
           <section aria-labelledby="bd-pending-h">
-            <h2 className="bd-h" id="bd-pending-h">Por recibir <span className="c">{pending.length}</span></h2>
-            {pending.length === 0 ? (
-              <div className="panel"><p className="bd-empty">No hay traslados en camino a tu bodega.</p></div>
+            <h2 className="bd-h" id="bd-pending-h">Por recibir <span className="c">{pending.length + labPending.length}</span></h2>
+            {pending.length + labPending.length === 0 ? (
+              <div className="panel"><p className="bd-empty">No hay nada en camino a tu bodega.</p></div>
             ) : (
               <ul className="bd-cards">
+                {labPending.map(({ order, delivery: d }) => (
+                  <li key={d.id} className="bd-card">
+                    <div className="bd-card-top">
+                      <span className="bd-code">{labTitle({ order, delivery: d })}</span>
+                      <span className="pill" data-tone="info">Del laboratorio</span>
+                    </div>
+                    <p className="bd-route">De {pointName(order.lab_point_id ?? "")}{many && <> a <b>{pointName(d.dest_point_id)}</b></>}</p>
+                    <ul className="bd-prods" aria-label="Productos">
+                      <li><span className="q">{fmtInt(d.qty)} u.</span> {order.product}</li>
+                      {d.courtesy_qty > 0 && <li><span className="q">{fmtInt(d.courtesy_qty)} u.</span> de cortesía</li>}
+                    </ul>
+                    <dl className="bd-facts">
+                      <div><dt>Lote</dt><dd>{d.lot}</dd></div>
+                      <div><dt>Cajas</dt><dd>{fmtInt(d.boxes)}</dd></div>
+                      <div><dt>Salió</dt><dd>{shortDay(d.dispatched_at)}</dd></div>
+                    </dl>
+                    <Link className="btn btn-primary bd-cta" href={`/bodega/entrega/${d.id}`}>Registrar lo que llegó</Link>
+                  </li>
+                ))}
                 {pending.map((e) => (
                   <li key={`${e.transfer_id}:${e.dest_id}`} className="bd-card" data-late={e.late > 0 || undefined}>
                     <div className="bd-card-top">
@@ -81,11 +110,29 @@ export default async function BodegaPage() {
           </section>
 
           <section aria-labelledby="bd-done-h">
-            <h2 className="bd-h" id="bd-done-h">Recibidos <span className="c">{received.length}</span></h2>
-            {received.length === 0 ? (
+            <h2 className="bd-h" id="bd-done-h">Recibidos <span className="c">{received.length + labReceived.length}</span></h2>
+            {received.length + labReceived.length === 0 ? (
               <div className="panel"><p className="bd-empty">Cuando registres una llegada, queda aquí con su comprobante.</p></div>
             ) : (
               <ul className="bd-cards">
+                {labReceived.map(({ order, delivery: d }) => {
+                  const r = d.reception!;
+                  const issues = r.received < d.qty || r.damaged > 0;
+                  return (
+                    <li key={d.id} className="bd-card bd-card-done">
+                      <div className="bd-card-top">
+                        <span className="bd-code">{labTitle({ order, delivery: d })}</span>
+                        {d.stocked_at ? <span className="pill" data-tone="success">Ingresado en Drop</span> : <span className="pill" data-tone="accent">Recibido</span>}
+                      </div>
+                      <p className="bd-route">{order.product} · llegó el {dayLabel(r.arrived_at)}</p>
+                      <p className={issues ? "bd-result bd-bad" : "bd-result bd-ok"}>{!issues && <IconCheck aria-hidden />} {receptionText(d)}</p>
+                      <div className="bd-card-actions">
+                        <Link className="btn" href={`/bodega/entrega/${d.id}/comprobante`}>Ver comprobante</Link>
+                        {canCountDelivery(d) && <Link className="btn btn-ghost" href={`/bodega/entrega/${d.id}`}>Corregir conteo</Link>}
+                      </div>
+                    </li>
+                  );
+                })}
                 {received.map((e) => {
                   const state = receptionState(e);
                   const issues = hasIssues(e.totals);
