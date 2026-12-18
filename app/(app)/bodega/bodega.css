@@ -73,7 +73,8 @@
 .bd-when { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
 .bd-when .input { height: 44px; font-size: var(--t-md); }
 
-.bd-submit { display: grid; gap: 8px; position: sticky; bottom: 0; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg-app) 70%, transparent); }
+/* fondo sólido: lo que queda detrás al desplazarse no se transparenta bajo el botón */
+.bd-submit { display: grid; gap: 8px; position: sticky; bottom: 0; padding: 10px 0 max(12px, env(safe-area-inset-bottom)); background: var(--bg-app); box-shadow: 0 -10px 12px -10px rgba(10, 37, 64, 0.14); }
 .bd-save { height: 48px; justify-content: center; font-size: var(--t-lg); font-weight: 620; }
 
 /* comprobante: una sola tarjeta que cabe en una captura del celular */
