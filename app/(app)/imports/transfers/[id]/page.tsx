@@ -6,6 +6,7 @@ import { SideSheet } from "@/components/side-sheet";
 import {
   AddLineForm, ArrivalForm, DeleteTransferForm, EditLineForm, ShipForm, TransferCostForm, TransferDocUpload, TransferHeaderForm,
 } from "@/components/transfer-forms";
+import { ShipChecklist } from "@/components/ship-checklist";
 import { PageHead } from "@/components/ui";
 import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
@@ -15,7 +16,9 @@ import { currencyRates } from "@/lib/expenses-data";
 import { catalogChoices } from "@/lib/imports-data";
 import { moneySymbol, toUsd } from "@/lib/money";
 import { marketAccounts } from "@/lib/profit-data";
-import { byDestination, dayLabel, delayAction, delayText, destinationsFor, lineLabel, goodUnits, hasIssues, lateDays, shortage, totals, transferCostSummary, transferStatus } from "@/lib/transfers";
+import {
+  byDestination, dayLabel, delayAction, delayText, destinationsFor, lineLabel, goodUnits, hasIssues, lateDays, shipChecklist, shortage, totals, transferCostSummary, transferDocLabel, transferStatus,
+} from "@/lib/transfers";
 import { getTransfer, listPoints, listTransferCosts } from "@/lib/transfers-data";
 import {
   addTransferCost, addTransferLine, deleteTransfer, registerArrival, removeTransferCost, removeTransferDocument, removeTransferLine, setArrivalStocked, setTransferCancelled, shipTransfer,
@@ -30,7 +33,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const day = dayLabel;
 const when = (iso: string) => new Date(iso).toLocaleString("es-HN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Tegucigalpa" });
 const kb = (n: number | null) => (n ? (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`) : "");
-const DOC_LABEL: Record<string, string> = { manifest: "Manifiesto", photo: "Foto", other: "Documento" };
 const amount = (n: number, currency = "USD") => `${moneySymbol(currency)}${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default async function TransferPage({ params }: { params: Promise<{ id: string }> }) {
@@ -58,11 +60,17 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const choices = [...catalog.choices, ...catalog.foreign.map((f) => ({ ...f, account_name: undefined, also: undefined }))];
   const countries = COUNTRIES.map((c) => ({ code: c.code, name: c.name }));
   const manifest = t.documents.filter((d) => d.kind === "manifest");
-  // lo que costó el traslado: solo con Dinero (para cargarlo, además, Compras)
-  const money = can(user, "money");
-  const [costs, rates] = money ? await Promise.all([listTransferCosts(t.id), marketAccounts().then(currencyRates)]) : [[], {}];
+  // lo que costó el traslado: lo ve y lo carga Compras (el candado de envío lo exige), y lo ve Dinero.
+  // "Compras (solo ver)" no ve montos; mientras se prepara igual se leen, solo para saber si el candado se cumple
+  const showCosts = edit || can(user, "money");
+  const [costs, rates] = showCosts ? await Promise.all([listTransferCosts(t.id), marketAccounts().then(currencyRates)]) : [t.status === "preparing" ? await listTransferCosts(t.id) : [], {}];
   const cost = transferCostSummary(costs, t.items, rates);
   const destCurrency = countryByCode(t.dest_country)?.currency;
+  // candado de envío: lo que falta para poder marcarlo como enviado (vale para todos)
+  const checks = shipChecklist({ items: t.items.length, documents: t.documents, costs, eta: t.eta });
+  const pendingChecks = checks.filter((c) => !c.ok && c.id !== "eta").length;
+  // el comprobante de un costo trae montos: no se lista para quien no ve costos ("Compras (solo ver)" sin Dinero)
+  const docs = t.documents.filter((d) => showCosts || d.kind !== "cost");
 
   return (
     <div className="page im-page tr-page">
@@ -79,7 +87,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         actions={edit && <>
           {t.status === "preparing" && (
             <SideSheet trigger="Marcar como enviado" triggerClass="btn btn-primary" title={`Enviar ${t.code}`} sub={t.items.length ? `${t.items.length} ${t.items.length === 1 ? "producto" : "productos"} · ${fmtInt(tt.sent)} u.` : "Primero agrega los productos"}>
-              <ShipForm action={shipTransfer} id={t.id} carrier={t.carrier} reference={t.reference} eta={t.eta} />
+              <ShipForm action={shipTransfer} id={t.id} carrier={t.carrier} reference={t.reference} eta={t.eta} checks={checks} />
             </SideSheet>
           )}
           <SideSheet trigger="Editar datos" title={`Editar ${t.code}`} sub="Origen, quién lo lleva, manifiesto y fechas">
@@ -104,6 +112,19 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         <div className="banner" data-tone="danger" role="status">
           <span><b>{delayText({ eta: t.eta, days: lateBy, traveling })}.</b> {delayAction({ carrier: t.carrier, missing: groups.filter((g) => !g.arrival).map((g) => g.point.name) })}.</span>
         </div>
+      )}
+
+      {t.status === "preparing" && (
+        <section className="panel tr-lock" aria-labelledby="tr-lock-h">
+          <div className="panel-head">
+            <h2 id="tr-lock-h">Para marcarlo como enviado</h2>
+            <span className="aside">{pendingChecks ? <span className="im-warn-text">{pendingChecks === 1 ? "Falta 1 cosa" : `Faltan ${pendingChecks} cosas`}</span> : "Todo listo: ya se puede enviar"}</span>
+          </div>
+          <div className="panel-body">
+            <ShipChecklist checks={checks} notes={{ eta: "se escribe al enviarlo" }} />
+            <p className="tr-lock-note">Vale para todos, también dueños y gerencia: sin manifiesto, foto de la carga, costo con su comprobante y fecha estimada de llegada, el traslado no sale.</p>
+          </div>
+        </section>
       )}
 
       <section className="metrics" aria-label="Resumen">
@@ -248,7 +269,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         </div>
       )}
 
-      {money && (
+      {showCosts && (
         <section className="panel tr-cost" aria-labelledby="tr-cost">
           <div className="panel-head">
             <h2 id="tr-cost">Costo del traslado</h2>
@@ -265,7 +286,12 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
                   const usd = toUsd(c.amount, c.currency, rates);
                   return (
                     <li key={c.id}>
-                      <span className="grow">{c.label}</span>
+                      <span className="grow">
+                        {c.label}{" "}
+                        {c.document_id
+                          ? <a className="tr-receipt" href={`/api/transfers/doc/${c.document_id}`} target="_blank" rel="noreferrer">Ver comprobante</a>
+                          : <span className="pill" data-tone="warning">Sin comprobante</span>}
+                      </span>
                       <span className="num">
                         {amount(c.amount, c.currency)}
                         {c.currency !== "USD" && <span className="sub"> {usd === null ? "· sin tipo de cambio" : `≈ ${amount(usd)}`}</span>}
@@ -295,14 +321,15 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
             <span className="aside">{manifest.length ? "Manifiesto subido" : <span className="im-warn-text">Falta el manifiesto</span>}</span>
           </div>
           <div className="panel-body">
-            {t.documents.length > 0 && (
+            {docs.length > 0 && (
               <ul className="im-list">
-                {t.documents.map((d) => (
+                {docs.map((d) => (
                   <li key={d.id}>
-                    <span className="tag">{DOC_LABEL[d.kind] ?? "Documento"}</span>
+                    <span className="tag">{transferDocLabel(d.kind)}</span>
                     <span className="grow clip"><a href={`/api/transfers/doc/${d.id}`} target="_blank" rel="noreferrer">{d.filename ?? "archivo"}</a><span className="sub"> · {kb(d.size_bytes)}</span></span>
                     <a className="btn btn-ghost btn-sm" href={`/api/transfers/doc/${d.id}?dl=1`} aria-label={`Descargar ${d.filename ?? "archivo"}`}><IconDownload /></a>
-                    {edit && <RemoveButton action={removeTransferDocument} name="doc_id" value={d.id} label="Borrar" confirmText={`¿Borrar ${d.filename ?? "el archivo"}?`} />}
+                    {/* el comprobante de un costo se borra con su costo */}
+                    {edit && d.kind !== "cost" && <RemoveButton action={removeTransferDocument} name="doc_id" value={d.id} label="Borrar" confirmText={`¿Borrar ${d.filename ?? "el archivo"}?`} />}
                   </li>
                 ))}
               </ul>

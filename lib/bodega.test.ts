@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bodegaEntries, canCount, countSummary, receptionNote, receptionState } from "./bodega.ts";
-import { homeFor, isExternal, normalizePermissions, receivesAt } from "./permissions.ts";
+import { dispatchesFrom, homeFor, isExternal, normalizePermissions, receivesAt } from "./permissions.ts";
 import type { TransferArrival, TransferFull, TransferItem, TransferPoint } from "./transfers.ts";
 
 const P = (id: string, country: string, extra: Partial<TransferPoint> = {}): TransferPoint => ({
@@ -97,4 +97,20 @@ test("resumen del conteo y nota del historial", () => {
     receptionNote({ who: "Mario", dest: "Miranova · San Pedro Sula", day: "16 dic 2026", totals: { sent: 10, received: 10, shortage: 0, damaged: 0 }, photos: 1, correction: true }),
     "Mario corrigió el conteo de Miranova · San Pedro Sula (llegó el 16 dic 2026): 10 de 10 u. · 1 foto de evidencia",
   );
+});
+
+test("quien envía (externo): entra a sus envíos, solo desde su bodega de origen, y su permiso va solo", () => {
+  const elsa = { is_owner: false, permissions: ["envios"], point_ids: ["boxful_gt"] };
+  assert.equal(isExternal(elsa), true);
+  assert.equal(homeFor(elsa), "/envios");
+  assert.equal(dispatchesFrom(elsa, "boxful_gt"), true);
+  assert.equal(dispatchesFrom(elsa, "moi_gt"), false);
+  // su bodega es de origen: no recibe ahí como una bodega de destino
+  assert.equal(receivesAt(elsa, "boxful_gt"), false);
+  // el dueño y la bodega de destino no despachan por aquí
+  assert.equal(dispatchesFrom({ is_owner: true, permissions: [], point_ids: ["boxful_gt"] }, "boxful_gt"), false);
+  assert.equal(dispatchesFrom({ is_owner: false, permissions: ["bodega"], point_ids: ["boxful_gt"] }, "boxful_gt"), false);
+  // un externo tiene un solo papel, sin nada más del panel
+  assert.deepEqual(normalizePermissions(["envios", "orders", "money"]), ["envios"]);
+  assert.deepEqual(normalizePermissions(["envios", "bodega"]), ["bodega"]);
 });

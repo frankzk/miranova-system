@@ -33,12 +33,15 @@ const NAV: { href: string; label: string; icon: typeof IconHome; perm?: Permissi
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 
-// la persona de una bodega (externo) solo ve su sección
-const EXTERNAL_NAV: typeof NAV = [{ href: "/bodega", label: "Mis traslados", icon: IconShip, match: (p: string) => p.startsWith("/bodega") }];
+// un externo solo ve su sección: la persona de una bodega, sus traslados por recibir; quien despacha, sus envíos
+const EXTERNAL_NAV: typeof NAV = [
+  { href: "/bodega", label: "Mis traslados", icon: IconShip, match: (p: string) => p.startsWith("/bodega") },
+  { href: "/envios", label: "Mis envíos", icon: IconShip, match: (p: string) => p.startsWith("/envios") },
+];
 
 function Brand({ href = "/" }: { href?: string }) {
   return (
-    <Link href={href} className="brand" aria-label={href === "/" ? "Miranova, ir a Inicio" : "Miranova, ir a mis traslados"}>
+    <Link href={href} className="brand" aria-label={href === "/" ? "Miranova, ir a Inicio" : href === "/envios" ? "Miranova, ir a mis envíos" : "Miranova, ir a mis traslados"}>
       <span className="brand-mark" aria-hidden>M</span>
       <span className="brand-name">Miranova</span>
     </Link>
@@ -54,6 +57,7 @@ export function AppFrame({
   user,
   locked,
   external = false,
+  home = "/",
   children,
 }: {
   accounts: SideAccount[];
@@ -64,8 +68,10 @@ export function AppFrame({
   user: { name: string; username: string };
   /** Debe cambiar la contraseña temporal: sin menú hasta hacerlo. */
   locked: boolean;
-  /** Externo (la persona de una bodega): solo su sección, sin cuentas ni el resto del menú. */
+  /** Externo (la persona de una bodega o quien despacha): solo su sección, sin cuentas ni el resto del menú. */
   external?: boolean;
+  /** A dónde entra este usuario (su sección, si es externo). */
+  home?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -113,7 +119,7 @@ export function AppFrame({
         <button className="btn btn-ghost btn-icon" onClick={() => setOpen(true)} aria-label="Abrir menú" aria-expanded={open}>
           <IconMenu />
         </button>
-        <Brand href={external ? "/bodega" : "/"} />
+        <Brand href={external ? home : "/"} />
         <span className="grow" />
         {external ? null : accounts.length > 1 ? (
           <details className="scope scope-top" ref={topScopeRef}>
@@ -131,7 +137,7 @@ export function AppFrame({
       {open && <button className="nav-scrim" aria-label="Cerrar menú" onClick={() => setOpen(false)} />}
 
       <aside className="sidebar" aria-label="Navegación principal">
-        <Brand href={external ? "/bodega" : "/"} />
+        <Brand href={external ? home : "/"} />
 
         {accounts.length > 1 && (
           <details className="scope" ref={scopeRef}>
@@ -145,7 +151,7 @@ export function AppFrame({
 
         <nav className="nav">
           {[
-            ...(external ? EXTERNAL_NAV : NAV),
+            ...(external ? EXTERNAL_NAV.filter((n) => n.href === home) : NAV),
             // Ajustes: cuentas de plataformas y usuarios, según lo que la persona pueda administrar
             ...(!external && (perms.accounts || perms.users)
               ? [{ href: perms.accounts ? "/settings" : "/settings/users", label: "Ajustes", icon: IconAccounts, match: (p: string) => p.startsWith("/settings") }]

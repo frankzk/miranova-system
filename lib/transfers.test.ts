@@ -4,7 +4,8 @@ import type { LabPurchase } from "./lab-purchases.ts";
 import type { StoreRequest } from "./store-requests.ts";
 import {
   byDestination, cleanArrival, cleanHeader, cleanLine, cleanPoint, compareSize, dayLabel, defaultDest, delayAction, delayText, dueDate, lateDays, lateTransfers, lineLabel, productVariants, variantGrid, defaultOrigin, destinationsFor, isLate, labName, labSource, nextTransferCode,
-  pendingToSend, pointCode, requestSource, routeSummary, sentBySource, shortage, statusAfterArrivals, totals,
+  pendingFromOrigins, pendingToSend, pointCode, publicPendingFrom, requestSource, routeSummary, sentBySource, shipBlock, shipChecklist, shipReady, shortage, statusAfterArrivals, totals,
+  transferDocLabel,
   type TransferFull, type TransferItem, type TransferPoint,
 } from "./transfers.ts";
 
@@ -241,4 +242,45 @@ test("traslados demorados: del más atrasado al menos, con las bodegas sin llega
   assert.equal(delayText({ eta: null, days: 1, traveling: null }), "1 día tarde");
   assert.equal(delayAction(late[1]), "Si ya llegó, registra la llegada en miranova_sps; si no, pregúntale a Boxful y anota lo que te diga en el historial");
   assert.equal(delayAction({ carrier: null, missing: [] }), "Si ya llegó, registra la llegada; si no, pregúntale a quien lo lleva y anota lo que te diga en el historial");
+});
+
+test("candado de envío: productos, manifiesto, foto de la carga, costo con comprobante y fecha estimada", () => {
+  const empty = shipChecklist({ items: 0, documents: [], costs: [], eta: null });
+  assert.deepEqual(empty.map((c) => [c.id, c.ok]), [["items", false], ["manifest", false], ["cargo", false], ["cost", false], ["eta", false]]);
+  assert.equal(shipReady(empty), false);
+  assert.equal(shipBlock(empty), "Para enviarlo falta agregar los productos, el manifiesto, la foto de la carga, el costo del traslado con su comprobante y la fecha estimada de llegada.");
+
+  const docs = [{ id: "m", kind: "manifest" }, { id: "f", kind: "cargo" }, { id: "r", kind: "cost" }];
+  const full = shipChecklist({ items: 3, documents: docs, costs: [{ amount: 2600, document_id: "r" }], eta: "2026-12-22" });
+  assert.equal(shipReady(full), true);
+  assert.equal(shipBlock(full), null);
+
+  // un costo sin comprobante no alcanza, ni uno cuyo comprobante ya no está entre los documentos
+  const noReceipt = shipChecklist({ items: 3, documents: docs, costs: [{ amount: 2600, document_id: null }], eta: "2026-12-22" });
+  assert.equal(shipBlock(noReceipt), "Para enviarlo falta el comprobante del costo.");
+  assert.equal(shipBlock(shipChecklist({ items: 3, documents: docs.slice(0, 2), costs: [{ amount: 2600, document_id: "r" }], eta: "2026-12-22" })), "Para enviarlo falta el comprobante del costo.");
+  // la foto de la llegada (la sube la bodega) no vale como foto de la carga, ni otro documento como manifiesto
+  const wrongDocs = shipChecklist({ items: 1, documents: [{ id: "p", kind: "photo" }, { id: "o", kind: "other" }, { id: "r", kind: "cost" }], costs: [{ amount: 10, document_id: "r" }], eta: "2026-12-22" });
+  assert.equal(shipBlock(wrongDocs), "Para enviarlo falta el manifiesto y la foto de la carga.");
+  // sin fecha estimada (o con una que no existe) tampoco sale
+  assert.equal(shipBlock(shipChecklist({ items: 1, documents: docs, costs: [{ amount: 10, document_id: "r" }], eta: "2026-02-31" })), "Para enviarlo falta la fecha estimada de llegada.");
+
+  assert.equal(transferDocLabel("cargo"), "Foto de la carga");
+  assert.equal(transferDocLabel("cost"), "Comprobante de costo");
+  assert.equal(transferDocLabel("raro"), "Documento");
+});
+
+test("por enviar de quien despacha: solo lo que sale de su bodega y sin el nombre de la tienda", () => {
+  const rows = pendingToSend({ requests: [req({})], labs: [lab({})], points: POINTS, sent: new Map(), settled: new Set() });
+  // de Boxful Guatemala sale lo importado y, a El Salvador, también lo maquilado (se junta ahí)
+  const boxful = pendingFromOrigins(rows, POINTS, ["boxful_gt"]);
+  assert.deepEqual(boxful.map((r) => [r.country, r.kind, r.product]), [
+    ["HN", "import", "Cinturón sin hebilla"],
+    ["SV", "maquila", "Crema NIDA"],
+    ["SV", "import", "Cinturón sin hebilla"],
+  ]);
+  // lo maquilado a Honduras sale directo de la bodega del laboratorio
+  assert.deepEqual(pendingFromOrigins(rows, POINTS, ["moi_gt"]).map((r) => [r.country, r.product]), [["HN", "Crema NIDA"]]);
+  assert.deepEqual(pendingFromOrigins(rows, POINTS, []), []);
+  assert.deepEqual(boxful.map(publicPendingFrom), ["Solicitud", "Laboratorio Maya", "Solicitud"]);
 });

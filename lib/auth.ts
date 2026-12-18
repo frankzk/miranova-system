@@ -19,7 +19,7 @@ export type SessionUser = {
   permissions: string[];
   is_owner: boolean;
   must_change_password: boolean;
-  /** Bodegas donde registra llegadas (solo cuenta con el permiso de Bodega). */
+  /** Sus bodegas: donde registra llegadas (permiso de Bodega) o desde donde despacha (permiso de Envíos). */
   point_ids: string[];
 };
 
@@ -61,6 +61,16 @@ export async function requireUser(opts: { allowPasswordChange?: boolean; allowEx
 export async function requireBodega(): Promise<SessionUser> {
   const u = await requireUser({ allowExternal: true });
   if (!u.permissions.includes("bodega")) redirect("/sin-acceso?p=bodega");
+  return u;
+}
+
+/**
+ * Páginas de quien despacha: exige el permiso de Envíos marcado (el dueño no entra aquí: usa Compras ›
+ * Traslados). Sin bodega de origen asignada todavía, la página lo dice en vez de dejarlo afuera.
+ */
+export async function requireDispatch(): Promise<SessionUser> {
+  const u = await requireUser({ allowExternal: true });
+  if (!u.permissions.includes("envios")) redirect("/sin-acceso?p=envios");
   return u;
 }
 

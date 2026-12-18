@@ -23,6 +23,8 @@ export default async function UsersPage() {
   // bodegas de destino activas de los países a donde se traslada (no las de Guatemala, de donde sale todo):
   // para asignárselas a quien registra sus llegadas (permiso de Bodega)
   const bodegas = points.filter((p) => p.is_destination && p.active && p.country !== HUB_COUNTRY).map((p) => ({ id: p.id, name: p.name, country: countryByCode(p.country)?.name ?? p.country }));
+  // bodegas de origen activas: para quien arma y envía los traslados desde ahí (permiso de Envíos)
+  const origins = points.filter((p) => p.is_origin && p.active).map((p) => ({ id: p.id, name: p.name, country: countryByCode(p.country)?.name ?? p.country }));
   const pointName = new Map(points.map((p) => [p.id, p.name]));
   // con el correo configurado (Ajustes → Correo), la contraseña temporal se puede enviar por correo
   const canMail = Boolean(mail.provider);
@@ -39,7 +41,7 @@ export default async function UsersPage() {
         actions={
           <SideSheet triggerClass="btn btn-primary" trigger={<><IconPlus /> Nuevo usuario</>} title="Nuevo usuario" sub="Entrará con una contraseña temporal y la cambiará al primer ingreso.">
             <div className="section">
-              <NewUserForm action={createUserAction} lockedPerms={lockedPerms} canMakeOwner={me.is_owner} canMail={canMail} bodegas={bodegas} />
+              <NewUserForm action={createUserAction} lockedPerms={lockedPerms} canMakeOwner={me.is_owner} canMail={canMail} bodegas={bodegas} origins={origins} />
             </div>
           </SideSheet>
         }
@@ -48,7 +50,7 @@ export default async function UsersPage() {
       <section className="panel" aria-label="Usuarios del panel">
         <ul className="users-list">
           {users.map((u) => (
-            <UserRow key={u.id} u={u} me={me} lockedPerms={lockedPerms} canMail={canMail} bodegas={bodegas} pointName={pointName} />
+            <UserRow key={u.id} u={u} me={me} lockedPerms={lockedPerms} canMail={canMail} bodegas={bodegas} origins={origins} pointName={pointName} />
           ))}
         </ul>
       </section>
@@ -61,9 +63,11 @@ export default async function UsersPage() {
   );
 }
 
-function UserRow({ u, me, lockedPerms, canMail, bodegas, pointName }: {
-  u: AppUser; me: { id: string; is_owner: boolean }; lockedPerms: Permission[]; canMail: boolean; bodegas: { id: string; name: string; country: string }[]; pointName: Map<string, string>;
+function UserRow({ u, me, lockedPerms, canMail, bodegas, origins, pointName }: {
+  u: AppUser; me: { id: string; is_owner: boolean }; lockedPerms: Permission[]; canMail: boolean; bodegas: { id: string; name: string; country: string }[];
+  origins: { id: string; name: string; country: string }[]; pointName: Map<string, string>;
 }) {
+  const places = u.point_ids.map((id) => pointName.get(id) ?? "bodega borrada").join(", ") || "sin asignar";
   const self = u.id === me.id;
   const editable = !u.is_owner || me.is_owner;
   const perms = effectivePermissions(u);
@@ -85,7 +89,7 @@ function UserRow({ u, me, lockedPerms, canMail, bodegas, pointName }: {
         ) : perms.length === 0 ? (
           <span className="muted">Solo Inicio</span>
         ) : (
-          perms.map((p) => <span key={p} className="tag">{p === "bodega" ? `Bodega: ${u.point_ids.map((id) => pointName.get(id) ?? "bodega borrada").join(", ") || "sin asignar"}` : permissionLabel(p)}</span>)
+          perms.map((p) => <span key={p} className="tag">{p === "bodega" ? `Bodega: ${places}` : p === "envios" ? `Envíos: desde ${places}` : permissionLabel(p)}</span>)
         )}
       </div>
       <div className="state">
@@ -109,6 +113,7 @@ function UserRow({ u, me, lockedPerms, canMail, bodegas, pointName }: {
                 canMakeOwner={me.is_owner}
                 self={self}
                 bodegas={bodegas}
+                origins={origins}
               />
             </div>
             {!self && (

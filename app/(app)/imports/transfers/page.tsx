@@ -260,7 +260,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
             <section className="panel" aria-labelledby="tr-prep-h">
               <div className="panel-head">
                 <h2 id="tr-prep-h">Armados, todavía no salen</h2>
-                <span className="aside">Traslados preparándose: cuando salgan, márcalos como enviados (o ponles la fecha de salida) y pasan a En ruta</span>
+                <span className="aside">Traslados preparándose: para marcarlos como enviados hacen falta manifiesto, foto de la carga, costo con comprobante y fecha estimada de llegada</span>
               </div>
               {preparing.length === 0 ? (
                 <p className="panel-note subtle">{edit ? "No hay traslados preparándose. Ármalos desde los repartos de abajo o con “Nuevo traslado”." : "No hay traslados preparándose."}</p>

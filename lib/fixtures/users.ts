@@ -29,6 +29,10 @@ const app_users: Row[] = [
   // personas de bodega (externos): solo registran lo que llega a su bodega
   { ...base, id: "a0000000-0000-4000-8000-000000000009", username: "mario", name: "Mario Bodega SPS", password_hash: hash("demo1234"), permissions: ["bodega"], is_owner: false, point_ids: ["d0000000-0000-4000-8000-000000000004"] },
   { ...base, id: "a0000000-0000-4000-8000-000000000010", username: "alex", name: "Alex Bodega SV", password_hash: hash("demo1234"), permissions: ["bodega"], is_owner: false, point_ids: ["d0000000-0000-4000-8000-000000000005"] },
+  // quien despacha desde Boxful Guatemala (externa): arma y envía los traslados que salen de ahí
+  { ...base, id: "a0000000-0000-4000-8000-000000000011", username: "elsa", name: "Elsa Envíos GT", password_hash: hash("demo1234"), permissions: ["envios"], is_owner: false, point_ids: ["d0000000-0000-4000-8000-000000000001"] },
+  // gerencia comercial: Compras sin Dinero (el candado de envío también le aplica)
+  { ...base, id: "a0000000-0000-4000-8000-000000000012", username: "gerente", name: "Gerente Comercial", password_hash: hash("demo1234"), permissions: ["orders", "stores", "products", "imports", "requests"], is_owner: false },
   // hace la aduana de las importaciones: estados, documentos y lo pagado (sin precios de venta ni márgenes)
   { ...base, id: "a0000000-0000-4000-8000-000000000008", username: "aduana", name: "Prueba Aduana", password_hash: hash("demo1234"), permissions: ["imports_customs"], is_owner: false },
 ];

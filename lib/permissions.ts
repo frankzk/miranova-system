@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   { key: "imports_only_view", label: "Importaciones (solo ver)", hint: "Solo la sección Importaciones, sin poder cambiar nada. Sin laboratorios, traslados ni proveedores; costos y precios, solo con Dinero" },
   { key: "imports_customs", label: "Importaciones: aduana", hint: "Ver las importaciones con lo pagado y sus costos, actualizar su estado de aduana y adjuntar documentos (guía, DUCA, impuestos y servicios). Sin precios de venta ni márgenes; sin laboratorios, traslados ni proveedores" },
   { key: "bodega", label: "Bodega (recibir traslados)", hint: "Para la persona de una bodega: solo ve los traslados que van a sus bodegas y registra su llegada con conteo y foto. Va solo: al marcarlo se quitan los demás permisos y no ve nada más del panel" },
+  { key: "envios", label: "Envíos (armar y enviar traslados)", hint: "Para quien despacha desde una bodega de origen (por ejemplo, Boxful Guatemala): arma traslados con lo ya repartido, sube manifiesto, costo y foto de la carga, y los marca como enviados. Va solo: al marcarlo se quitan los demás permisos y no ve nada más del panel" },
   { key: "requests", label: "Solicitudes", hint: "Lo que piden las tiendas (producto, cantidad y países): verlas, cargarlas y cambiar su estado" },
   { key: "opportunities", label: "Oportunidades", hint: "Lista de a quién contactar y qué proponerle" },
   { key: "money", label: "Dinero", hint: "Página Dinero y liquidaciones: lo pendiente de liquidar y lo ya liquidado" },
@@ -102,8 +103,10 @@ export function permissionFlags(u: Grantee | null | undefined): PermissionFlags 
 /** Limpia una lista recibida de un formulario: solo claves conocidas, sin repetir, en orden. */
 export function normalizePermissions(values: readonly unknown[]): Permission[] {
   const set = new Set(values.filter(isPermission));
-  // Bodega es para un externo y va sola: con ella no queda ningún otro permiso (así no ve el resto del panel)
-  if (set.has("bodega") && set.size < PERMISSION_KEYS.length) return ["bodega"];
+  // los permisos de externo van solos: con uno no queda ningún otro (así no ve el resto del panel), y un
+  // externo tiene un solo papel (recibe en su bodega o envía desde la suya)
+  const external = EXTERNAL_PERMISSIONS.find((p) => set.has(p));
+  if (external && set.size < PERMISSION_KEYS.length) return [external];
   // editar tiendas sin poder verlas no tiene sentido
   if (set.has("stores_edit")) set.add("stores");
   // subir fotos sin ver productos tampoco
@@ -129,8 +132,9 @@ export const HOME = "/";
  * Permisos de externos (la persona de una bodega): quien solo tiene de estos no es del equipo, no ve Inicio ni
  * el resto del panel y entra directo a su sección.
  */
-export const EXTERNAL_PERMISSIONS: readonly Permission[] = ["bodega"];
+export const EXTERNAL_PERMISSIONS: readonly Permission[] = ["bodega", "envios"];
 export const BODEGA_HOME = "/bodega";
+export const ENVIOS_HOME = "/envios";
 
 /** ¿Es un externo? Tiene permisos y todos son de externo (el dueño nunca lo es). */
 export function isExternal(u: Grantee | null | undefined): boolean {
@@ -138,7 +142,7 @@ export function isExternal(u: Grantee | null | undefined): boolean {
 }
 
 /** A dónde entra un usuario: el externo, a su sección; los demás, a Inicio. */
-export const homeFor = (u: Grantee | null | undefined) => (isExternal(u) ? BODEGA_HOME : HOME);
+export const homeFor = (u: Grantee | null | undefined) => (!isExternal(u) ? HOME : u!.permissions.includes("envios") ? ENVIOS_HOME : BODEGA_HOME);
 
 /**
  * ¿Registra llegadas en esa bodega? Con el permiso de Bodega y la bodega asignada. El dueño no: él usa
@@ -146,6 +150,14 @@ export const homeFor = (u: Grantee | null | undefined) => (isExternal(u) ? BODEG
  */
 export function receivesAt(u: (Grantee & { point_ids?: readonly string[] }) | null | undefined, pointId: string): boolean {
   return !!u && u.permissions.includes("bodega") && (u.point_ids ?? []).includes(pointId);
+}
+
+/**
+ * ¿Arma y envía traslados desde esa bodega de origen? Con el permiso de Envíos y la bodega asignada. El dueño
+ * no: él usa Compras › Traslados.
+ */
+export function dispatchesFrom(u: (Grantee & { point_ids?: readonly string[] }) | null | undefined, pointId: string): boolean {
+  return !!u && u.permissions.includes("envios") && (u.point_ids ?? []).includes(pointId);
 }
 
 /** Usuario: minúsculas, números, punto, guion, guion bajo, "+" y "@" (sirve un correo); de 3 a 80. */

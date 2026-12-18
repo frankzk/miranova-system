@@ -136,18 +136,38 @@ export async function pendingTransferLines(): Promise<IncomingLine[]> {
 }
 
 /**
- * Lo que costó un traslado (o, sin id, todos), en el orden en que se cargó. Son montos: solo se piden
- * para quien tiene permiso de Dinero.
+ * Lo que costó un traslado (o, sin id, todos), en el orden en que se cargó, con el comprobante de cada línea.
+ * Son montos: se piden para Dinero, para Compras y para quien despacha ese traslado.
  */
 export async function listTransferCosts(transferId?: string): Promise<TransferCost[]> {
-  let q = db().from("transfer_costs").select("id, transfer_id, label, amount, currency, created_at").order("created_at").limit(20000);
-  if (transferId) q = q.eq("transfer_id", transferId);
-  const { data, error } = await q;
+  const read = (fields: string) => {
+    // los filtros van antes de ordenar y limitar
+    let q = db().from("transfer_costs").select(fields);
+    if (transferId) q = q.eq("transfer_id", transferId);
+    return q.order("created_at").limit(20000);
+  };
+  const base = "id, transfer_id, label, amount, currency, created_at";
+  let { data, error } = await read(`${base}, document_id`);
+  // sin la migración del candado (columna document_id) los costos se leen igual, sin comprobante
+  if (error?.code === "42703") ({ data, error } = await read(base));
   if (error) {
     if (missingTable(error)) return [];
     throw error;
   }
-  return ((data ?? []) as TransferCost[]).map((c) => ({ ...c, amount: Number(c.amount), currency: isMoneyCurrency(c.currency) ? c.currency : "USD" }));
+  return ((data ?? []) as unknown as TransferCost[]).map((c) => ({ ...c, amount: Number(c.amount), currency: isMoneyCurrency(c.currency) ? c.currency : "USD", document_id: c.document_id ?? null }));
+}
+
+/** Los documentos de varios traslados, solo con su clase (para el candado de envío de cada uno). */
+export async function documentsOf(transferIds: readonly string[]): Promise<Map<string, { id: string; kind: string }[]>> {
+  const out = new Map<string, { id: string; kind: string }[]>();
+  if (!transferIds.length) return out;
+  const { data, error } = await db().from("transfer_documents").select("id, transfer_id, kind").in("transfer_id", [...transferIds]).limit(20000);
+  if (error) {
+    if (missingTable(error)) return out;
+    throw error;
+  }
+  for (const d of (data ?? []) as { id: string; transfer_id: string; kind: string }[]) out.set(d.transfer_id, [...(out.get(d.transfer_id) ?? []), { id: d.id, kind: d.kind }]);
+  return out;
 }
 
 /** `dest_id`: la bodega a la que pertenece una foto de evidencia de la llegada (null: es del traslado entero). */

@@ -1,0 +1,85 @@
+/* Sección de envíos (quien despacha desde una bodega de origen). Comparte las tarjetas, los pasos y el
+   comprobante con la sección de la bodega (bodega.css); aquí solo lo propio. */
+
+.ev-country { font-size: var(--t-lg); font-weight: 650; color: var(--ink); }
+.ev-count { font-size: var(--t-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ev-from { color: var(--ink-3); font-size: var(--t-sm); }
+.ev-wait { color: var(--ink-3); }
+.ev-done { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--success); background: var(--success-bg); border-radius: 999px; padding: 2px 9px; }
+.ev-done svg { width: 12px; height: 12px; }
+.bd-card .ship-checks li { font-size: var(--t-xs); padding: 3px 9px 3px 5px; }
+.bd-card .btn.bd-cta { display: inline-flex; align-items: center; gap: 6px; }
+
+/* bodegas de destino de un envío en camino */
+.ev-dests { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--t-sm); }
+.ev-dests li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.ev-dests li > span:first-child { font-weight: 550; color: var(--ink); }
+.ev-dests .bd-ok { display: inline-flex; align-items: center; gap: 4px; }
+.ev-dests svg { width: 13px; height: 13px; }
+
+/* armar traslado */
+.ev-build { list-style: none; margin: 0; padding: 0; display: grid; }
+.ev-build li { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
+.ev-build li:first-child { border-top: 0; padding-top: 0; }
+.ev-build li[data-off] .ev-build-fields { opacity: 0.5; }
+.ev-build-check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.ev-build-check input { margin-top: 2px; width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.ev-build-check > span { display: grid; gap: 2px; min-width: 0; }
+.ev-build-check b { font-size: var(--t-md); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.ev-build-check span span { font-size: var(--t-sm); color: var(--ink-3); }
+.ev-build-fields { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; padding-left: 34px; }
+.ev-build-fields .field { margin: 0; }
+.ev-build-fields .input, .ev-build-fields .select { height: 44px; font-size: var(--t-md); }
+.ev-build-fields .input { text-align: right; font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
+.ev-fixed { display: flex; align-items: center; min-height: 44px; font-size: var(--t-md); font-weight: 550; color: var(--ink); }
+.ev-build .fu-msg { margin: 0; padding-left: 34px; }
+.ev-carrier { height: 44px; font-size: var(--t-md); }
+
+/* el traslado: productos por bodega */
+.ev-page > .bd-step { margin-bottom: 14px; }
+.ev-top-actions { margin-bottom: 14px; }
+.ev-dest + .ev-dest { border-top: 1px solid var(--line); padding-top: 12px; }
+.ev-dest h3 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 0 0 6px; font-size: var(--t-md); font-weight: 620; color: var(--ink); }
+.ev-dest h3 span { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-sm); font-weight: 500; }
+.ev-dest h3 svg { width: 13px; height: 13px; }
+.ev-lines { list-style: none; margin: 0; padding: 0; display: grid; }
+.ev-lines li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.ev-lines li:first-child { border-top: 0; }
+.ev-line-name { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.ev-line-name b { font-size: var(--t-md); font-weight: 600; color: var(--ink); }
+.ev-line-name .bd-variant { margin-left: 0; justify-self: start; }
+.ev-line-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ev-qty { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ev-qty .input { width: 96px; height: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.ev-qty .fu-msg { flex-basis: 100%; margin: 0; }
+
+/* manifiesto y costos */
+.ev-files, .ev-costs { list-style: none; margin: 0; padding: 0; display: grid; }
+.ev-files li, .ev-costs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: var(--t-md); }
+.ev-files li:first-child, .ev-costs li:first-child { border-top: 1px solid var(--line); }
+.ev-files a, .ev-costs a { color: var(--accent-ink); font-weight: 550; overflow-wrap: anywhere; }
+.ev-costs .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1; min-width: 0; }
+.ev-costs .grow a { font-size: var(--t-sm); }
+.ev-amount { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.ev-upload { justify-self: start; height: 44px; font-size: var(--t-md); font-weight: 550; }
+.ev-page .tr-cost-form { display: grid; gap: 12px; margin: 0; }
+.ev-page .tr-cost-form .input, .ev-page .tr-cost-form .select, .ev-page .im-form .im-grid .input { height: 44px; font-size: var(--t-md); }
+.ev-page .tr-cost-form .btn, .ev-page .im-form > .btn { height: 44px; justify-content: center; font-size: var(--t-md); font-weight: 600; }
+.ev-page .tr-cost-doc { margin: 0; }
+.ev-page .tr-cost-doc .im-file { height: 40px; }
+.ev-notes { white-space: pre-line; }
+.ev-cancel { display: flex; justify-content: center; padding: 4px 0 20px; }
+.ev-cancel .btn { color: var(--danger); }
+
+/* comprobante de envío */
+.ev-receipt-docs { list-style: none; margin: 0; padding: 12px 18px 4px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--t-sm); font-weight: 550; color: var(--success); }
+.ev-receipt-docs li { display: inline-flex; align-items: center; gap: 5px; }
+.ev-receipt-docs svg { width: 14px; height: 14px; }
+
+@media (max-width: 560px) {
+  .ev-build-fields { grid-template-columns: 104px minmax(0, 1fr); padding-left: 0; }
+  .ev-build .fu-msg { padding-left: 0; }
+  .ev-receipt-docs { padding-left: 14px; padding-right: 14px; }
+  .ev-line-actions { width: 100%; }
+  .ev-page .tr-cost-form > .btn, .ev-page .im-form > .btn, .ev-page .tr-cost-doc .im-file { width: 100%; justify-self: stretch; }
+}
