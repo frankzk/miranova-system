@@ -2,20 +2,25 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { authorizeAction } from "@/lib/auth";
+import { authorizeAction, type SessionUser } from "@/lib/auth";
 import { moneySymbol } from "@/lib/money";
-import { can } from "@/lib/permissions";
+import { can, dispatchesFrom, permissionLabel } from "@/lib/permissions";
 import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_BYTES } from "@/lib/imports";
 import { db } from "@/lib/supabase";
 import { todayIn } from "@/lib/format";
 import {
-  cleanArrival, cleanHeader, cleanLine, cleanPoint, cleanTransferCost, dayLabel, isDay, isItemKind, lineLabel, nextTransferCode, pointCode, productVariants, statusAfterArrivals, variantGrid,
-  type ProductVariant, type TransferArrival, type TransferItem,
+  cleanArrival, cleanHeader, cleanLine, cleanPoint, cleanTransferCost, dayLabel, isDay, isItemKind, isTransferDocKind, lineLabel, nextTransferCode, pendingFromOrigins, pointCode, productVariants,
+  shipBlock, shipChecklist, statusAfterArrivals, transferDocLabel, variantGrid,
+  type ProductVariant, type TransferArrival, type TransferDocKind, type TransferItem,
 } from "@/lib/transfers";
-import { getTransfer, listPending, listPoints, listTransfers, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
+import { getTransfer, listPending, listPoints, listTransferCosts, listTransfers, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
 
 // Compras › Traslados: crear y editar traslados, sus productos, la salida, la llegada a cada bodega, los
 // documentos (manifiesto), las bodegas y "Por enviar".
+//
+// Casi todo es de Compras. Lo que hace quien despacha desde una bodega de origen (permiso de Envíos: armar con
+// lo ya repartido, subir manifiesto, foto de la carga y costo, y marcar como enviado) pasa por `gate`, que lo
+// deja solo en los traslados que salen de su bodega y mientras se preparan.
 
 export type TransferFormState = { ok: boolean; msg: string } | null;
 type Result<T = object> = ({ ok: true } & T) | { ok: false; msg: string };
@@ -35,6 +40,8 @@ async function logEvent(transferId: string, by: string | null, note: string) {
 function done(transferId: string, msg: string): TransferFormState {
   revalidatePath("/imports/transfers");
   revalidatePath(`/imports/transfers/${transferId}`);
+  revalidatePath("/envios");
+  revalidatePath(`/envios/${transferId}`);
   return { ok: true, msg };
 }
 
@@ -44,6 +51,38 @@ async function transferOf(id: string) {
 }
 
 const pointName = (points: { id: string; name: string }[], id: string) => points.find((p) => p.id === id)?.name ?? "bodega";
+
+const no = (msg: string) => ({ ok: false as const, msg });
+const NO_COMPRAS = `No tienes permiso de ${permissionLabel("imports")} para hacer esto.`;
+const ALREADY_OUT = "Ese traslado ya salió: si hay que corregir algo, pídeselo a Miranova.";
+type FullTransfer = NonNullable<Awaited<ReturnType<typeof getTransfer>>>;
+
+/** El usuario, si es de Compras (`full`) o despacha desde alguna bodega de origen (permiso de Envíos). */
+async function actor(): Promise<{ ok: true; user: SessionUser; full: boolean } | { ok: false; msg: string }> {
+  const auth = await authorizeAction();
+  if (!auth.ok) return auth;
+  const full = can(auth.user, "imports");
+  if (!full && !auth.user.permissions.includes("envios")) return no(NO_COMPRAS);
+  return { ok: true, user: auth.user, full };
+}
+
+/**
+ * Quién puede cambiar un traslado. Compras, todo. Quien envía desde una bodega de origen (permiso de Envíos),
+ * solo los que salen de su bodega y mientras se preparan; de los demás recibe el mismo "ya no existe" (no delata
+ * qué hay). `full` dice si es de Compras.
+ */
+async function gate(transferId: string): Promise<{ ok: true; user: SessionUser; t: FullTransfer; full: boolean } | { ok: false; msg: string }> {
+  const auth = await actor();
+  if (!auth.ok) return auth;
+  const { full } = auth;
+  const t = await transferOf(transferId);
+  if (!t) return no(GONE);
+  if (!full) {
+    if (!dispatchesFrom(auth.user, t.origin_id)) return no(GONE);
+    if (t.status !== "preparing") return no(ALREADY_OUT);
+  }
+  return { ok: true, user: auth.user, t, full };
+}
 
 // ─── Traslado ───
 
@@ -75,13 +114,11 @@ export async function createTransfer(_prev: TransferFormState, form: FormData): 
   const points = await listPoints();
   const h = cleanHeader(headerInput(form), points);
   if (!h.ok) return fail(h.msg);
-  // con fecha de salida (ya salió) queda "En camino" y los productos se agregan después; sin ella,
-  // "Preparando" hasta "Marcar como enviado"
-  const shipped = h.row.shipped_at;
-  if (shipped && shipped > todayIn()) return fail("La fecha de salida no puede ser futura: si todavía no sale, déjala vacía.");
-  const res = await insertTransfer({ ...h.row, status: shipped ? "transit" : "preparing" }, auth.user.id);
+  // siempre nace "Preparando": la salida se registra solo con "Marcar como enviado", que exige manifiesto, foto
+  // de la carga, costo con comprobante y fecha estimada (también para uno que ya salió y se carga después)
+  const res = await insertTransfer({ ...h.row, shipped_at: null, status: "preparing" }, auth.user.id);
   if ("error" in res) return res.error;
-  await logEvent(res.id, auth.user.id, shipped ? `Traslado creado. Salió el ${dayLabel(shipped)}${h.row.eta ? `; llegada estimada ${dayLabel(h.row.eta)}` : ""}` : "Traslado creado");
+  await logEvent(res.id, auth.user.id, "Traslado creado");
   revalidatePath("/imports/transfers");
   redirect(`/imports/transfers/${res.id}`);
 }
@@ -99,49 +136,63 @@ export async function updateTransfer(_prev: TransferFormState, form: FormData): 
   const row = h.row;
   if ((t.status === "transit" || t.status === "arrived") && !row.shipped_at) return fail("Ya salió: escribe la fecha de salida.");
   if (row.shipped_at && row.shipped_at > todayIn()) return fail("La fecha de salida no puede ser futura: si todavía no sale, déjala vacía.");
-  if (t.status === "cancelled" && !t.shipped_at) row.shipped_at = null;
-  // si se estaba preparando y ahora tiene fecha de salida, ya va en camino
-  const leaves = t.status === "preparing" && !!row.shipped_at;
-  const { error } = await db().from("transfers").update({ ...row, ...(leaves ? { status: "transit" } : {}), updated_at: new Date().toISOString() }).eq("id", t.id);
+  // mientras se prepara (o cancelado sin haber salido) no tiene fecha de salida: ponerla aquí no lo saca; sale
+  // solo con "Marcar como enviado", que revisa el candado
+  if (t.status === "preparing" || (t.status === "cancelled" && !t.shipped_at)) row.shipped_at = null;
+  const { error } = await db().from("transfers").update({ ...row, updated_at: new Date().toISOString() }).eq("id", t.id);
   if (error) return dbError("No se pudo guardar", error);
-  await logEvent(t.id, auth.user.id, leaves ? `Salió el ${dayLabel(row.shipped_at!)}${row.eta ? `; llegada estimada ${dayLabel(row.eta)}` : ""}` : "Datos del traslado editados");
+  await logEvent(t.id, auth.user.id, "Datos del traslado editados");
   return done(t.id, "Guardado.");
 }
 
-/** Sale: fecha de salida y estimada de llegada. Necesita al menos un producto. */
+/**
+ * Sale: fecha de salida y estimada de llegada. Es la única forma de que un traslado pase a "En camino", y tiene
+ * candado para todos (también dueños y gerencia): productos, manifiesto, foto de la carga, lo que costó con su
+ * comprobante y la fecha estimada de llegada.
+ */
 export async function shipTransfer(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
-  const auth = await authorizeAction("imports");
-  if (!auth.ok) return auth;
-  const t = await transferOf(field(form, "id"));
-  if (!t) return fail(GONE);
+  const g = await gate(field(form, "id"));
+  if (!g.ok) return g;
+  const { t, user, full } = g;
   if (t.status !== "preparing") return fail("Ese traslado ya salió.");
-  if (!t.items.length) return fail("Agrega al menos un producto antes de enviarlo.");
   const shipped = field(form, "shipped_at");
   const eta = field(form, "eta") || null;
   if (!isDay(shipped)) return fail("Escribe la fecha de salida.");
   if (shipped > todayIn()) return fail("La fecha de salida no puede ser futura.");
-  if (eta && (!isDay(eta) || eta < shipped)) return fail("La llegada estimada no puede ser antes de la salida.");
+  if (eta && !isDay(eta)) return fail("Revisa la fecha estimada de llegada.");
+  if (eta && eta < shipped) return fail("La llegada estimada no puede ser antes de la salida.");
+  const block = shipBlock(shipChecklist({ items: t.items.length, documents: t.documents, costs: await listTransferCosts(t.id), eta }));
+  if (block) return fail(block);
   const carrier = field(form, "carrier").slice(0, 60) || t.carrier;
   const reference = field(form, "reference").slice(0, 80) || t.reference;
-  const { error } = await db().from("transfers").update({ status: "transit", shipped_at: shipped, eta, carrier, reference, updated_at: new Date().toISOString() }).eq("id", t.id);
+  // comentario de quien lo despacha (cuántas cajas, quién lo recibe…): se suma a las notas del traslado
+  const comment = field(form, "note").slice(0, 500);
+  const notes = comment ? [t.notes, comment].filter(Boolean).join("\n").slice(0, 2000) : t.notes;
+  const { error } = await db().from("transfers").update({ status: "transit", shipped_at: shipped, eta, carrier, reference, notes, updated_at: new Date().toISOString() }).eq("id", t.id);
   if (error) return dbError("No se pudo guardar", error);
-  await logEvent(t.id, auth.user.id, `Salió el ${dayLabel(shipped)}${eta ? `; llegada estimada ${dayLabel(eta)}` : ""}`);
-  return done(t.id, "Marcado como enviado.");
+  await logEvent(t.id, user.id, `Salió el ${dayLabel(shipped)}; llegada estimada ${dayLabel(eta)}${carrier ? ` · lo lleva ${carrier}` : ""}`);
+  revalidatePath("/bodega");
+  const ok = done(t.id, "Marcado como enviado.");
+  // quien lo despacha va a su comprobante de envío (para la captura de WhatsApp)
+  if (!full) redirect(`/envios/${t.id}/comprobante`);
+  return ok;
 }
 
-/** Cancelar (no cuenta como enviado) o reabrir un cancelado. */
+/** Cancelar (no cuenta como enviado) o reabrir un cancelado. Quien despacha solo cancela uno suyo que se prepara. */
 export async function setTransferCancelled(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
-  const auth = await authorizeAction("imports");
-  if (!auth.ok) return auth;
-  const t = await transferOf(field(form, "id"));
-  if (!t) return fail(GONE);
+  const g = await gate(field(form, "id"));
+  if (!g.ok) return g;
+  const { t, user, full } = g;
   const cancel = field(form, "cancel") === "1";
+  if (!full && !cancel) return fail(NO_COMPRAS);
   if (cancel && t.status === "arrived") return fail("Ya llegó: no se puede cancelar.");
   const status = cancel ? "cancelled" : t.shipped_at ? statusAfterArrivals({ ...t, status: "transit" }) : "preparing";
   const { error } = await db().from("transfers").update({ status, updated_at: new Date().toISOString() }).eq("id", t.id);
   if (error) return dbError("No se pudo guardar", error);
-  await logEvent(t.id, auth.user.id, cancel ? "Traslado cancelado" : "Traslado reabierto");
-  return done(t.id, cancel ? "Traslado cancelado." : "Traslado reabierto.");
+  await logEvent(t.id, user.id, cancel ? "Traslado cancelado" : "Traslado reabierto");
+  const ok = done(t.id, cancel ? "Traslado cancelado." : "Traslado reabierto.");
+  if (!full) redirect("/envios");
+  return ok;
 }
 
 export async function deleteTransfer(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
@@ -227,72 +278,99 @@ export async function addTransferLine(_prev: TransferFormState, form: FormData):
 }
 
 export async function updateTransferLine(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
-  const auth = await authorizeAction("imports");
-  if (!auth.ok) return auth;
-  const t = await transferOf(field(form, "id"));
-  if (!t) return fail(GONE);
+  const g = await gate(field(form, "id"));
+  if (!g.ok) return g;
+  const { t, user, full } = g;
   const line = t.items.find((i) => i.id === field(form, "item_id"));
   if (!line) return fail("Ese producto ya no está en el traslado.");
   const points = await listPoints();
-  const c = cleanLine({ dest_id: field(form, "dest_id"), kind: field(form, "kind"), name: line.name, sku: line.sku ?? "", qty: field(form, "qty"), variant: line.variant ?? "" }, { points, origin_id: t.origin_id, country: t.dest_country });
+  // quien despacha solo cambia las unidades: la bodega y la clase quedan como se armó
+  const where = full ? { dest_id: field(form, "dest_id"), kind: field(form, "kind") } : { dest_id: line.dest_id, kind: line.kind };
+  const c = cleanLine({ ...where, name: line.name, sku: line.sku ?? "", qty: field(form, "qty"), variant: line.variant ?? "" }, { points, origin_id: t.origin_id, country: t.dest_country });
   if (!c.ok) return fail(c.msg);
   const blocked = editable(t, line.dest_id) ?? editable(t, c.row.dest_id);
   if (blocked) return fail(blocked);
+  if (!full && c.row.qty > line.qty) {
+    // …y sin pasarse de lo que Miranova repartió a ese país (lo que falta enviar más lo que ya lleva esta línea)
+    const left = line.source ? ((await listPending(await listTransfers(), points)).find((p) => p.source === line.source)?.pending ?? 0) : 0;
+    if (c.row.qty > line.qty + left) return fail(`${lineLabel(line)}: lo más que puedes enviar son ${fmt(line.qty + left)} unidades (lo que Miranova repartió a ese país).`);
+  }
   const { error } = await db().from("transfer_items").update({ dest_id: c.row.dest_id, kind: c.row.kind, qty: c.row.qty }).eq("id", line.id);
   if (error) return dbError("No se pudo guardar", error);
-  await logEvent(t.id, auth.user.id, `Producto editado: ${lineLabel(line)} (${c.row.qty.toLocaleString("en-US")} u. a ${pointName(points, c.row.dest_id)})`);
+  await logEvent(t.id, user.id, `Producto editado: ${lineLabel(line)} (${c.row.qty.toLocaleString("en-US")} u. a ${pointName(points, c.row.dest_id)})`);
   return done(t.id, "Guardado.");
 }
 
 export async function removeTransferLine(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
-  const auth = await authorizeAction("imports");
-  if (!auth.ok) return auth;
-  const t = await transferOf(field(form, "id"));
-  if (!t) return fail(GONE);
+  const g = await gate(field(form, "id"));
+  if (!g.ok) return g;
+  const { t, user } = g;
   const line = t.items.find((i) => i.id === field(form, "item_id"));
   if (!line) return fail("Ese producto ya no está en el traslado.");
   const blocked = editable(t, line.dest_id);
   if (blocked) return fail(blocked);
   const { error } = await db().from("transfer_items").delete().eq("id", line.id);
   if (error) return dbError("No se pudo quitar", error);
-  await logEvent(t.id, auth.user.id, `Producto quitado: ${lineLabel(line)}`);
+  await logEvent(t.id, user.id, `Producto quitado: ${lineLabel(line)}`);
   return done(t.id, "Quitado.");
 }
 
-// ─── Costo del traslado (permiso Dinero) ───
+// ─── Costo del traslado ───
 
-const NO_MONEY = "Los costos requieren el permiso de Dinero.";
-
-/** Una línea de lo que costó el traslado: flete, trámite de frontera… con su moneda. */
+/**
+ * Una línea de lo que costó el traslado (flete, trámite de frontera…) con su moneda y su comprobante. La carga
+ * Compras o quien lo despacha (el candado de envío la exige). El comprobante es un archivo ya subido a Storage
+ * (`doc_path`) que se registra junto con el costo; quien despacha no puede cargar un costo sin él.
+ */
 export async function addTransferCost(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
-  const auth = await authorizeAction("imports");
-  if (!auth.ok) return auth;
-  if (!can(auth.user, "money")) return fail(NO_MONEY);
-  const t = await transferOf(field(form, "id"));
-  if (!t) return fail(GONE);
+  const g = await gate(field(form, "id"));
+  if (!g.ok) return g;
+  const { t, user, full } = g;
   const c = cleanTransferCost({ label: field(form, "label"), amount: field(form, "amount"), currency: field(form, "currency") });
   if (!c.ok) return fail(c.msg);
-  const { error } = await db().from("transfer_costs").insert({ transfer_id: t.id, ...c.row, created_by: auth.user.id, created_at: new Date().toISOString() });
-  if (error) return dbError("No se pudo guardar", error);
+  const path = field(form, "doc_path");
+  if (!path && !full) return fail("Sube el comprobante del costo (foto o PDF).");
+  let documentId: string | null = null;
+  if (path) {
+    const doc = await saveDocument(t.id, path, "cost", field(form, "doc_name"), user.id);
+    if (!doc.ok) return fail(doc.msg);
+    documentId = doc.id;
+  }
+  const { error } = await db().from("transfer_costs").insert({ transfer_id: t.id, ...c.row, document_id: documentId, created_by: user.id, created_at: new Date().toISOString() });
+  if (error) {
+    if (documentId) {
+      await db().from("transfer_documents").delete().eq("id", documentId);
+      await removeTransferFiles([path]).catch(() => {});
+    }
+    return dbError("No se pudo guardar", error);
+  }
   // el historial lo ve todo Compras (también "solo ver"): va el nombre, no el monto
-  await logEvent(t.id, auth.user.id, `Costo registrado: ${c.row.label}`);
+  await logEvent(t.id, user.id, `Costo registrado: ${c.row.label}${documentId ? " (con comprobante)" : " (sin comprobante)"}`);
   revalidatePath("/profit/costs");
   return done(t.id, `Costo agregado: ${c.row.label} · ${moneySymbol(c.row.currency)}${c.row.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}.`);
 }
 
+/** Quita una línea de costo y, con ella, su comprobante. */
 export async function removeTransferCost(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await actor();
   if (!auth.ok) return auth;
-  if (!can(auth.user, "money")) return fail(NO_MONEY);
   const id = field(form, "cost_id");
   if (!UUID.test(id)) return fail("Ese costo ya no existe.");
-  const { data, error: readErr } = await db().from("transfer_costs").select("transfer_id, label").eq("id", id).maybeSingle();
+  const { data, error: readErr } = await db().from("transfer_costs").select("transfer_id, label, document_id").eq("id", id).maybeSingle();
   if (readErr) return dbError("No se pudo quitar", readErr);
-  if (!data) return fail("Ese costo ya no existe.");
-  const cost = data as { transfer_id: string; label: string };
+  const cost = data as { transfer_id: string; label: string; document_id: string | null } | null;
+  if (!cost) return fail("Ese costo ya no existe.");
+  const g = await gate(cost.transfer_id);
+  if (!g.ok) return g;
   const { error } = await db().from("transfer_costs").delete().eq("id", id);
   if (error) return dbError("No se pudo quitar", error);
-  await logEvent(cost.transfer_id, auth.user.id, `Costo quitado: ${cost.label}`);
+  if (cost.document_id) {
+    const { data: doc } = await db().from("transfer_documents").select("storage_path").eq("id", cost.document_id).maybeSingle();
+    await db().from("transfer_documents").delete().eq("id", cost.document_id);
+    const file = (doc as { storage_path: string } | null)?.storage_path;
+    if (file) await removeTransferFiles([file]).catch(() => {});
+  }
+  await logEvent(cost.transfer_id, g.user.id, `Costo quitado: ${cost.label}`);
   revalidatePath("/profit/costs");
   return done(cost.transfer_id, "Costo quitado.");
 }
@@ -361,70 +439,99 @@ export async function setArrivalStocked(_prev: TransferFormState, form: FormData
   return done(t.id, on ? "Marcado como ingresado en Drop." : "Marca quitada: la bodega puede volver a corregir su conteo.");
 }
 
-// ─── Documentos (manifiesto, fotos) ───
+// ─── Documentos (manifiesto, foto de la carga, comprobantes) ───
 
-const DOC_KINDS = ["manifest", "photo", "other"];
+/** Lo que se sube como documento suelto; el comprobante de un costo ("cost") se registra con su costo. */
+const UPLOAD_KINDS: TransferDocKind[] = ["manifest", "cargo", "photo", "other"];
+/** Clases que son una foto (no PDF ni Excel). */
+const PHOTO_KINDS: TransferDocKind[] = ["cargo", "photo"];
 const isTransferFilePath = (path: string, transferId: string) =>
   new RegExp(`^${transferId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(pdf|jpg|png|webp|xlsx)$`).test(path);
+/** ¿Ese tipo de archivo sirve para esa clase de documento? Fotos: solo imagen; comprobante: foto o PDF. */
+const fits = (kind: TransferDocKind, contentType: string) => {
+  const type = IMPORT_FILE_TYPES[contentType];
+  return !!type && (!PHOTO_KINDS.includes(kind) || type.photo) && (kind !== "cost" || type.photo || type.ext === "pdf");
+};
+const wrongFile = (kind: TransferDocKind) =>
+  PHOTO_KINDS.includes(kind) ? "La foto debe ser JPG, PNG o WEBP de hasta 25 MB." : kind === "cost" ? "El comprobante debe ser una foto o un PDF de hasta 25 MB." : "Solo PDF, fotos o Excel de hasta 25 MB.";
+/** La foto de la llegada es evidencia de la bodega que recibe: quien despacha no la sube ni la borra. */
+const NOT_YOURS = "Esa clase de documento no la sube quien despacha.";
 
+/** Prepara la subida de un documento (enlace firmado de Storage). `kind` "cost": el comprobante de un costo. */
 export async function startTransferUpload(transferId: string, kind: string, filename: string, type: string, size: number): Promise<Result<{ path: string; url: string; type: string }>> {
-  const auth = await authorizeAction("imports");
-  if (!auth.ok) return auth;
-  if (!DOC_KINDS.includes(kind)) return { ok: false, msg: "Tipo de documento no válido." };
-  const t = await transferOf(String(transferId ?? ""));
-  if (!t) return { ok: false, msg: GONE };
+  if (!isTransferDocKind(kind)) return { ok: false, msg: "Tipo de documento no válido." };
+  const g = await gate(String(transferId ?? ""));
+  if (!g.ok) return g;
+  if (!g.full && kind === "photo") return { ok: false, msg: NOT_YOURS };
   const name = String(filename ?? "").slice(0, 200);
-  const problem = importFileProblem(String(type ?? ""), name, Number(size), kind === "photo");
+  const problem = importFileProblem(String(type ?? ""), name, Number(size), PHOTO_KINDS.includes(kind));
   if (problem) return { ok: false, msg: problem };
   const ct = importFileType(String(type ?? ""), name)!;
+  if (!fits(kind, ct)) return { ok: false, msg: wrongFile(kind) };
   try {
-    return { ok: true, type: ct, ...(await signedTransferUpload(t.id, IMPORT_FILE_TYPES[ct].ext)) };
+    return { ok: true, type: ct, ...(await signedTransferUpload(g.t.id, IMPORT_FILE_TYPES[ct].ext)) };
   } catch {
     return { ok: false, msg: "No se pudo preparar la subida. Inténtalo de nuevo." };
   }
 }
 
-/** Registra un documento ya subido; toma tipo y tamaño de Storage. */
-export async function registerTransferDocument(transferId: string, path: string, kind: string, filename: string): Promise<Result<{ id: string }>> {
-  const auth = await authorizeAction("imports");
-  if (!auth.ok) return auth;
-  if (!DOC_KINDS.includes(kind)) return { ok: false, msg: "Tipo de documento no válido." };
-  const t = await transferOf(String(transferId ?? ""));
-  if (!t) return { ok: false, msg: GONE };
-  if (!isTransferFilePath(String(path ?? ""), t.id)) return { ok: false, msg: "Ruta de archivo no válida." };
+/** Registra un archivo ya subido a Storage como documento del traslado; toma tipo y tamaño de Storage. */
+async function saveDocument(transferId: string, path: string, kind: TransferDocKind, filename: string, userId: string): Promise<Result<{ id: string }>> {
+  if (!isTransferFilePath(path, transferId)) return { ok: false, msg: "Ruta de archivo no válida." };
   const info = await storedTransferFile(path);
   if (!info) return { ok: false, msg: "El archivo no llegó a guardarse; vuelve a subirlo." };
-  if (!IMPORT_FILE_TYPES[info.contentType] || info.size > MAX_IMPORT_FILE_BYTES) {
+  // un archivo es un documento: no se registra dos veces (borrar uno dejaría al otro sin archivo)
+  const { data: used } = await db().from("transfer_documents").select("id").eq("storage_path", path).limit(1);
+  if ((used ?? []).length) return { ok: false, msg: "Ese archivo ya está registrado: súbelo de nuevo." };
+  if (!fits(kind, info.contentType) || info.size > MAX_IMPORT_FILE_BYTES) {
     await removeTransferFiles([path]).catch(() => {});
-    return { ok: false, msg: "Solo PDF, fotos o Excel de hasta 25 MB." };
+    return { ok: false, msg: wrongFile(kind) };
   }
   const { data, error } = await db()
     .from("transfer_documents")
-    .insert({ transfer_id: t.id, kind, storage_path: path, filename: String(filename ?? "").slice(0, 200) || null, content_type: info.contentType, size_bytes: info.size, uploaded_by: auth.user.id, created_at: new Date().toISOString() })
+    .insert({ transfer_id: transferId, kind, storage_path: path, filename: String(filename ?? "").slice(0, 200) || null, content_type: info.contentType, size_bytes: info.size, uploaded_by: userId, created_at: new Date().toISOString() })
     .select("id")
     .single();
   if (error || !data) {
     await removeTransferFiles([path]).catch(() => {});
     return { ok: false, msg: missingTable(error ?? {}) ? NO_TABLE : `No se pudo guardar: ${error?.message ?? "sin respuesta"}` };
   }
-  await logEvent(t.id, auth.user.id, `${kind === "manifest" ? "Manifiesto" : kind === "photo" ? "Foto" : "Documento"} subido: ${filename}`);
-  revalidatePath(`/imports/transfers/${t.id}`);
-  revalidatePath("/imports/transfers");
   return { ok: true, id: (data as { id: string }).id };
 }
 
+/** Registra un documento ya subido (manifiesto, foto de la carga…). */
+export async function registerTransferDocument(transferId: string, path: string, kind: string, filename: string): Promise<Result<{ id: string }>> {
+  if (!isTransferDocKind(kind) || !UPLOAD_KINDS.includes(kind)) return { ok: false, msg: "Tipo de documento no válido." };
+  const g = await gate(String(transferId ?? ""));
+  if (!g.ok) return g;
+  if (!g.full && kind === "photo") return { ok: false, msg: NOT_YOURS };
+  const doc = await saveDocument(g.t.id, String(path ?? ""), kind, String(filename ?? ""), g.user.id);
+  if (!doc.ok) return doc;
+  await logEvent(g.t.id, g.user.id, `${transferDocLabel(kind)}: se subió ${String(filename ?? "").slice(0, 200) || "un archivo"}`);
+  done(g.t.id, "");
+  return doc;
+}
+
 export async function removeTransferDocument(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await actor();
   if (!auth.ok) return auth;
   const id = field(form, "doc_id");
   if (!UUID.test(id)) return fail("Ese documento ya no existe.");
-  const { data } = await db().from("transfer_documents").select("transfer_id, storage_path, filename").eq("id", id).maybeSingle();
-  const doc = data as { transfer_id: string; storage_path: string; filename: string | null } | null;
+  const { data } = await db().from("transfer_documents").select("transfer_id, kind, storage_path, filename").eq("id", id).maybeSingle();
+  const doc = data as { transfer_id: string; kind: string; storage_path: string; filename: string | null } | null;
   if (!doc) return fail("Ese documento ya no existe.");
+  const g = await gate(doc.transfer_id);
+  if (!g.ok) return g;
+  if (!g.full && doc.kind === "photo") return fail(NOT_YOURS);
+  if (doc.kind === "cost") {
+    // el comprobante se va con su costo; suelto solo se borra si ya no es de ninguno
+    const { data: costs } = await db().from("transfer_costs").select("id").eq("document_id", id).limit(1);
+    if ((costs ?? []).length) return fail("Ese comprobante es de un costo: quita el costo y se borra con él.");
+  }
   const { error } = await db().from("transfer_documents").delete().eq("id", id);
   if (error) return dbError("No se pudo quitar", error);
   await removeTransferFiles([doc.storage_path]).catch(() => {});
-  await logEvent(doc.transfer_id, auth.user.id, `Documento quitado: ${doc.filename ?? ""}`);
+  await logEvent(doc.transfer_id, g.user.id, `${transferDocLabel(doc.kind)}: se quitó ${doc.filename ?? "un archivo"}`);
   return done(doc.transfer_id, "Documento quitado.");
 }
 
@@ -435,20 +542,24 @@ export async function removeTransferDocument(_prev: TransferFormState, form: For
  * cantidad (no más de lo que falta). Queda "Preparando" con esos productos.
  */
 export async function buildTransfer(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
-  const auth = await authorizeAction("imports");
+  const auth = await actor();
   if (!auth.ok) return auth;
+  const { full } = auth;
   const points = await listPoints();
   const h = cleanHeader({ origin_id: field(form, "origin_id"), dest_country: field(form, "dest_country"), carrier: field(form, "carrier"), notes: "" }, points);
   if (!h.ok) return fail(h.msg);
+  // quien despacha arma solo desde su bodega y con lo que sale de ahí; no cambia la clase del producto
+  if (!full && !dispatchesFrom(auth.user, h.row.origin_id)) return fail("Esa bodega de origen no está asignada a tu usuario.");
   const transfers = await listTransfers();
-  const pending = (await listPending(transfers, points)).filter((p) => p.country === h.row.dest_country);
+  const all = (await listPending(transfers, points)).filter((p) => p.country === h.row.dest_country);
+  const pending = full ? all : pendingFromOrigins(all, points, [h.row.origin_id]);
   const chosen = form.getAll("source").map(String);
   if (!chosen.length) return fail("Marca al menos un producto.");
   const lines: Omit<TransferItem, "id" | "transfer_id" | "received_qty" | "damaged_qty" | "received_note">[] = [];
   for (const [n, source] of chosen.entries()) {
     const p = pending.find((x) => x.source === source);
     if (!p) return fail("Algo de lo marcado ya no está por enviar. Recarga la página.");
-    const kind = field(form, `kind_${source}`) || p.kind;
+    const kind = (full && field(form, `kind_${source}`)) || p.kind;
     const c = cleanLine({ dest_id: field(form, `dest_${source}`) || p.dest_id || "", kind: isItemKind(kind) ? kind : p.kind, name: p.product, qty: field(form, `qty_${source}`) }, {
       points, origin_id: h.row.origin_id, country: h.row.dest_country,
     });
@@ -465,7 +576,8 @@ export async function buildTransfer(_prev: TransferFormState, form: FormData): P
   }
   await logEvent(res.id, auth.user.id, `Traslado armado desde "Por enviar" con ${lines.length} ${lines.length === 1 ? "producto" : "productos"}`);
   revalidatePath("/imports/transfers");
-  redirect(`/imports/transfers/${res.id}`);
+  revalidatePath("/envios");
+  redirect(full ? `/imports/transfers/${res.id}` : `/envios/${res.id}`);
 }
 
 /** Dar un reparto por enviado sin traslado (se mandó por fuera o ya no se manda): sale de "Por enviar". */

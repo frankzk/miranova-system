@@ -6,10 +6,12 @@ import { registerTransferDocument, startTransferUpload, transferProductVariants 
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
 import { MONEY_CURRENCIES } from "@/lib/money";
-import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type TransferPoint } from "@/lib/transfers";
+import { putSigned, shrinkPhoto } from "@/lib/client-upload";
+import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, shipBlock, TRANSFER_DOC_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type ShipCheck, type TransferPoint } from "@/lib/transfers";
 import { WAREHOUSES } from "@/lib/warehouses";
 import { IconUpload } from "./icons";
 import { CatalogPicker, type Choice } from "./import-forms";
+import { ShipChecklist } from "./ship-checklist";
 import { useSheet } from "./side-sheet";
 import { StickyForm } from "./sticky-form";
 import { SubmitButton } from "./submit-button";
@@ -35,13 +37,25 @@ function useCloseOnOk(state: State) {
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tegucigalpa" }).format(new Date());
 
-/** Sube un archivo al enlace firmado de Storage (mismo formato que los documentos de importaciones). */
-async function put(url: string, file: File, type: string): Promise<void> {
-  const body = new FormData();
-  body.append("cacheControl", "3600");
-  body.append("", file.type === type ? file : new File([file], file.name, { type }));
-  const res = await fetch(url, { method: "PUT", body, headers: { "x-upsert": "false" } });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+/** Clases de documento que son una foto (no PDF ni Excel). */
+const PHOTO_KINDS = ["cargo", "photo"];
+
+/**
+ * Sube un archivo de un traslado a Storage y devuelve su ruta; registrarlo como documento (o con su costo) va
+ * aparte. Las fotos de la carga, de la llegada y de un comprobante se achican antes; el manifiesto va tal cual.
+ */
+export async function uploadTransferFile(transferId: string, kind: string, original: File): Promise<{ ok: true; path: string; name: string } | { ok: false; msg: string }> {
+  const problem = importFileProblem(original.type, original.name, original.size, PHOTO_KINDS.includes(kind));
+  if (problem) return { ok: false, msg: `${original.name}: ${problem}` };
+  try {
+    const file = PHOTO_KINDS.includes(kind) || kind === "cost" ? await shrinkPhoto(original) : original;
+    const start = await startTransferUpload(transferId, kind, file.name, file.type, file.size);
+    if (!start.ok) return start;
+    await putSigned(start.url, file, start.type);
+    return { ok: true, path: start.path, name: file.name };
+  } catch {
+    return { ok: false, msg: `${original.name}: no se pudo subir. Revisa tu conexión e inténtalo de nuevo.` };
+  }
 }
 
 // ─── Traslado ───
@@ -54,7 +68,7 @@ export type TransferHeader = {
 function HeaderFields({ v, points, countries, locked }: { v: TransferHeader; points: TransferPoint[]; countries: Country[]; locked: boolean }) {
   const origins = points.filter((p) => p.active && p.is_origin);
   const destCountries = countries.filter((c) => points.some((p) => p.active && p.is_destination && p.country === c.code));
-  // ya salió: la fecha es obligatoria; si es nuevo o se está preparando, se pone solo si ya salió
+  // la fecha de salida solo se corrige cuando ya salió: sale con "Marcar como enviado", que revisa el candado
   const shipped = v.status === "transit" || v.status === "arrived" || (v.status === "cancelled" && !!v.shipped_at);
   return (
     <div className="im-grid">
@@ -87,19 +101,14 @@ function HeaderFields({ v, points, countries, locked }: { v: TransferHeader; poi
         <span>N.º de manifiesto o guía <span className="hint">opcional</span></span>
         <input className="input" name="reference" defaultValue={v.reference ?? ""} maxLength={80} spellCheck={false} />
       </label>
-      {shipped ? (
+      {shipped && (
         <label className="field">
           <span>Salió el</span>
           <input className="input" type="date" name="shipped_at" defaultValue={v.shipped_at ?? ""} max={today()} required={v.status !== "cancelled"} />
         </label>
-      ) : v.status !== "cancelled" && (
-        <label className="field">
-          <span>Fecha de salida <span className="hint">si ya salió</span></span>
-          <input className="input" type="date" name="shipped_at" defaultValue="" max={today()} />
-        </label>
       )}
       <label className="field">
-        <span>Llegada estimada <span className="hint">opcional</span></span>
+        <span>Llegada estimada {!shipped && <span className="hint">obligatoria para enviarlo</span>}</span>
         <input className="input" type="date" name="eta" defaultValue={v.eta ?? ""} />
       </label>
       <label className="field wide">
@@ -115,7 +124,7 @@ export function NewTransferForm({ action, points, countries }: { action: Action;
   return (
     <StickyForm state={state} action={run} className="im-form">
       <HeaderFields v={{}} points={points} countries={countries} locked={false} />
-      <p className="hint">Con fecha de salida queda “En camino”; sin ella, “Preparando” hasta que lo marques como enviado.</p>
+      <p className="hint">Queda “Preparando”. Para marcarlo como enviado hacen falta el manifiesto, la foto de la carga, el costo con su comprobante y la fecha estimada de llegada.</p>
       <Msg state={state} />
       <SubmitButton className="btn btn-primary" pending="Creando…">Crear traslado</SubmitButton>
     </StickyForm>
@@ -135,21 +144,42 @@ export function TransferHeaderForm({ action, v, points, countries, hasItems }: {
   );
 }
 
-/** Una línea de lo que costó el traslado (flete, trámite de frontera…): nombre, monto y moneda. */
-export function TransferCostForm({ action, transferId, defaultCurrency = "USD" }: { action: Action; transferId: string; defaultCurrency?: string }) {
+/**
+ * Una línea de lo que costó el traslado (flete, trámite de frontera…): nombre, monto, moneda y su comprobante
+ * (foto o PDF). El comprobante se sube primero y se registra junto con el costo. `receiptRequired`: quien
+ * despacha no puede cargar un costo sin él.
+ */
+export function TransferCostForm({ action, transferId, defaultCurrency = "USD", receiptRequired = false, defaultLabel = "" }: {
+  action: Action; transferId: string; defaultCurrency?: string; receiptRequired?: boolean; defaultLabel?: string;
+}) {
   const [state, run] = useActionState(action, null);
   const [n, setN] = useState(0);
+  const [doc, setDoc] = useState<{ path: string; name: string } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [upErr, setUpErr] = useState<string | null>(null);
   // al guardar se vacía para cargar la siguiente línea
   useEffect(() => {
-    if (state?.ok) setN((x) => x + 1);
+    if (!state?.ok) return;
+    setN((x) => x + 1);
+    setDoc(null);
   }, [state]);
+  async function upload(file: File) {
+    setUpErr(null);
+    setUploading(true);
+    const r = await uploadTransferFile(transferId, "cost", file);
+    setUploading(false);
+    if (!r.ok) return setUpErr(r.msg);
+    setDoc({ path: r.path, name: file.name });
+  }
   return (
     <StickyForm key={n} state={state} action={run} className="im-form tr-cost-form">
       <input type="hidden" name="id" value={transferId} />
+      <input type="hidden" name="doc_path" value={doc?.path ?? ""} />
+      <input type="hidden" name="doc_name" value={doc?.name ?? ""} />
       <div className="tr-cost-grid">
         <label className="field">
           <span>Concepto</span>
-          <input className="input" name="label" maxLength={80} required autoComplete="off" placeholder="Flete, trámite de frontera…" />
+          <input className="input" name="label" maxLength={80} required autoComplete="off" defaultValue={defaultLabel} placeholder="Flete, trámite de frontera…" />
         </label>
         <label className="field">
           <span>Monto</span>
@@ -162,30 +192,53 @@ export function TransferCostForm({ action, transferId, defaultCurrency = "USD" }
           </select>
         </label>
       </div>
+      <div className="field tr-cost-doc">
+        <span>Comprobante <span className="hint">foto o PDF · {receiptRequired ? "obligatorio" : "hace falta para poder enviarlo"}</span></span>
+        <label className="btn btn-sm im-file" data-done={doc ? true : undefined}>
+          <IconUpload /> {uploading ? "Subiendo…" : doc ? doc.name : "Subir comprobante"}
+          <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden disabled={uploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+        </label>
+        {upErr && <p className="im-msg" data-ok="false" role="alert">{upErr}</p>}
+      </div>
       <Msg state={state} />
-      <SubmitButton className="btn" pending="Guardando…">Agregar costo</SubmitButton>
+      <SubmitButton className="btn" pending="Guardando…" disabled={uploading || (receiptRequired && !doc)}>Agregar costo</SubmitButton>
     </StickyForm>
   );
 }
 
-/** Marcar como enviado: fecha de salida (hoy por defecto), estimada de llegada, quién lo lleva y el manifiesto. */
-export function ShipForm({ action, id, carrier, reference, eta }: { action: Action; id: string; carrier: string | null; reference: string | null; eta: string | null }) {
+/**
+ * Marcar como enviado: fecha de salida (hoy por defecto), estimada de llegada, quién lo lleva y el n.º de
+ * manifiesto. Arriba va el candado: mientras falte algo (manifiesto, foto de la carga, costo con comprobante)
+ * no se puede enviar; el servidor lo vuelve a revisar.
+ */
+export function ShipForm({ action, id, carrier, reference, eta, checks, comment = false }: {
+  action: Action; id: string; carrier: string | null; reference: string | null; eta: string | null;
+  /** El candado sin la fecha estimada (esa se escribe aquí). */
+  checks: ShipCheck[];
+  /** Con campo de comentario (para quien lo despacha). */
+  comment?: boolean;
+}) {
   const [state, run] = useActionState(action, null);
+  const [out, setOut] = useState(today());
   useCloseOnOk(state);
+  const pending = checks.filter((c) => c.id !== "eta");
+  const block = shipBlock(pending);
   return (
     <StickyForm state={state} action={run} className="im-form">
       <input type="hidden" name="id" value={id} />
+      <ShipChecklist checks={pending} />
+      {block && <p className="im-msg" data-ok="false" role="status">{block}</p>}
       <div className="im-grid">
         <label className="field">
           <span>Salió el</span>
-          <input className="input" type="date" name="shipped_at" defaultValue={today()} max={today()} required />
+          <input className="input" type="date" name="shipped_at" value={out} onChange={(e) => setOut(e.target.value)} max={today()} required />
         </label>
         <label className="field">
           <span>Llegada estimada</span>
-          <input className="input" type="date" name="eta" defaultValue={eta ?? ""} />
+          <input className="input" type="date" name="eta" defaultValue={eta ?? ""} min={out || undefined} required />
         </label>
         <label className="field">
-          <span>Lo lleva</span>
+          <span>Lo lleva <span className="hint">opcional</span></span>
           <input className="input" name="carrier" list="tr-carriers-ship" defaultValue={carrier ?? ""} maxLength={60} placeholder="Boxful, Moi…" />
           <datalist id="tr-carriers-ship">{CARRIERS.map((c) => <option key={c} value={c} />)}</datalist>
         </label>
@@ -193,9 +246,15 @@ export function ShipForm({ action, id, carrier, reference, eta }: { action: Acti
           <span>N.º de manifiesto o guía <span className="hint">opcional</span></span>
           <input className="input" name="reference" defaultValue={reference ?? ""} maxLength={80} spellCheck={false} />
         </label>
+        {comment && (
+          <label className="field wide">
+            <span>Comentario <span className="hint">opcional</span></span>
+            <input className="input" name="note" maxLength={500} placeholder="Cuántas cajas van, quién lo recibe…" />
+          </label>
+        )}
       </div>
       <Msg state={state} />
-      <SubmitButton className="btn btn-primary" pending="Guardando…">Marcar como enviado</SubmitButton>
+      <SubmitButton className="btn btn-primary" pending="Guardando…" disabled={!!block}>Marcar como enviado</SubmitButton>
     </StickyForm>
   );
 }
@@ -433,35 +492,31 @@ export function ArrivalForm({ action, transferId, destId, lines, arrivedAt, note
 
 // ─── Documentos ───
 
-const DOC_KINDS = [
-  { id: "manifest", label: "Manifiesto" },
-  { id: "photo", label: "Foto de la llegada" },
-  { id: "other", label: "Otro documento" },
-];
+// el comprobante de un costo se sube con su costo, no suelto
+const DOC_KINDS = TRANSFER_DOC_KINDS.filter((k) => k.id !== "cost");
 
-export function TransferDocUpload({ transferId }: { transferId: string }) {
+/**
+ * Subir documentos del traslado. `kinds` limita las clases que se ofrecen (por defecto, todas menos el
+ * comprobante de costo); con una sola no se muestra el selector.
+ */
+export function TransferDocUpload({ transferId, kinds, label = "Subir archivos" }: { transferId: string; kinds?: readonly string[]; label?: string }) {
   const router = useRouter();
-  const [kind, setKind] = useState("manifest");
+  const options = kinds ? DOC_KINDS.filter((k) => kinds.includes(k.id)) : DOC_KINDS;
+  const [kind, setKind] = useState<string>(options[0]?.id ?? "manifest");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<State>(null);
+  const photo = PHOTO_KINDS.includes(kind);
   async function send(files: File[]) {
     if (!files.length || busy) return;
     setBusy(true);
     setMsg(null);
     let ok = 0;
     for (const f of files.slice(0, 10)) {
-      const problem = importFileProblem(f.type, f.name, f.size, kind === "photo");
-      if (problem) { setMsg({ ok: false, msg: `${f.name}: ${problem}` }); continue; }
-      try {
-        const start = await startTransferUpload(transferId, kind, f.name, f.type, f.size);
-        if (!start.ok) { setMsg({ ok: false, msg: start.msg }); continue; }
-        await put(start.url, f, start.type);
-        const reg = await registerTransferDocument(transferId, start.path, kind, f.name);
-        if (!reg.ok) { setMsg({ ok: false, msg: reg.msg }); continue; }
-        ok++;
-      } catch {
-        setMsg({ ok: false, msg: `${f.name}: no se pudo subir. Inténtalo de nuevo.` });
-      }
+      const up = await uploadTransferFile(transferId, kind, f);
+      if (!up.ok) { setMsg({ ok: false, msg: up.msg }); continue; }
+      const reg = await registerTransferDocument(transferId, up.path, kind, f.name).catch(() => ({ ok: false as const, msg: `${f.name}: no se pudo guardar. Inténtalo de nuevo.` }));
+      if (!reg.ok) { setMsg({ ok: false, msg: reg.msg }); continue; }
+      ok++;
     }
     setBusy(false);
     if (ok) {
@@ -471,14 +526,16 @@ export function TransferDocUpload({ transferId }: { transferId: string }) {
   }
   return (
     <div className="im-docup">
-      <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Tipo de documento">
-        {DOC_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-      </select>
+      {options.length > 1 && (
+        <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Tipo de documento">
+          {options.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+        </select>
+      )}
       <label className="btn">
-        <IconUpload /> {busy ? "Subiendo…" : "Subir archivos"}
-        <input type="file" accept={kind === "photo" ? "image/jpeg,image/png,image/webp" : IMPORT_FILE_ACCEPT} multiple hidden disabled={busy} onChange={(e) => { send(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+        <IconUpload /> {busy ? "Subiendo…" : label}
+        <input type="file" accept={photo ? "image/jpeg,image/png,image/webp" : IMPORT_FILE_ACCEPT} multiple hidden disabled={busy} onChange={(e) => { send(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
       </label>
-      <span className="hint">{kind === "photo" ? "JPG, PNG o WEBP, hasta 25 MB" : "PDF, fotos o Excel, hasta 25 MB"}</span>
+      <span className="hint">{photo ? "JPG, PNG o WEBP, hasta 25 MB" : "PDF, fotos o Excel, hasta 25 MB"}</span>
       <Msg state={msg} />
     </div>
   );
@@ -577,7 +634,7 @@ export function BuildTransferForm({ action, country, countryName, rows, points }
       <SubmitButton className="btn btn-primary" pending="Armando…" disabled={!chosen.length}>
         Armar traslado a {countryName} ({chosen.length} {chosen.length === 1 ? "producto" : "productos"})
       </SubmitButton>
-      <p className="muted im-small">Queda &ldquo;Preparando&rdquo;: después puedes agregar o quitar productos, subir el manifiesto y marcarlo como enviado.</p>
+      <p className="muted im-small">Queda &ldquo;Preparando&rdquo;: después puedes agregar o quitar productos. Para marcarlo como enviado hacen falta el manifiesto, la foto de la carga, el costo con su comprobante y la fecha estimada de llegada.</p>
     </StickyForm>
   );
 }

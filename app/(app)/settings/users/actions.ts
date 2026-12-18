@@ -46,15 +46,20 @@ function merge(actor: { is_owner: boolean; permissions: readonly string[] }, req
 }
 
 /**
- * Bodegas marcadas para un usuario con permiso de Bodega (casillas "point"): solo bodegas de destino que
- * existen, fuera de Guatemala (de ahí salen los traslados). Sin el permiso no se guarda ninguna; con él, hace falta al menos una.
+ * Bodegas marcadas para un externo (casillas "point"). Con el permiso de Bodega: bodegas de destino fuera de
+ * Guatemala (de ahí salen los traslados), donde registra las llegadas. Con el de Envíos: bodegas de origen,
+ * desde donde despacha. Sin ninguno de los dos no se guarda ninguna; con uno, hace falta al menos una.
  */
 async function bodegaPoints(form: FormData, permissions: readonly Permission[], isOwner: boolean): Promise<{ ok: true; ids: string[] } | { ok: false; msg: string }> {
-  if (isOwner || !permissions.includes("bodega")) return { ok: true, ids: [] };
+  const role = isOwner ? null : permissions.includes("bodega") ? "bodega" : permissions.includes("envios") ? "envios" : null;
+  if (!role) return { ok: true, ids: [] };
   const asked = [...new Set(form.getAll("point").map(String).filter((v) => UUID.test(v)))];
-  const valid = new Set((await listPoints()).filter((p) => p.is_destination && p.country !== HUB_COUNTRY).map((p) => p.id));
+  const points = await listPoints();
+  const valid = new Set((role === "bodega" ? points.filter((p) => p.is_destination && p.country !== HUB_COUNTRY) : points.filter((p) => p.is_origin)).map((p) => p.id));
   const ids = asked.filter((id) => valid.has(id));
-  if (!ids.length) return { ok: false, msg: "Con el permiso de Bodega, elige al menos una bodega donde registra las llegadas." };
+  if (!ids.length) {
+    return { ok: false, msg: role === "bodega" ? "Con el permiso de Bodega, elige al menos una bodega donde registra las llegadas." : "Con el permiso de Envíos, elige al menos una bodega de origen desde donde despacha." };
+  }
   return { ok: true, ids };
 }
 

@@ -102,6 +102,16 @@
 .tr-cost .panel-head .aside b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .tr-cost .im-list .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tr-cost-note { margin: -4px 0 14px; font-size: var(--t-xs); color: var(--ink-3); }
+.tr-cost-doc { margin: 12px 0 0; }
+.tr-cost-doc .im-file { align-self: flex-start; }
+.tr-cost-doc .im-file[data-done] { border-color: #b5e3cd; background: var(--success-bg); color: var(--success); }
+.tr-receipt { margin-left: 6px; font-size: var(--t-xs); font-weight: 550; color: var(--accent-ink); white-space: nowrap; }
+.tr-cost .im-list .pill { margin-left: 6px; }
+
+/* candado de envío */
+.tr-lock { margin-bottom: 16px; }
+.tr-lock-note { margin: 12px 0 0; font-size: var(--t-xs); color: var(--ink-3); }
+.im-form .ship-checks { margin-bottom: 2px; }
 .tr-cost-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .tr-cost-grid .field { margin: 0; }
 @media (max-width: 640px) {

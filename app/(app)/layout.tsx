@@ -1,6 +1,6 @@
 import { AppFrame, type SideAccount } from "@/components/app-frame";
 import { requireUser } from "@/lib/auth";
-import { can, isExternal, permissionFlags } from "@/lib/permissions";
+import { can, homeFor, isExternal, permissionFlags } from "@/lib/permissions";
 import { listAccounts } from "@/lib/accounts";
 import { fmtAgo } from "@/lib/format";
 import { getScope } from "@/lib/scope";
@@ -48,6 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       user={{ name: user.name, username: user.username }}
       locked={user.must_change_password}
       external={external}
+      home={homeFor(user)}
     >
       {children}
     </AppFrame>

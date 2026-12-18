@@ -192,7 +192,11 @@ export function totals(items: readonly Pick<TransferItem, "qty" | "received_qty"
 // ─── Costo del traslado ───
 
 /** Una línea de lo que costó el traslado (flete, trámite de frontera…), en su moneda. */
-export type TransferCost = { id: string; transfer_id: string; label: string; amount: number; currency: MoneyCurrency; created_at: string };
+export type TransferCost = {
+  id: string; transfer_id: string; label: string; amount: number; currency: MoneyCurrency; created_at: string;
+  /** Su comprobante (un documento "cost" del mismo traslado), o null si se cargó sin él. */
+  document_id?: string | null;
+};
 
 /**
  * Unidades entre las que se reparte el costo: las buenas de lo ya contado en destino y, de lo que
@@ -270,6 +274,65 @@ export function statusAfterArrivals(t: Pick<TransferFull, "items" | "arrivals" |
   if (t.status === "cancelled" || t.status === "preparing") return t.status;
   const dests = new Set(t.items.map((i) => i.dest_id));
   return dests.size > 0 && [...dests].every((d) => t.arrivals.some((a) => a.dest_id === d)) ? "arrived" : "transit";
+}
+
+// ─── Documentos y candado de envío ───
+
+/**
+ * Clases de documento de un traslado. "cargo" es la foto de la carga al salir; "cost", el comprobante de un
+ * costo (se sube junto con el costo); "photo", la evidencia que sube cada bodega al recibir.
+ */
+export const TRANSFER_DOC_KINDS = [
+  { id: "manifest", label: "Manifiesto" },
+  { id: "cargo", label: "Foto de la carga" },
+  { id: "cost", label: "Comprobante de costo" },
+  { id: "photo", label: "Foto de la llegada" },
+  { id: "other", label: "Otro documento" },
+] as const;
+export type TransferDocKind = (typeof TRANSFER_DOC_KINDS)[number]["id"];
+export const isTransferDocKind = (v: unknown): v is TransferDocKind => TRANSFER_DOC_KINDS.some((k) => k.id === v);
+export const transferDocLabel = (kind: string) => TRANSFER_DOC_KINDS.find((k) => k.id === kind)?.label ?? "Documento";
+
+export type ShipCheckId = "items" | "manifest" | "cargo" | "cost" | "eta";
+export type ShipCheck = {
+  id: ShipCheckId;
+  label: string;
+  ok: boolean;
+  /** Cómo se dice lo que falta dentro de una frase: "el manifiesto". */
+  missing: string;
+};
+
+/**
+ * Candado de envío: lo que tiene que estar para marcar un traslado como enviado. Vale para todos (también
+ * dueños y gerencia): productos, manifiesto, foto de la carga, lo que costó con su comprobante y la fecha
+ * estimada de llegada. Un costo cuenta si tiene monto y su comprobante sigue entre los documentos.
+ */
+export function shipChecklist(t: {
+  items: number;
+  documents: readonly { id: string; kind: string }[];
+  costs: readonly Pick<TransferCost, "amount" | "document_id">[];
+  eta: string | null;
+}): ShipCheck[] {
+  const has = (kind: TransferDocKind) => t.documents.some((d) => d.kind === kind);
+  const receipts = new Set(t.documents.filter((d) => d.kind === "cost").map((d) => d.id));
+  const costed = t.costs.some((c) => c.amount > 0 && !!c.document_id && receipts.has(c.document_id));
+  return [
+    { id: "items", label: "Productos", ok: t.items > 0, missing: "agregar los productos" },
+    { id: "manifest", label: "Manifiesto", ok: has("manifest"), missing: "el manifiesto" },
+    { id: "cargo", label: "Foto de la carga", ok: has("cargo"), missing: "la foto de la carga" },
+    { id: "cost", label: "Costo con comprobante", ok: costed, missing: t.costs.length ? "el comprobante del costo" : "el costo del traslado con su comprobante" },
+    { id: "eta", label: "Fecha estimada de llegada", ok: !!t.eta && isDay(t.eta), missing: "la fecha estimada de llegada" },
+  ];
+}
+
+export const shipReady = (checks: readonly ShipCheck[]) => checks.every((c) => c.ok);
+
+/** "Para enviarlo falta el manifiesto, la foto de la carga y la fecha estimada de llegada." (null: está completo). */
+export function shipBlock(checks: readonly ShipCheck[]): string | null {
+  const missing = checks.filter((c) => !c.ok).map((c) => c.missing);
+  if (!missing.length) return null;
+  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} y ${missing.at(-1)}`;
+  return `Para enviarlo falta ${list}.`;
 }
 
 // ─── Demoras ───
@@ -444,6 +507,20 @@ export type PendingRow = {
 };
 
 export const requestSource = (requestId: string, product: string, country: string) => `req:${requestId}:${norm(product)}:${country}`;
+
+/**
+ * De dónde sale un reparto, dicho para quien lo despacha (un externo): sin el nombre de la tienda que lo pidió
+ * ni la cuenta a la que va. "Solicitud" o "Laboratorio Maya".
+ */
+export const publicPendingFrom = (r: Pick<PendingRow, "source" | "from">) => (r.source.startsWith("req:") ? "Solicitud" : r.from.split(" · ")[0]);
+
+/** Los repartos que salen de estas bodegas de origen (según de dónde sale cada clase de producto a cada país). */
+export function pendingFromOrigins(pending: readonly PendingRow[], points: readonly TransferPoint[], originIds: readonly string[]): PendingRow[] {
+  return pending.filter((p) => {
+    const origin = defaultOrigin(points, p.kind, p.country);
+    return !!origin && originIds.includes(origin.id);
+  });
+}
 export const labSource = (labId: string, account: string) => `lab:${labId}:${account}`;
 
 /** "Maya" → "Laboratorio Maya"; "Laboratorios Maya" queda igual. */

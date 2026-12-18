@@ -1,0 +1,11 @@
+/* Candado de envío: lista de lo que hace falta para marcar un traslado como enviado */
+.ship-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ship-checks li {
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 6px; border-radius: 999px;
+  background: var(--warning-bg); color: var(--warning); font-size: var(--t-sm); font-weight: 550; line-height: 1.3;
+}
+.ship-checks li[data-ok] { background: var(--success-bg); color: var(--success); }
+.ship-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px dashed currentColor; }
+.ship-checks li[data-ok] .ship-mark { border: 0; background: var(--success-dot); color: #fff; }
+.ship-mark svg { width: 12px; height: 12px; }
+.ship-checks .ship-note { font-weight: 400; opacity: 0.9; }
