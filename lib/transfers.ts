@@ -146,6 +146,12 @@ export function dayLabel(d: string | null): string {
 
 // ─── Puntos y rutas ───
 
+/** ¿Es la bodega de un laboratorio? De origen y solo de maquilados (Altamira): de ahí sale lo que se produce. */
+export const isLabPoint = (p: Pick<TransferPoint, "is_origin" | "goods">) => p.is_origin && p.goods === "maquila";
+
+/** ¿Es una bodega donde alguien registra llegadas? De destino y que no sea la de un laboratorio. */
+export const isReceivingPoint = (p: Pick<TransferPoint, "is_destination" | "is_origin" | "goods">) => p.is_destination && !isLabPoint(p);
+
 /** ¿La bodega recibe esta clase de producto? */
 export const accepts = (p: Pick<TransferPoint, "goods">, kind: ItemKind) => p.goods === "both" || p.goods === kind;
 

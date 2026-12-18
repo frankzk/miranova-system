@@ -1,13 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { authorizeAction } from "@/lib/auth";
 import { todayIn } from "@/lib/format";
 import { cleanLabPurchase, isLabStatus, LAB_DESTINATIONS, labStatus, type LabFields } from "@/lib/lab-purchases";
 import { can } from "@/lib/permissions";
+import { defaultLabPoint, nextOrderCode } from "@/lib/production";
 import { db } from "@/lib/supabase";
+import { listPoints, removeTransferFiles } from "@/lib/transfers-data";
 
-// Compras › Laboratorios: crear, editar, cambiar de estado y borrar.
+// Compras › Laboratorios: crear, editar, cambiar de estado y borrar la orden de producción. Lo que pasa después
+// (ficha técnica, viabilidad, entregas y su recepción) está en app/(app)/produccion/actions.ts.
 
 export type LabFormState = { ok: boolean; msg: string } | null;
 
@@ -53,11 +57,29 @@ export async function saveLabPurchase(_prev: LabFormState, form: FormData): Prom
     if (error) return fail(`No se pudo guardar: ${error.message}`);
     if (!data?.length) return fail(GONE);
   } else {
-    const { error } = await db().from("lab_purchases").insert({ ...row, created_by: auth.user.id, created_at: now, updated_at: now });
-    if (error) return fail(`No se pudo guardar: ${error.message}`);
+    // una orden nueva lleva su código (OP-2026-001…) y el laboratorio que la produce; si dos se crean a la vez, se reintenta
+    const lab = defaultLabPoint(await listPoints().catch(() => []));
+    const year = new Date().getFullYear();
+    let created: string | null = null;
+    let last = "";
+    for (let attempt = 0; attempt < 3 && !created; attempt++) {
+      const { data: codes } = await db().from("lab_purchases").select("code");
+      const code = nextOrderCode(year, ((codes ?? []) as { code: string | null }[]).map((x) => x.code));
+      const { data, error } = await db().from("lab_purchases").insert({ ...row, code, lab_point_id: lab?.id ?? null, viability: "pending", created_by: auth.user.id, created_at: now, updated_at: now }).select("id").single();
+      if (!error && data) created = (data as { id: string }).id;
+      else if (error && !/duplicate|unique/i.test(error.message)) return fail(`No se pudo guardar: ${error.message}`);
+      else last = error?.message ?? "";
+    }
+    if (!created) return fail(`No se pudo guardar${last ? `: ${last}` : ""}. Inténtalo de nuevo.`);
+    await db().from("lab_events").insert({ purchase_id: created, note: "Orden creada", by_user: auth.user.id, at: now });
+    revalidatePath("/imports/labs");
+    // a su página: ahí se sube la ficha técnica, que es lo que hace falta para que el laboratorio la vea
+    redirect(`/imports/labs/${created}`);
   }
   revalidatePath("/imports/labs");
-  return { ok: true, msg: id ? "Guardado." : `Compra de ${c.row.product} guardada.` };
+  revalidatePath(`/imports/labs/${id}`);
+  revalidatePath("/produccion");
+  return { ok: true, msg: "Guardado." };
 }
 
 /** Cambio rápido de estado desde la lista; al pasar a "Llegó a bodega" sin fecha, se anota hoy. */
@@ -85,8 +107,16 @@ export async function deleteLabPurchase(_prev: LabFormState, form: FormData): Pr
   if (!auth.ok) return auth;
   const id = field(form, "id");
   if (!UUID.test(id)) return fail(GONE);
+  // con entregas ya registradas no se borra (se perderían lotes, fotos y conteos): se cancela
+  const { data: deliveries } = await db().from("lab_deliveries").select("id").eq("purchase_id", id).limit(1);
+  if ((deliveries ?? []).length) return fail("Ya tiene entregas registradas: cámbiala a Cancelada en vez de borrarla.");
+  const { data: docs } = await db().from("lab_documents").select("storage_path").eq("purchase_id", id);
   const { error } = await db().from("lab_purchases").delete().eq("id", id);
   if (error) return fail(`No se pudo borrar: ${error.message}`);
+  await db().from("lab_documents").delete().eq("purchase_id", id);
+  await db().from("lab_events").delete().eq("purchase_id", id);
+  await removeTransferFiles(((docs ?? []) as { storage_path: string }[]).map((d) => d.storage_path)).catch(() => {});
   revalidatePath("/imports/labs");
-  return { ok: true, msg: "Compra borrada." };
+  revalidatePath("/produccion");
+  return { ok: true, msg: "Orden borrada." };
 }

@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   { key: "imports_customs", label: "Importaciones: aduana", hint: "Ver las importaciones con lo pagado y sus costos, actualizar su estado de aduana y adjuntar documentos (guía, DUCA, impuestos y servicios). Sin precios de venta ni márgenes; sin laboratorios, traslados ni proveedores" },
   { key: "bodega", label: "Bodega (recibir traslados)", hint: "Para la persona de una bodega: solo ve los traslados que van a sus bodegas y registra su llegada con conteo y foto. Va solo: al marcarlo se quitan los demás permisos y no ve nada más del panel" },
   { key: "envios", label: "Envíos (armar y enviar traslados)", hint: "Para quien despacha desde una bodega de origen (por ejemplo, Boxful Guatemala): arma traslados con lo ya repartido, sube manifiesto, costo y foto de la carga, y los marca como enviados. Va solo: al marcarlo se quitan los demás permisos y no ve nada más del panel" },
+  { key: "laboratorio", label: "Laboratorio (producción)", hint: "Para el laboratorio que produce (Altamira): ve sus órdenes de producción con la ficha técnica y el reparto por país, sin tiendas ni precios, y registra cada entrega con lote, cajas y fotos. Va solo: al marcarlo se quitan los demás permisos y no ve nada más del panel" },
   { key: "requests", label: "Solicitudes", hint: "Lo que piden las tiendas (producto, cantidad y países): verlas, cargarlas y cambiar su estado" },
   { key: "opportunities", label: "Oportunidades", hint: "Lista de a quién contactar y qué proponerle" },
   { key: "money", label: "Dinero", hint: "Página Dinero y liquidaciones: lo pendiente de liquidar y lo ya liquidado" },
@@ -132,9 +133,10 @@ export const HOME = "/";
  * Permisos de externos (la persona de una bodega): quien solo tiene de estos no es del equipo, no ve Inicio ni
  * el resto del panel y entra directo a su sección.
  */
-export const EXTERNAL_PERMISSIONS: readonly Permission[] = ["bodega", "envios"];
+export const EXTERNAL_PERMISSIONS: readonly Permission[] = ["bodega", "envios", "laboratorio"];
 export const BODEGA_HOME = "/bodega";
 export const ENVIOS_HOME = "/envios";
+export const LAB_HOME = "/produccion";
 
 /** ¿Es un externo? Tiene permisos y todos son de externo (el dueño nunca lo es). */
 export function isExternal(u: Grantee | null | undefined): boolean {
@@ -142,7 +144,8 @@ export function isExternal(u: Grantee | null | undefined): boolean {
 }
 
 /** A dónde entra un usuario: el externo, a su sección; los demás, a Inicio. */
-export const homeFor = (u: Grantee | null | undefined) => (!isExternal(u) ? HOME : u!.permissions.includes("envios") ? ENVIOS_HOME : BODEGA_HOME);
+export const homeFor = (u: Grantee | null | undefined) =>
+  !isExternal(u) ? HOME : u!.permissions.includes("envios") ? ENVIOS_HOME : u!.permissions.includes("laboratorio") ? LAB_HOME : BODEGA_HOME;
 
 /**
  * ¿Registra llegadas en esa bodega? Con el permiso de Bodega y la bodega asignada. El dueño no: él usa
@@ -150,6 +153,11 @@ export const homeFor = (u: Grantee | null | undefined) => (!isExternal(u) ? HOME
  */
 export function receivesAt(u: (Grantee & { point_ids?: readonly string[] }) | null | undefined, pointId: string): boolean {
   return !!u && u.permissions.includes("bodega") && (u.point_ids ?? []).includes(pointId);
+}
+
+/** ¿Es de ese laboratorio? Con el permiso de Laboratorio y la bodega del laboratorio asignada. El dueño no: usa Compras. */
+export function producesAt(u: (Grantee & { point_ids?: readonly string[] }) | null | undefined, pointId: string | null | undefined): boolean {
+  return !!u && !!pointId && u.permissions.includes("laboratorio") && (u.point_ids ?? []).includes(pointId);
 }
 
 /**

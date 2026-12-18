@@ -6,7 +6,7 @@ import { db } from "./supabase";
 import { isWarehouse } from "./warehouses";
 import { isMoneyCurrency } from "./money";
 import {
-  isGoods, isItemKind, isLate, isTransferStatus, lateTransfers, pendingToSend, sentBySource, type LateTransfer, type PendingRow, type Transfer, type TransferArrival,
+  isGoods, isItemKind, isLate, isTransferStatus, lateTransfers, nextTransferCode, pendingToSend, sentBySource, type LateTransfer, type PendingRow, type Transfer, type TransferArrival,
   type TransferCost, type TransferFull, type TransferItem, type TransferPoint,
 } from "./transfers";
 
@@ -67,6 +67,24 @@ export async function listTransfers(): Promise<TransferFull[]> {
     items: itemsBy.get(r.id) ?? [],
     arrivals: arrivalsBy.get(r.id) ?? [],
   }));
+}
+
+/**
+ * Crea un traslado con el código que le toca del año (TR-2026-001…); si dos se crean a la vez, se reintenta.
+ * Devuelve el id y el código, o el error de la base.
+ */
+export async function insertTransferRow(row: Record<string, unknown>, by: string): Promise<{ id: string; code: string } | { error: { code?: string; message: string } }> {
+  const year = new Date().getFullYear();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: codes, error: readErr } = await db().from("transfers").select("code");
+    if (readErr) return { error: readErr };
+    const code = nextTransferCode(year, ((codes ?? []) as { code: string }[]).map((c) => c.code));
+    const now = new Date().toISOString();
+    const { data, error } = await db().from("transfers").insert({ ...row, code, created_by: by, created_at: now, updated_at: now }).select("id").single();
+    if (!error && data) return { id: (data as { id: string }).id, code };
+    if (error && !/duplicate|unique/i.test(error.message)) return { error };
+  }
+  return { error: { message: "No se pudo crear el traslado. Inténtalo de nuevo." } };
 }
 
 /**
