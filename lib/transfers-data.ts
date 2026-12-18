@@ -33,7 +33,7 @@ export async function listPoints(): Promise<TransferPoint[]> {
   }));
 }
 
-const toItem = (i: TransferItem): TransferItem => ({
+export const toItem = (i: TransferItem): TransferItem => ({
   ...i,
   kind: isItemKind(i.kind) ? i.kind : "import",
   qty: Number(i.qty),
@@ -150,7 +150,8 @@ export async function listTransferCosts(transferId?: string): Promise<TransferCo
   return ((data ?? []) as TransferCost[]).map((c) => ({ ...c, amount: Number(c.amount), currency: isMoneyCurrency(c.currency) ? c.currency : "USD" }));
 }
 
-export type TransferDocument ={ id: string; kind: string; filename: string | null; content_type: string; size_bytes: number | null; uploaded_by: string | null; created_at: string };
+/** `dest_id`: la bodega a la que pertenece una foto de evidencia de la llegada (null: es del traslado entero). */
+export type TransferDocument = { id: string; kind: string; filename: string | null; content_type: string; size_bytes: number | null; uploaded_by: string | null; created_at: string; dest_id?: string | null };
 export type TransferEvent = { id: string; note: string; by_user: string | null; at: string };
 
 /** Un traslado con todo: productos, llegadas, documentos, historial y los nombres de quién hizo cada cosa. */
@@ -159,7 +160,7 @@ export async function getTransfer(id: string): Promise<(TransferFull & { documen
     db().from("transfers").select("*").eq("id", id).maybeSingle(),
     db().from("transfer_items").select("*").eq("transfer_id", id).order("position"),
     db().from("transfer_arrivals").select("*").eq("transfer_id", id),
-    db().from("transfer_documents").select("id, kind, filename, content_type, size_bytes, uploaded_by, created_at").eq("transfer_id", id).order("created_at"),
+    db().from("transfer_documents").select("id, kind, filename, content_type, size_bytes, uploaded_by, created_at, dest_id").eq("transfer_id", id).order("created_at"),
     db().from("transfer_events").select("id, note, by_user, at").eq("transfer_id", id).order("at", { ascending: false }).limit(200),
     db().from("app_users").select("id, name"),
   ]);

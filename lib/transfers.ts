@@ -101,7 +101,14 @@ export type TransferItem = {
   position: number;
 };
 
-export type TransferArrival = { transfer_id: string; dest_id: string; arrived_at: string; note: string | null; received_by: string | null };
+export type TransferArrival = {
+  transfer_id: string; dest_id: string; arrived_at: string; note: string | null; received_by: string | null;
+  /** Cuándo Miranova ingresó ese inventario en Drop (y quién): desde entonces la bodega ya no corrige su conteo. */
+  stocked_at?: string | null;
+  stocked_by?: string | null;
+  /** Cuándo se registró la llegada por primera vez. */
+  created_at?: string;
+};
 
 export type TransferFull = Transfer & { items: TransferItem[]; arrivals: TransferArrival[] };
 

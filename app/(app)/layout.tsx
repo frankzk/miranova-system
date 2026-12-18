@@ -1,6 +1,6 @@
 import { AppFrame, type SideAccount } from "@/components/app-frame";
 import { requireUser } from "@/lib/auth";
-import { can, permissionFlags } from "@/lib/permissions";
+import { can, isExternal, permissionFlags } from "@/lib/permissions";
 import { listAccounts } from "@/lib/accounts";
 import { fmtAgo } from "@/lib/format";
 import { getScope } from "@/lib/scope";
@@ -12,7 +12,10 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // cambiar la contraseña temporal se hace dentro del panel (Mi cuenta), por eso se permite aquí;
   // cada página vuelve a exigir su permiso y la contraseña ya cambiada
-  const [user, accounts] = await Promise.all([requireUser({ allowPasswordChange: true }), listAccounts()]);
+  const user = await requireUser({ allowPasswordChange: true, allowExternal: true });
+  // un externo (la persona de una bodega) no ve cuentas ni órdenes: su marco va sin nada de eso
+  const external = isExternal(user);
+  const accounts = external ? [] : await listAccounts();
   const scope = await getScope(accounts);
 
   // contador de órdenes con problemas para la navegación (mismo número que Inicio y la pestaña)
@@ -44,6 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       perms={permissionFlags(user)}
       user={{ name: user.name, username: user.username }}
       locked={user.must_change_password}
+      external={external}
     >
       {children}
     </AppFrame>

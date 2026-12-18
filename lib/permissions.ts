@@ -13,6 +13,7 @@ export const PERMISSIONS = [
   { key: "imports_only", label: "Importaciones", hint: "Solo la sección Importaciones: registrar importaciones, sus productos, documentos, recepción y estados. Sin laboratorios, traslados ni proveedores; costos y pagos, solo con Dinero" },
   { key: "imports_only_view", label: "Importaciones (solo ver)", hint: "Solo la sección Importaciones, sin poder cambiar nada. Sin laboratorios, traslados ni proveedores; costos y precios, solo con Dinero" },
   { key: "imports_customs", label: "Importaciones: aduana", hint: "Ver las importaciones con lo pagado y sus costos, actualizar su estado de aduana y adjuntar documentos (guía, DUCA, impuestos y servicios). Sin precios de venta ni márgenes; sin laboratorios, traslados ni proveedores" },
+  { key: "bodega", label: "Bodega (recibir traslados)", hint: "Para la persona de una bodega: solo ve los traslados que van a sus bodegas y registra su llegada con conteo y foto. Va solo: al marcarlo se quitan los demás permisos y no ve nada más del panel" },
   { key: "requests", label: "Solicitudes", hint: "Lo que piden las tiendas (producto, cantidad y países): verlas, cargarlas y cambiar su estado" },
   { key: "opportunities", label: "Oportunidades", hint: "Lista de a quién contactar y qué proponerle" },
   { key: "money", label: "Dinero", hint: "Página Dinero y liquidaciones: lo pendiente de liquidar y lo ya liquidado" },
@@ -101,6 +102,8 @@ export function permissionFlags(u: Grantee | null | undefined): PermissionFlags 
 /** Limpia una lista recibida de un formulario: solo claves conocidas, sin repetir, en orden. */
 export function normalizePermissions(values: readonly unknown[]): Permission[] {
   const set = new Set(values.filter(isPermission));
+  // Bodega es para un externo y va sola: con ella no queda ningún otro permiso (así no ve el resto del panel)
+  if (set.has("bodega") && set.size < PERMISSION_KEYS.length) return ["bodega"];
   // editar tiendas sin poder verlas no tiene sentido
   if (set.has("stores_edit")) set.add("stores");
   // subir fotos sin ver productos tampoco
@@ -119,8 +122,31 @@ export function ungrantable(actor: Grantee, requested: readonly Permission[]): P
   return requested.filter((p) => !can(actor, p));
 }
 
-/** Página de inicio de un usuario: Inicio es para todos. */
+/** Página de inicio de un usuario: Inicio es para todos los del equipo. */
 export const HOME = "/";
+
+/**
+ * Permisos de externos (la persona de una bodega): quien solo tiene de estos no es del equipo, no ve Inicio ni
+ * el resto del panel y entra directo a su sección.
+ */
+export const EXTERNAL_PERMISSIONS: readonly Permission[] = ["bodega"];
+export const BODEGA_HOME = "/bodega";
+
+/** ¿Es un externo? Tiene permisos y todos son de externo (el dueño nunca lo es). */
+export function isExternal(u: Grantee | null | undefined): boolean {
+  return !!u && !u.is_owner && u.permissions.length > 0 && u.permissions.every((p) => (EXTERNAL_PERMISSIONS as readonly string[]).includes(p));
+}
+
+/** A dónde entra un usuario: el externo, a su sección; los demás, a Inicio. */
+export const homeFor = (u: Grantee | null | undefined) => (isExternal(u) ? BODEGA_HOME : HOME);
+
+/**
+ * ¿Registra llegadas en esa bodega? Con el permiso de Bodega y la bodega asignada. El dueño no: él usa
+ * Compras › Traslados.
+ */
+export function receivesAt(u: (Grantee & { point_ids?: readonly string[] }) | null | undefined, pointId: string): boolean {
+  return !!u && u.permissions.includes("bodega") && (u.point_ids ?? []).includes(pointId);
+}
 
 /** Usuario: minúsculas, números, punto, guion, guion bajo, "+" y "@" (sirve un correo); de 3 a 80. */
 export const USERNAME_RE = /^[a-z0-9._+@-]{3,80}$/;

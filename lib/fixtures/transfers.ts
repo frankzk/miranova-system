@@ -14,10 +14,10 @@ const P = (n: number, code: string, name: string, country: string, extra: Row = 
 });
 const transfer_points: Row[] = [
   P(1, "boxful_gt", "Boxful Guatemala", "GT", { city: "Ciudad de Guatemala", is_origin: true, accounts: ["miranova_gt"], drop_warehouse: "boxful" }),
-  P(2, "moi_gt", "Bodega de Moi", "GT", { goods: "maquila", is_origin: true, accounts: ["dropi_gt"] }),
+  P(2, "moi_gt", "Altamira", "GT", { goods: "maquila", is_origin: true, accounts: ["dropi_gt"] }),
   P(3, "mireva_tgu", "Mireva · Tegucigalpa", "HN", { city: "Tegucigalpa", accounts: ["mireva_hn"] }),
   P(4, "miranova_sps", "Miranova · San Pedro Sula", "HN", { city: "San Pedro Sula", accounts: ["miranova_hn"] }),
-  P(5, "alex_sv", "Bodega de Alex", "SV", { goods: "maquila", accounts: ["miranova_sv"], drop_warehouse: "vendor" }),
+  P(5, "alex_sv", "Bodega Alex El Salvador", "SV", { accounts: ["miranova_sv"], drop_warehouse: "vendor" }),
   P(6, "boxful_sv", "Boxful El Salvador", "SV", { goods: "import", drop_warehouse: "boxful" }),
   P(7, "bodega_cr", "Bodega Costa Rica", "CR", { is_origin: true, accounts: ["miranova_cr", "mireva_cr", "dropi_cr"] }),
 ];

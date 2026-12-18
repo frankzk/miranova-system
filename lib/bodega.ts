@@ -1,0 +1,96 @@
+// Sección de la bodega: lo que la persona de una bodega (un externo: Mario, Alex, Kris, Majo…) ve y registra de
+// los traslados que van a su bodega. Solo lo suyo: sin costos, sin las otras bodegas y sin el historial interno.
+// Sin base de datos ni Next: sirve en servidor, cliente y pruebas.
+
+import { lateDays, lineLabel, totals, type TransferArrival, type TransferFull, type TransferItem, type TransferPoint, type TransferTotals } from "./transfers.ts";
+
+/** Fotos de evidencia por recepción: al menos una, y no más de estas. */
+export const MIN_EVIDENCE_PHOTOS = 1;
+export const MAX_EVIDENCE_PHOTOS = 12;
+
+export type BodegaLine = Pick<TransferItem, "id" | "name" | "variant" | "sku" | "image_url" | "qty" | "received_qty" | "damaged_qty" | "received_note">;
+
+/** Un traslado visto desde una bodega de destino: solo sus productos y su llegada. */
+export type BodegaEntry = {
+  transfer_id: string;
+  code: string;
+  origin: string;
+  carrier: string | null;
+  reference: string | null;
+  shipped_at: string | null;
+  eta: string | null;
+  dest_id: string;
+  dest: string;
+  lines: BodegaLine[];
+  totals: TransferTotals;
+  arrival: TransferArrival | null;
+  /** Días de demora mientras no registre su llegada (0: a tiempo o ya recibido). */
+  late: number;
+};
+
+/** En qué va para la bodega: por recibir, recibido (todavía puede corregir) o ya ingresado en Drop (cerrado). */
+export type ReceptionState = "pending" | "received" | "stocked";
+export const receptionState = (e: Pick<BodegaEntry, "arrival">): ReceptionState => (!e.arrival ? "pending" : e.arrival.stocked_at ? "stocked" : "received");
+
+/** ¿La bodega puede registrar o corregir su conteo? Hasta que Miranova ingrese ese inventario en Drop. */
+export const canCount = (arrival: Pick<TransferArrival, "stocked_at"> | null | undefined) => !arrival?.stocked_at;
+
+const line = (i: TransferItem): BodegaLine => ({
+  id: i.id, name: i.name, variant: i.variant ?? null, sku: i.sku, image_url: i.image_url, qty: i.qty,
+  received_qty: i.received_qty, damaged_qty: i.damaged_qty, received_note: i.received_note,
+});
+
+/**
+ * Los traslados de las bodegas de un usuario: los que ya salieron (en camino o llegados) con productos para
+ * alguna de sus bodegas, una entrada por traslado y bodega. Primero lo que falta recibir (lo más atrasado
+ * arriba) y después lo recibido, de lo más reciente a lo más viejo. Los que se preparan o se cancelaron no.
+ */
+export function bodegaEntries(transfers: readonly TransferFull[], points: readonly TransferPoint[], pointIds: readonly string[], today: string): BodegaEntry[] {
+  const mine = new Set(pointIds);
+  const pointOf = new Map(points.map((p) => [p.id, p]));
+  const out: BodegaEntry[] = [];
+  for (const t of transfers) {
+    if (t.status !== "transit" && t.status !== "arrived") continue;
+    const dests = [...new Set(t.items.map((i) => i.dest_id))].filter((d) => mine.has(d));
+    for (const dest of dests) {
+      const items = t.items.filter((i) => i.dest_id === dest).sort((a, b) => a.position - b.position);
+      const arrival = t.arrivals.find((a) => a.dest_id === dest) ?? null;
+      out.push({
+        transfer_id: t.id, code: t.code, origin: pointOf.get(t.origin_id)?.name ?? "Bodega de origen", carrier: t.carrier, reference: t.reference,
+        shipped_at: t.shipped_at, eta: t.eta, dest_id: dest, dest: pointOf.get(dest)?.name ?? "Tu bodega",
+        lines: items.map(line), totals: totals(items), arrival,
+        late: arrival ? 0 : lateDays({ status: "transit", eta: t.eta, shipped_at: t.shipped_at }, today),
+      });
+    }
+  }
+  const pendingKey = (e: BodegaEntry) => e.eta ?? e.shipped_at ?? "9999";
+  return out.sort((a, b) => {
+    if (!a.arrival !== !b.arrival) return a.arrival ? 1 : -1;
+    if (!a.arrival) return pendingKey(a).localeCompare(pendingKey(b)) || a.code.localeCompare(b.code);
+    return b.arrival!.arrived_at.localeCompare(a.arrival!.arrived_at) || b.code.localeCompare(a.code);
+  });
+}
+
+/** "Completo, sin daños" o "merma 4 · 2 dañadas": cómo quedó el conteo de la bodega. */
+export function countSummary(t: Pick<TransferTotals, "shortage" | "damaged" | "received" | "sent">): string {
+  const extra = t.received > t.sent ? t.received - t.sent : 0;
+  const parts = [t.shortage && `merma ${t.shortage.toLocaleString("en-US")}`, t.damaged && `${t.damaged.toLocaleString("en-US")} ${t.damaged === 1 ? "dañada" : "dañadas"}`, extra && `sobran ${extra.toLocaleString("en-US")}`];
+  return parts.filter(Boolean).join(" · ") || "Completo, sin daños";
+}
+
+/**
+ * La nota que queda en el historial del traslado cuando una bodega registra o corrige su conteo, con quién lo
+ * hizo: "Mario registró la llegada a Miranova · San Pedro Sula el 16 dic 2026: 96 de 100 u., merma 4".
+ */
+export function receptionNote(input: { who: string; dest: string; day: string; totals: Pick<TransferTotals, "sent" | "received" | "shortage" | "damaged">; photos: number; correction: boolean }): string {
+  const { totals: t } = input;
+  const n = (v: number) => v.toLocaleString("en-US");
+  const counted = `${n(t.received)} de ${n(t.sent)} u.${t.shortage ? `, merma ${n(t.shortage)}` : ""}${t.damaged ? `, ${n(t.damaged)} dañadas` : ""}`;
+  const photos = `${input.photos} ${input.photos === 1 ? "foto" : "fotos"} de evidencia`;
+  return input.correction
+    ? `${input.who} corrigió el conteo de ${input.dest} (llegó el ${input.day}): ${counted} · ${photos}`
+    : `${input.who} registró la llegada a ${input.dest} el ${input.day}: ${counted} · ${photos}`;
+}
+
+/** Texto de una línea para lectores de pantalla y títulos: "Brasier · Negro / XL". */
+export const bodegaLineLabel = (l: Pick<BodegaLine, "name" | "variant">) => lineLabel(l);

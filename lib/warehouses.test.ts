@@ -4,7 +4,7 @@ import { isWarehouse, warehouseLabel } from "./warehouses.ts";
 
 const points = [
   { name: "Boxful Guatemala", country: "GT", active: true, drop_warehouse: "boxful" },
-  { name: "Bodega de Moi", country: "GT", active: true, drop_warehouse: null },
+  { name: "Altamira", country: "GT", active: true, drop_warehouse: null },
   { name: "Bodega de Alex", country: "SV", active: true, drop_warehouse: "vendor" },
   { name: "Boxful El Salvador", country: "SV", active: true, drop_warehouse: "boxful" },
   { name: "Bodega vieja", country: "SV", active: false, drop_warehouse: "vendor" },

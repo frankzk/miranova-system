@@ -18,7 +18,7 @@ import { marketAccounts } from "@/lib/profit-data";
 import { byDestination, dayLabel, delayAction, delayText, destinationsFor, lineLabel, goodUnits, hasIssues, lateDays, shortage, totals, transferCostSummary, transferStatus } from "@/lib/transfers";
 import { getTransfer, listPoints, listTransferCosts } from "@/lib/transfers-data";
 import {
-  addTransferCost, addTransferLine, deleteTransfer, registerArrival, removeTransferCost, removeTransferDocument, removeTransferLine, setTransferCancelled, shipTransfer,
+  addTransferCost, addTransferLine, deleteTransfer, registerArrival, removeTransferCost, removeTransferDocument, removeTransferLine, setArrivalStocked, setTransferCancelled, shipTransfer,
   updateTransfer, updateTransferLine,
 } from "../actions";
 import "../../imports.css";
@@ -139,6 +139,8 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
       {groups.map((g) => {
         const editable = edit && !closed && !g.arrival;
         const canArrive = edit && (t.status === "transit" || (t.status === "arrived" && !!g.arrival));
+        // fotos que subió la bodega como evidencia de su conteo
+        const evidence = t.documents.filter((d) => d.kind === "photo" && d.dest_id === g.point.id);
         return (
           <section className="panel tr-dest" key={g.point.id} aria-labelledby={`tr-d-${g.point.id}`}>
             <div className="panel-head">
@@ -203,6 +205,37 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
                 </tbody>
               </table>
             </div>
+            {(evidence.length > 0 || g.arrival) && (
+              <div className="tr-recv-foot">
+                {evidence.length > 0 && (
+                  <ul className="tr-evidence" aria-label={`Fotos de evidencia de ${g.point.name}`}>
+                    {evidence.map((d, n) => (
+                      <li key={d.id}>
+                        <a href={`/api/transfers/doc/${d.id}`} target="_blank" rel="noreferrer" title={d.filename ?? `Foto ${n + 1}`}>
+                          <img src={`/api/transfers/doc/${d.id}`} alt={`Foto de evidencia ${n + 1} de ${g.point.name}`} loading="lazy" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {g.arrival && (
+                  <div className="tr-stocked">
+                    {g.arrival.stocked_at ? (
+                      <>
+                        <span className="pill" data-tone="success">Ingresado en Drop · {when(g.arrival.stocked_at)}{g.arrival.stocked_by && t.people[g.arrival.stocked_by] ? ` · ${t.people[g.arrival.stocked_by].split(" ")[0]}` : ""}</span>
+                        {edit && <RemoveButton action={setArrivalStocked} name="id" value={t.id} label="Quitar marca" extra={{ dest_id: g.point.id, stocked: "0" }} confirmText="¿Quitar la marca? La bodega podrá volver a corregir su conteo." />}
+                      </>
+                    ) : (
+                      <>
+                        <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(g.totals.received - g.totals.damaged)} u. buenas</span>
+                        {edit && <RemoveButton action={setArrivalStocked} name="id" value={t.id} label="Marcar ingresado en Drop" extra={{ dest_id: g.point.id, stocked: "1" }} />}
+                      </>
+                    )}
+                    <span className="sub">{g.arrival.stocked_at ? "La bodega ya no puede corregir su conteo." : "Mientras no esté marcado, la bodega puede corregir su conteo."}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         );
       })}
