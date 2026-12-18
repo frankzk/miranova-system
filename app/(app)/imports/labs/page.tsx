@@ -7,8 +7,10 @@ import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
 import { fmtInt, todayIn } from "@/lib/format";
 import { inLabView, LAB_DESTINATIONS, LAB_VIEWS, labTotals, matchesLab } from "@/lib/lab-purchases";
-import { defaultGtqRate, listLabPurchases } from "@/lib/lab-purchases-data";
+import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can, comprasViews } from "@/lib/permissions";
+import { progressText } from "@/lib/production";
+import { listOrders } from "@/lib/production-data";
 import { listProducts } from "@/lib/queries";
 import { deleteLabPurchase, saveLabPurchase, setLabStatus } from "./actions";
 import "../imports.css";
@@ -33,7 +35,7 @@ const money2 = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits:
 export default async function LabsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const [user, all, fx, catalog, sp] = await Promise.all([
     requirePermission("imports"),
-    listLabPurchases(),
+    listOrders(),
     defaultGtqRate().catch(() => 7.75),
     listProducts().catch((e) => (console.error("laboratorios: productos", e), [])),
     searchParams,
@@ -69,7 +71,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
           {fmtInt(active.length)} en curso
           {active.length > 0 && <> · {fmtInt(activeUnits)} unidades</>}
           {money && activeGtq > 0 && <> · Q{money2(activeGtq)}</>}
-          {" "}· compras locales a laboratorios y su reparto por cuenta
+          {" "}· órdenes de producción al laboratorio, sus entregas y su reparto por cuenta
         </>}
         actions={
           <>
@@ -78,7 +80,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
                 <IconDownload /> Descargar Excel
               </a>
             )}
-            <SideSheet trigger={<><IconPlus /> Nueva compra</>} triggerClass="btn btn-primary" title="Nueva compra a laboratorio" sub="Producto, cantidades, reparto por cuenta y fechas">
+            <SideSheet trigger={<><IconPlus /> Nueva orden</>} triggerClass="btn btn-primary" title="Nueva orden de producción" sub="Producto, cantidades y reparto por cuenta; después subes la ficha técnica">
               {form()}
             </SideSheet>
           </>
@@ -110,7 +112,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
             <p>
               {all.length
                 ? "Cambia de pestaña o la búsqueda."
-                : "Registra cada compra con “Nueva compra”: producto, cantidad solicitada y cortesía, cómo se reparte entre Miranova, Mireva y Dropi, fechas y precio en quetzales."}
+                : "Crea cada orden con “Nueva orden”: producto, cantidad solicitada y cortesía, y cómo se reparte entre Miranova, Mireva y Dropi. Después le subes la ficha técnica y el laboratorio registra sus entregas."}
             </p>
           </div>
         ) : (
@@ -134,11 +136,14 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
                   return (
                     <tr key={r.id}>
                       <td data-slot="id">
+                        <Link className="order-no" href={`/imports/labs/${r.id}`}>{r.code ?? "Ver orden"}</Link>
                         <div className="strong">{r.product}</div>
                         <div className="sub">
                           {r.lab_name ?? "Laboratorio sin indicar"}
                           {r.boxes !== null && <> · {fmtInt(r.boxes)} {r.boxes === 1 ? "caja" : "cajas"}</>}
                         </div>
+                        {r.status !== "cancelled" && !r.has_spec && <div className="sub im-alert-text">Falta la ficha técnica: el laboratorio no la ve</div>}
+                        {r.deliveries.length > 0 && <div className="sub">{r.deliveries.length} {r.deliveries.length === 1 ? "entrega" : "entregas"} · {progressText(r.progress).toLowerCase()}</div>}
                         {r.notes && <div className="sub rq-notes" title={r.notes}>{r.notes}</div>}
                       </td>
                       <td data-slot="status">

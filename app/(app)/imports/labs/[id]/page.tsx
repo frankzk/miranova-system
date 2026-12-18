@@ -1,0 +1,249 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { IconDownload, IconPlus } from "@/components/icons";
+import { RemoveButton } from "@/components/import-forms";
+import { LabForm } from "@/components/lab-forms";
+import { DeliveryForm, SpecUpload, ViabilityForm } from "@/components/production-forms";
+import { SideSheet } from "@/components/side-sheet";
+import { PageHead } from "@/components/ui";
+import { requirePermission } from "@/lib/auth";
+import { countryByCode } from "@/lib/countries";
+import { fmtInt, todayIn } from "@/lib/format";
+import { LAB_DESTINATIONS, labStatus } from "@/lib/lab-purchases";
+import { defaultGtqRate } from "@/lib/lab-purchases-data";
+import { can } from "@/lib/permissions";
+import { countryAllocation, deliveryDestinations, progressText, receptionText, viabilityInfo } from "@/lib/production";
+import { docsOf, getOrder, sentForOrder } from "@/lib/production-data";
+import { dayLabel } from "@/lib/transfers";
+import { listPoints } from "@/lib/transfers-data";
+import { removeDelivery, removeSpec, setDeliveryStocked } from "../../../produccion/actions";
+import { saveLabPurchase } from "../actions";
+import "../../imports.css";
+import "../../transfers/transfers.css";
+import "../../../produccion/produccion.css";
+
+export const metadata = { title: "Orden de producción" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const when = (iso: string) => new Date(iso).toLocaleString("es-HN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Tegucigalpa" });
+
+/** Una orden de producción para Compras: ficha técnica, respuesta del laboratorio, entregas y lo que falta. */
+export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const [user, { id }] = await Promise.all([requirePermission("imports"), params]);
+  if (!UUID.test(id)) notFound();
+  const [order, points, fx] = await Promise.all([getOrder(id), listPoints(), defaultGtqRate().catch(() => 7.75)]);
+  if (!order) notFound();
+  const money = can(user, "money");
+  const today = todayIn();
+  const p = order.progress;
+  const st = labStatus(order.status);
+  const via = viabilityInfo(order.viability);
+  const lab = points.find((x) => x.id === order.lab_point_id);
+  const pointName = (pid: string) => points.find((x) => x.id === pid)?.name ?? "Bodega borrada";
+  const specs = docsOf(order, "spec");
+  const cancelled = order.status === "cancelled";
+  const canDeliver = !cancelled && order.has_spec && order.viability !== "no" && p.pending > 0;
+  const dests = canDeliver ? deliveryDestinations(order, points, await sentForOrder(order.id)) : [];
+  const parts = LAB_DESTINATIONS.filter((d) => (order.distribution[d.id] ?? 0) > 0);
+  const byCountry = countryAllocation(order.distribution);
+
+  return (
+    <div className="page im-page pr-page">
+      <p className="tr-back"><Link href="/imports/labs">← Laboratorios</Link></p>
+      <PageHead
+        title={<>{order.code && <span className="pr-code">{order.code}</span>} {order.product}</>}
+        sub={<>
+          <span className="pill" data-tone={st.tone}>{st.label}</span>{" "}
+          <span className="pill" data-tone={via.tone}>{via.label}</span>
+          {" "}· {lab?.name ?? order.lab_name ?? "Laboratorio sin indicar"} · solicitada el {dayLabel(order.requested_at)}
+          {order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}</>}
+        </>}
+        actions={<>
+          {canDeliver && (
+            <SideSheet trigger={<><IconPlus /> Registrar entrega</>} triggerClass="btn btn-primary" title={`Entrega de ${order.code ?? order.product}`} sub="A nombre del laboratorio: lote, cajas, fotos y a dónde va">
+              <DeliveryForm orderId={order.id} pending={p.pending} dests={dests} />
+            </SideSheet>
+          )}
+          {!cancelled && (
+            <SideSheet trigger="Anotar viabilidad" title="Respuesta del laboratorio" sub="Si puede producirla y para cuándo">
+              <ViabilityForm orderId={order.id} viability={order.viability ?? "pending"} promisedAt={order.promised_at ?? null} note={order.viability_note ?? null} minDate={order.requested_at} />
+            </SideSheet>
+          )}
+          <SideSheet trigger="Editar" title={order.product} sub="Producto, cantidades, reparto y estado">
+            <LabForm action={saveLabPurchase} v={order} today={today} money={money} defaultFx={fx} labs={[]} products={[]} />
+          </SideSheet>
+        </>}
+      />
+
+      {!order.has_spec && !cancelled && (
+        <div className="banner" data-tone="danger" role="status">
+          <span><b>Falta la ficha técnica.</b> Mientras no la subas, el laboratorio no ve esta orden ni puede registrar entregas.</span>
+        </div>
+      )}
+      {order.viability === "no" && (
+        <div className="banner" data-tone="danger" role="status">
+          <span><b>El laboratorio dijo que no puede producirla.</b>{order.viability_note && <> {order.viability_note}</>} Ya no cuenta en “Por enviar”.</span>
+        </div>
+      )}
+
+      <section className="metrics" aria-label="Resumen">
+        <div className="metric">
+          <span className="label">Solicitadas</span>
+          <span className="value">{fmtInt(p.requested)} u.</span>
+          <span className="foot">{order.qty_courtesy > 0 ? `+ ${fmtInt(order.qty_courtesy)} de cortesía ofrecidas` : "Sin cortesía ofrecida"}</span>
+        </div>
+        <div className="metric">
+          <span className="label">Recibidas buenas</span>
+          <span className="value">{fmtInt(p.good)} u.</span>
+          <span className="foot">{[p.shortage && `faltaron ${fmtInt(p.shortage)}`, p.damaged && `${fmtInt(p.damaged)} dañadas`, p.courtesy_received && `${fmtInt(p.courtesy_received)} de cortesía`].filter(Boolean).join(" · ") || (order.deliveries.length ? "Sin faltantes ni daños" : "Todavía sin entregas")}</span>
+        </div>
+        <div className="metric">
+          <span className="label">En camino</span>
+          <span className="value">{p.in_transit ? `${fmtInt(p.in_transit)} u.` : "—"}</span>
+          <span className="foot">{p.in_transit ? "Despachadas, todavía sin recibir" : ""}</span>
+        </div>
+        <div className="metric" data-alert={p.to_replace > 0 || undefined}>
+          <span className="label">Falta que entregue</span>
+          <span className="value">{p.complete ? "Nada" : `${fmtInt(p.pending)} u.`}</span>
+          <span className="foot">{p.complete ? "Orden completa" : p.to_replace ? `${fmtInt(p.to_replace)} ${p.to_replace === 1 ? "es" : "son"} reposición de faltante o dañadas` : progressText(p)}</span>
+        </div>
+      </section>
+
+      <div className="im-two">
+        <section className="panel" aria-labelledby="pr-spec">
+          <div className="panel-head">
+            <h2 id="pr-spec">Ficha técnica</h2>
+            <span className="aside">{specs.length ? "El laboratorio la ve en su orden" : <span className="im-alert-text">Obligatoria</span>}</span>
+          </div>
+          <div className="panel-body">
+            {specs.length > 0 && (
+              <ul className="im-list">
+                {specs.map((d) => (
+                  <li key={d.id}>
+                    <span className="grow clip"><a href={`/api/labs/doc/${d.id}`} target="_blank" rel="noreferrer">{d.filename ?? "ficha técnica"}</a><span className="sub"> · {when(d.created_at)}</span></span>
+                    <a className="btn btn-ghost btn-sm" href={`/api/labs/doc/${d.id}?dl=1`} aria-label={`Descargar ${d.filename ?? "la ficha técnica"}`}><IconDownload /></a>
+                    <RemoveButton action={removeSpec} name="doc_id" value={d.id} label="Borrar" confirmText={`¿Borrar ${d.filename ?? "la ficha técnica"}?`} extra={{ id: order.id }} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!cancelled && <SpecUpload orderId={order.id} first={specs.length === 0} />}
+          </div>
+        </section>
+
+        <section className="panel" aria-labelledby="pr-dist">
+          <div className="panel-head">
+            <h2 id="pr-dist">Reparto</h2>
+            <span className="aside">El laboratorio lo ve por país, sin cuentas ni tiendas</span>
+          </div>
+          <div className="panel-body">
+            {parts.length === 0 ? <p className="muted">Sin repartir todavía: edita la orden para repartir las unidades.</p> : (
+              <>
+                <ul className="lab-parts pr-parts">
+                  {parts.map((d) => <li key={d.id}><span>{d.label}</span> <b>{fmtInt(order.distribution[d.id] ?? 0)}</b></li>)}
+                </ul>
+                <p className="pr-countries">Por país: {byCountry.map((c) => `${countryByCode(c.country)?.name ?? c.country} ${fmtInt(c.qty)}`).join(" · ")}</p>
+              </>
+            )}
+            {order.viability_note && order.viability !== "no" && <p className="tr-notes"><b>Respuesta del laboratorio:</b> {order.viability_note}</p>}
+            {order.notes && <p className="tr-notes"><b>Notas:</b> {order.notes}</p>}
+          </div>
+        </section>
+      </div>
+
+      <section className="panel" aria-labelledby="pr-deliveries">
+        <div className="panel-head">
+          <h2 id="pr-deliveries">Entregas</h2>
+          <span className="aside">{order.deliveries.length ? `${order.deliveries.length} ${order.deliveries.length === 1 ? "entrega" : "entregas"} · ${fmtInt(p.dispatched)} u. despachadas` : "El laboratorio puede entregar por partes"}</span>
+        </div>
+        {order.deliveries.length === 0 ? (
+          <p className="panel-body muted">{order.has_spec ? "Todavía no hay entregas. El laboratorio las registra desde su usuario, con lote, cajas y fotos; también puedes registrarlas tú." : "Sube la ficha técnica para que el laboratorio pueda empezar."}</p>
+        ) : (
+          <ul className="pr-deliveries">
+            {order.deliveries.map((d) => {
+              const boxes = docsOf(order, "boxes", d.id);
+              const evidence = docsOf(order, "evidence", d.id);
+              return (
+                <li key={d.id}>
+                  <div className="pr-delivery-head">
+                    <h3>Entrega {d.number} <span className="sub">→ {pointName(d.dest_point_id)}{d.transfer_id && " · directo"}</span></h3>
+                    {d.reception ? <span className="pill" data-tone="success">Recibida el {dayLabel(d.reception.arrived_at)}</span> : <span className="pill" data-tone="info">En camino</span>}
+                  </div>
+                  <dl className="pr-facts">
+                    <div><dt>Unidades</dt><dd>{fmtInt(d.qty)}{d.courtesy_qty > 0 && <span className="sub"> + {fmtInt(d.courtesy_qty)} cortesía</span>}</dd></div>
+                    <div><dt>Lote</dt><dd>{d.lot}</dd></div>
+                    <div><dt>Cajas</dt><dd>{fmtInt(d.boxes)}</dd></div>
+                    <div><dt>Salió</dt><dd>{dayLabel(d.dispatched_at)}</dd></div>
+                    {d.expires_on && <div><dt>Vence</dt><dd>{dayLabel(d.expires_on)}</dd></div>}
+                    {d.eta && <div><dt>Llegada estimada</dt><dd>{dayLabel(d.eta)}</dd></div>}
+                  </dl>
+                  {d.note && <p className="pr-note">{d.note}</p>}
+                  <p className={d.reception && (d.reception.received < d.qty || d.reception.damaged > 0) ? "pr-count im-alert-text" : "pr-count"}>
+                    {d.reception ? <>Conteo de la bodega: <b>{receptionText(d)}</b>{d.received_by && order.people[d.received_by] ? ` · ${order.people[d.received_by].split(" ")[0]}` : ""}</> : "Todavía no se recibe."}
+                    {d.received_note && <span className="sub"> · “{d.received_note}”</span>}
+                  </p>
+                  {(boxes.length > 0 || evidence.length > 0) && (
+                    <div className="pr-photos">
+                      {[{ label: "Cajas", list: boxes }, { label: "Recepción", list: evidence }].filter((g) => g.list.length).map((g) => (
+                        <div key={g.label}>
+                          <span className="sub">{g.label}</span>
+                          <ul className="tr-evidence" aria-label={`Fotos de ${g.label.toLowerCase()} de la entrega ${d.number}`}>
+                            {g.list.map((doc, i) => (
+                              <li key={doc.id}>
+                                <a href={`/api/labs/doc/${doc.id}`} target="_blank" rel="noreferrer" title={doc.filename ?? `Foto ${i + 1}`}>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={`/api/labs/doc/${doc.id}`} alt={`Foto ${i + 1} de ${g.label.toLowerCase()}`} loading="lazy" />
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="tr-stocked">
+                    {d.transfer_id ? (
+                      <Link className="btn btn-sm" href={`/imports/transfers/${d.transfer_id}`}>Ver su traslado</Link>
+                    ) : d.reception && (
+                      d.stocked_at ? (
+                        <>
+                          <span className="pill" data-tone="success">Ingresado en Drop · {when(d.stocked_at)}</span>
+                          <RemoveButton action={setDeliveryStocked} name="delivery_id" value={d.id} label="Quitar marca" extra={{ id: order.id, stocked: "0" }} confirmText="¿Quitar la marca? La bodega podrá volver a corregir su conteo." />
+                        </>
+                      ) : (
+                        <>
+                          <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(Math.max(0, d.reception.received - d.reception.damaged) + d.reception.courtesy)} u. buenas</span>
+                          <RemoveButton action={setDeliveryStocked} name="delivery_id" value={d.id} label="Marcar ingresado en Drop" extra={{ id: order.id, stocked: "1" }} />
+                        </>
+                      )
+                    )}
+                    {!d.reception && <RemoveButton action={removeDelivery} name="delivery_id" value={d.id} label="Quitar entrega" extra={{ id: order.id }} confirmText={`¿Quitar la entrega ${d.number}?${d.transfer_id ? " Su traslado se cancela." : ""}`} />}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="pr-hist">
+        <div className="panel-head"><h2 id="pr-hist">Historial</h2></div>
+        <div className="panel-body">
+          {order.events.length === 0 ? <p className="muted">Sin movimientos todavía.</p> : (
+            <ol className="im-timeline">
+              {order.events.map((e) => (
+                <li key={e.id}>
+                  <span className="dot" data-tone="neutral" aria-hidden />
+                  <div>
+                    <div><b>{e.note}</b></div>
+                    <div className="sub">{when(e.at)}{e.by_user && order.people[e.by_user] ? ` · ${order.people[e.by_user]}` : ""}</div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
