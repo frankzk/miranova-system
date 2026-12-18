@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { makeSessionToken, readSessionToken, safeEqual, SESSION_COOKIE } from "./passwords";
-import { can, permissionLabel, type Permission } from "./permissions";
+import { can, homeFor, isExternal, permissionLabel, receivesAt, type Permission } from "./permissions";
 import { db } from "./supabase";
 
 // Capa de acceso del panel: quién es el usuario de esta petición y qué puede hacer.
@@ -19,9 +19,11 @@ export type SessionUser = {
   permissions: string[];
   is_owner: boolean;
   must_change_password: boolean;
+  /** Bodegas donde registra llegadas (solo cuenta con el permiso de Bodega). */
+  point_ids: string[];
 };
 
-const USER_FIELDS = "id, username, name, permissions, is_owner, active, must_change_password, session_version";
+const USER_FIELDS = "id, username, name, permissions, is_owner, active, must_change_password, session_version, point_ids";
 
 /** Usuario de la sesión (una consulta por petición); null si no hay sesión válida. */
 export const currentUser = cache(async (): Promise<SessionUser | null> => {
@@ -36,15 +38,38 @@ export const currentUser = cache(async (): Promise<SessionUser | null> => {
     permissions: data.permissions ?? [],
     is_owner: !!data.is_owner,
     must_change_password: !!data.must_change_password,
+    point_ids: Array.isArray(data.point_ids) ? data.point_ids : [],
   };
 });
 
-/** Páginas: exige sesión (y que ya haya cambiado la contraseña temporal). */
-export async function requireUser(opts: { allowPasswordChange?: boolean } = {}): Promise<SessionUser> {
+/**
+ * Páginas: exige sesión (y que ya haya cambiado la contraseña temporal). Un externo (la persona de una
+ * bodega) solo entra a las páginas que lo permiten con `allowExternal`; de las demás va a su sección.
+ */
+export async function requireUser(opts: { allowPasswordChange?: boolean; allowExternal?: boolean } = {}): Promise<SessionUser> {
   const u = await currentUser();
   if (!u) redirect("/login");
   if (u.must_change_password && !opts.allowPasswordChange) redirect("/account?first=1");
+  if (!opts.allowExternal && isExternal(u)) redirect(homeFor(u));
   return u;
+}
+
+/**
+ * Páginas de la bodega: exige el permiso de Bodega marcado (el dueño no entra aquí: usa Compras › Traslados).
+ * Sin bodega asignada todavía, la página lo dice en vez de dejarlo afuera.
+ */
+export async function requireBodega(): Promise<SessionUser> {
+  const u = await requireUser({ allowExternal: true });
+  if (!u.permissions.includes("bodega")) redirect("/sin-acceso?p=bodega");
+  return u;
+}
+
+/** Acciones de la bodega: el usuario si registra llegadas en esa bodega; si no, el mensaje para mostrar. */
+export async function authorizeBodega(pointId: string): Promise<ActionAuth> {
+  const auth = await authorizeAction();
+  if (!auth.ok) return auth;
+  if (!receivesAt(auth.user, pointId)) return { ok: false, msg: "Esa bodega no está asignada a tu usuario." };
+  return auth;
 }
 
 /** Páginas: exige un permiso; sin él, lleva a la página "Sin acceso". */

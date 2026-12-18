@@ -163,7 +163,7 @@ export const transferTools: McpTool[] = [
     name: "traslados",
     title: "Traslados entre bodegas",
     description:
-      "Lista los traslados entre bodegas (Boxful Guatemala o Bodega de Moi hacia Honduras, El Salvador, Costa Rica…): estado, salida, llegada estimada (y si está vencida), unidades enviadas y recibidas, merma, dañadas, productos con su variante y si ya tiene el manifiesto.",
+      "Lista los traslados entre bodegas (Boxful Guatemala o Altamira hacia Honduras, El Salvador, Costa Rica…): estado, salida, llegada estimada (y si está vencida), unidades enviadas y recibidas, merma, dañadas, productos con su variante y si ya tiene el manifiesto.",
     inputSchema: {
       type: "object",
       properties: {

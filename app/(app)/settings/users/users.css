@@ -44,3 +44,10 @@
 /* Mi cuenta */
 .page-narrow > .panel + .panel { margin-top: 20px; }
 .acc-perms { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* bodegas de quien tiene el permiso de Bodega: debajo de su casilla */
+.uf-bodegas { display: grid; gap: 6px; margin: -2px 0 6px 34px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-app); }
+.uf-bodegas-t { font-size: var(--t-xs); font-weight: 600; color: var(--ink-2); }
+.uf-bodegas .h { font-size: var(--t-xs); color: var(--ink-3); }
+.uf-bodega { display: flex; gap: 8px; align-items: center; font-size: var(--t-sm); color: var(--ink); cursor: pointer; }
+.uf-bodega input { width: 16px; height: 16px; accent-color: var(--accent); }

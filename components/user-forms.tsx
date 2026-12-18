@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useId, useState } from "react";
+import { Fragment, useActionState, useEffect, useId, useState } from "react";
 import { useSheet } from "./side-sheet";
 import { SubmitButton } from "./submit-button";
 import { MIN_PASSWORD, PERMISSIONS, toggleImports, type Permission } from "@/lib/permissions";
@@ -50,13 +50,24 @@ function TempPassword({ label = "Contraseña temporal" }: { label?: string }) {
   );
 }
 
-/** Casillas de permisos. Las que el administrador no puede otorgar quedan como están, sin editar. */
-function PermissionChecks({ value, lockedPerms, allLocked }: { value: readonly string[]; lockedPerms: readonly Permission[]; allLocked?: boolean }) {
+/** Una bodega de destino, para asignársela a quien registra sus llegadas. */
+export type BodegaOption = { id: string; name: string; country: string };
+
+/**
+ * Casillas de permisos. Las que el administrador no puede otorgar quedan como están, sin editar. Bodega va
+ * sola (es para un externo): al marcarla se quitan las demás, y debajo se eligen sus bodegas.
+ */
+function PermissionChecks({ value, lockedPerms, allLocked, bodegas = [], points = [] }: {
+  value: readonly string[]; lockedPerms: readonly Permission[]; allLocked?: boolean; bodegas?: readonly BodegaOption[]; points?: readonly string[];
+}) {
   const [sel, setSel] = useState<Set<string>>(new Set(value));
   const toggle = (k: string, on: boolean) => {
+    // Bodega es exclusiva: marcarla deja solo esa; marcar cualquier otra la quita
+    if (k === "bodega" && on) return setSel(new Set(["bodega"]));
     const next = new Set(sel);
     if (on) next.add(k);
     else next.delete(k);
+    if (on) next.delete("bodega");
     // editar tiendas incluye verlas
     if (k === "stores_edit" && on) next.add("stores");
     if (k === "stores" && !on) next.delete("stores_edit");
@@ -72,11 +83,25 @@ function PermissionChecks({ value, lockedPerms, allLocked }: { value: readonly s
       {PERMISSIONS.map((p) => {
         const locked = lockedPerms.includes(p.key);
         return (
-          <label key={p.key} className="uf-perm" data-locked={locked || undefined}>
-            <input type="checkbox" name="perm" value={p.key} checked={sel.has(p.key)} disabled={locked} onChange={(e) => toggle(p.key, e.target.checked)} />
-            <span className="t">{p.label}</span>
-            <span className="h">{locked ? "Solo quien tiene este permiso puede darlo o quitarlo" : p.hint}</span>
-          </label>
+          <Fragment key={p.key}>
+            <label className="uf-perm" data-locked={locked || undefined}>
+              <input type="checkbox" name="perm" value={p.key} checked={sel.has(p.key)} disabled={locked} onChange={(e) => toggle(p.key, e.target.checked)} />
+              <span className="t">{p.label}</span>
+              <span className="h">{locked ? "Solo quien tiene este permiso puede darlo o quitarlo" : p.hint}</span>
+            </label>
+            {p.key === "bodega" && sel.has("bodega") && !locked && (
+              <div className="uf-bodegas" role="group" aria-label="Bodegas donde registra llegadas">
+                <span className="uf-bodegas-t">Recibe en</span>
+                {bodegas.length === 0 && <span className="h">Todavía no hay bodegas de destino: créalas en Compras › Traslados › Bodegas.</span>}
+                {bodegas.map((b) => (
+                  <label key={b.id} className="uf-bodega">
+                    <input type="checkbox" name="point" value={b.id} defaultChecked={points.includes(b.id)} />
+                    <span>{b.name} <span className="h">· {b.country}</span></span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </Fragment>
         );
       })}
     </fieldset>
@@ -84,7 +109,7 @@ function PermissionChecks({ value, lockedPerms, allLocked }: { value: readonly s
 }
 
 /** Nuevo usuario: nombre, usuario, contraseña temporal y permisos. */
-export function NewUserForm({ action, lockedPerms, canMakeOwner, canMail = false }: { action: Action; lockedPerms: Permission[]; canMakeOwner: boolean; canMail?: boolean }) {
+export function NewUserForm({ action, lockedPerms, canMakeOwner, canMail = false, bodegas = [] }: { action: Action; lockedPerms: Permission[]; canMakeOwner: boolean; canMail?: boolean; bodegas?: BodegaOption[] }) {
   const [state, run] = useActionState(action, null);
   const sheet = useSheet();
   useEffect(() => {
@@ -108,7 +133,7 @@ export function NewUserForm({ action, lockedPerms, canMakeOwner, canMail = false
       <TempPassword />
       {canMail && <MailCheck label="Enviarle su acceso por correo" hint="Solo si su usuario es un correo." />}
       {canMakeOwner && <OwnerCheck defaultChecked={false} />}
-      <PermissionChecks value={["stores", "products", "opportunities", "orders"]} lockedPerms={lockedPerms} />
+      <PermissionChecks value={["stores", "products", "opportunities", "orders"]} lockedPerms={lockedPerms} bodegas={bodegas} />
       <div className="fu-actions">
         <Msg state={state} />
         <SubmitButton className="btn btn-primary" pending="Creando…">Crear usuario</SubmitButton>
@@ -127,12 +152,12 @@ function OwnerCheck({ defaultChecked, disabled }: { defaultChecked: boolean; dis
   );
 }
 
-export type EditableUser = { id: string; name: string; username: string; permissions: string[]; is_owner: boolean; active: boolean };
+export type EditableUser = { id: string; name: string; username: string; permissions: string[]; is_owner: boolean; active: boolean; point_ids?: string[] };
 
 /** Editar nombre, permisos, rol de dueño y si está activo. */
 export function EditUserForm({
-  action, user, lockedPerms, canMakeOwner, self,
-}: { action: Action; user: EditableUser; lockedPerms: Permission[]; canMakeOwner: boolean; self: boolean }) {
+  action, user, lockedPerms, canMakeOwner, self, bodegas = [],
+}: { action: Action; user: EditableUser; lockedPerms: Permission[]; canMakeOwner: boolean; self: boolean; bodegas?: BodegaOption[] }) {
   const [state, run] = useActionState(action, null);
   return (
     <form action={run} className="uf-form">
@@ -148,7 +173,7 @@ export function EditUserForm({
       </label>
       {self && <input type="hidden" name="active" value="on" />}
       {canMakeOwner ? <OwnerCheck defaultChecked={user.is_owner} /> : user.is_owner && <input type="hidden" name="is_owner" value="on" />}
-      <PermissionChecks value={user.is_owner ? PERMISSIONS.map((p) => p.key) : user.permissions} lockedPerms={lockedPerms} />
+      <PermissionChecks value={user.is_owner ? PERMISSIONS.map((p) => p.key) : user.permissions} lockedPerms={lockedPerms} bodegas={bodegas} points={user.point_ids ?? []} />
       <div className="fu-actions">
         <Msg state={state} />
         <SubmitButton className="btn btn-primary" pending="Guardando…">Guardar cambios</SubmitButton>

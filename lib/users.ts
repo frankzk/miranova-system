@@ -15,9 +15,12 @@ export type AppUser = {
   must_change_password: boolean;
   last_login_at: string | null;
   created_at: string;
+  /** Bodegas donde registra llegadas (permiso de Bodega). */
+  point_ids: string[];
 };
 
-const PUBLIC_FIELDS = "id, username, name, permissions, is_owner, active, must_change_password, last_login_at, created_at";
+const PUBLIC_FIELDS = "id, username, name, permissions, is_owner, active, must_change_password, last_login_at, created_at, point_ids";
+const withPoints = (u: AppUser): AppUser => ({ ...u, point_ids: Array.isArray(u.point_ids) ? u.point_ids : [] });
 
 export const MAX_ATTEMPTS = 5;
 export const LOCK_MINUTES = 15;
@@ -31,13 +34,13 @@ export async function userCount(): Promise<number> {
 export async function listUsers(): Promise<AppUser[]> {
   const { data, error } = await db().from("app_users").select(PUBLIC_FIELDS).order("is_owner", { ascending: false }).order("name");
   if (error) throw error;
-  return (data ?? []) as AppUser[];
+  return ((data ?? []) as AppUser[]).map(withPoints);
 }
 
 export async function getUser(id: string): Promise<AppUser | null> {
   const { data, error } = await db().from("app_users").select(PUBLIC_FIELDS).eq("id", id).maybeSingle();
   if (error) throw error;
-  return (data as AppUser | null) ?? null;
+  return data ? withPoints(data as AppUser) : null;
 }
 
 export async function activeOwnerCount(): Promise<number> {
@@ -93,6 +96,7 @@ export type NewUser = {
   is_owner?: boolean;
   must_change_password?: boolean;
   created_by?: string | null;
+  point_ids?: string[];
 };
 
 export async function createUser(u: NewUser): Promise<{ id: string } | { error: string }> {
@@ -109,6 +113,7 @@ export async function createUser(u: NewUser): Promise<{ id: string } | { error: 
       failed_attempts: 0,
       must_change_password: !!u.must_change_password,
       created_by: u.created_by ?? null,
+      point_ids: u.point_ids ?? [],
     })
     .select("id")
     .single();
@@ -144,7 +149,7 @@ export async function checkPassword(id: string, password: string): Promise<boole
 
 export async function updateUser(
   id: string,
-  patch: Partial<Pick<AppUser, "name" | "permissions" | "active" | "is_owner">> & { bump_session?: boolean },
+  patch: Partial<Pick<AppUser, "name" | "permissions" | "active" | "is_owner" | "point_ids">> & { bump_session?: boolean },
 ): Promise<string | null> {
   const { bump_session, ...rest } = patch;
   const row: Record<string, unknown> = { ...rest, updated_at: new Date().toISOString() };

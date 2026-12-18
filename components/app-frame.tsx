@@ -33,9 +33,12 @@ const NAV: { href: string; label: string; icon: typeof IconHome; perm?: Permissi
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 
-function Brand() {
+// la persona de una bodega (externo) solo ve su sección
+const EXTERNAL_NAV: typeof NAV = [{ href: "/bodega", label: "Mis traslados", icon: IconShip, match: (p: string) => p.startsWith("/bodega") }];
+
+function Brand({ href = "/" }: { href?: string }) {
   return (
-    <Link href="/" className="brand" aria-label="Miranova, ir a Inicio">
+    <Link href={href} className="brand" aria-label={href === "/" ? "Miranova, ir a Inicio" : "Miranova, ir a mis traslados"}>
       <span className="brand-mark" aria-hidden>M</span>
       <span className="brand-name">Miranova</span>
     </Link>
@@ -50,6 +53,7 @@ export function AppFrame({
   perms,
   user,
   locked,
+  external = false,
   children,
 }: {
   accounts: SideAccount[];
@@ -60,6 +64,8 @@ export function AppFrame({
   user: { name: string; username: string };
   /** Debe cambiar la contraseña temporal: sin menú hasta hacerlo. */
   locked: boolean;
+  /** Externo (la persona de una bodega): solo su sección, sin cuentas ni el resto del menú. */
+  external?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -107,9 +113,9 @@ export function AppFrame({
         <button className="btn btn-ghost btn-icon" onClick={() => setOpen(true)} aria-label="Abrir menú" aria-expanded={open}>
           <IconMenu />
         </button>
-        <Brand />
+        <Brand href={external ? "/bodega" : "/"} />
         <span className="grow" />
-        {accounts.length > 1 ? (
+        {external ? null : accounts.length > 1 ? (
           <details className="scope scope-top" ref={topScopeRef}>
             <summary aria-label={`Cuenta activa: ${scopeLabel}. Cambiar`}>
               <span className="grow">{scopeLabel}</span>
@@ -125,7 +131,7 @@ export function AppFrame({
       {open && <button className="nav-scrim" aria-label="Cerrar menú" onClick={() => setOpen(false)} />}
 
       <aside className="sidebar" aria-label="Navegación principal">
-        <Brand />
+        <Brand href={external ? "/bodega" : "/"} />
 
         {accounts.length > 1 && (
           <details className="scope" ref={scopeRef}>
@@ -139,9 +145,9 @@ export function AppFrame({
 
         <nav className="nav">
           {[
-            ...NAV,
+            ...(external ? EXTERNAL_NAV : NAV),
             // Ajustes: cuentas de plataformas y usuarios, según lo que la persona pueda administrar
-            ...(perms.accounts || perms.users
+            ...(!external && (perms.accounts || perms.users)
               ? [{ href: perms.accounts ? "/settings" : "/settings/users", label: "Ajustes", icon: IconAccounts, match: (p: string) => p.startsWith("/settings") }]
               : []),
           ].filter((n) => !locked && (!("perm" in n) || !n.perm || perms[n.perm as Permission] || ("alsoPerm" in n && !!n.alsoPerm && n.alsoPerm.some((p) => perms[p])))).map(({ href, label, icon: Icon, match }) => (

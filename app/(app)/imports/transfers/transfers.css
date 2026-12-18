@@ -108,3 +108,12 @@
   .tr-cost-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .tr-cost-grid .field:first-child { grid-column: 1 / -1; }
 }
+
+/* pie de cada bodega: fotos de evidencia de su conteo y si su inventario ya entró a Drop */
+.tr-recv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 12px 20px 14px; border-top: 1px solid var(--line); }
+.tr-evidence { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.tr-evidence li { width: 52px; height: 52px; border-radius: var(--r-sm); overflow: hidden; border: 1px solid var(--line); background: var(--bg-app); }
+.tr-evidence a, .tr-evidence img { display: block; width: 100%; height: 100%; }
+.tr-evidence img { object-fit: cover; }
+.tr-stocked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.tr-stocked .sub { font-size: var(--t-xs); color: var(--ink-3); }

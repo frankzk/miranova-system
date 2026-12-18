@@ -15,10 +15,10 @@ import { currencyRates } from "@/lib/expenses-data";
 import { catalogChoices } from "@/lib/imports-data";
 import { moneySymbol, toUsd } from "@/lib/money";
 import { marketAccounts } from "@/lib/profit-data";
-import { byDestination, dayLabel, destinationsFor, lineLabel, goodUnits, hasIssues, isLate, shortage, totals, transferCostSummary, transferStatus } from "@/lib/transfers";
+import { byDestination, dayLabel, delayAction, delayText, destinationsFor, lineLabel, goodUnits, hasIssues, lateDays, shortage, totals, transferCostSummary, transferStatus } from "@/lib/transfers";
 import { getTransfer, listPoints, listTransferCosts } from "@/lib/transfers-data";
 import {
-  addTransferCost, addTransferLine, deleteTransfer, registerArrival, removeTransferCost, removeTransferDocument, removeTransferLine, setTransferCancelled, shipTransfer,
+  addTransferCost, addTransferLine, deleteTransfer, registerArrival, removeTransferCost, removeTransferDocument, removeTransferLine, setArrivalStocked, setTransferCancelled, shipTransfer,
   updateTransfer, updateTransferLine,
 } from "../actions";
 import "../../imports.css";
@@ -47,7 +47,10 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const origin = points.find((p) => p.id === t.origin_id);
   const country = countryByCode(t.dest_country)?.name ?? t.dest_country;
   const dests = destinationsFor(points, t.dest_country).filter((p) => p.id !== t.origin_id);
-  const late = isLate(t, today);
+  // demorado: pasó su fecha estimada o, sin ella, lleva 7 días en camino
+  const lateBy = lateDays(t, today);
+  const late = lateBy > 0;
+  const traveling = t.shipped_at ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${t.shipped_at}T00:00:00Z`)) / 86_400_000) : null;
   const closed = t.status === "cancelled" || t.status === "arrived";
   const canAdd = edit && !closed && dests.some((d) => !t.arrivals.some((a) => a.dest_id === d.id));
   // catálogo de Drop solo si se pueden agregar productos (pesa): el del país destino y, al buscar, los de otros países
@@ -68,7 +71,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         title={t.code}
         sub={<>
           <span className="pill" data-tone={st.tone}>{st.label}</span>
-          {late && <> <span className="pill" data-tone="danger">Llegada vencida</span></>}
+          {late && <> <span className="pill" data-tone="danger">Demorado</span></>}
           {" "}· {origin?.name ?? "Origen borrado"} → <b>{country}</b>
           {t.carrier && <> · lo lleva {t.carrier}</>}
           {t.reference && <> · manifiesto {t.reference}</>}
@@ -97,6 +100,12 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         </>}
       />
 
+      {late && (
+        <div className="banner" data-tone="danger" role="status">
+          <span><b>{delayText({ eta: t.eta, days: lateBy, traveling })}.</b> {delayAction({ carrier: t.carrier, missing: groups.filter((g) => !g.arrival).map((g) => g.point.name) })}.</span>
+        </div>
+      )}
+
       <section className="metrics" aria-label="Resumen">
         <div className="metric">
           <span className="label">Salieron</span>
@@ -110,8 +119,8 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         </div>
         <div className="metric" data-alert={late || undefined}>
           <span className="label">{t.status === "arrived" ? "Llegó" : "Llegada estimada"}</span>
-          <span className="value sm">{t.status === "arrived" ? day(t.arrivals.map((a) => a.arrived_at).sort().at(-1) ?? null) : day(t.eta)}</span>
-          <span className="foot">{late ? "Vencida: revisa con quien lo lleva" : t.arrivals.length && t.status === "transit" ? `Llegó a ${t.arrivals.length} de ${groups.length} bodegas` : ""}</span>
+          <span className="value sm">{t.status === "arrived" ? day(t.arrivals.map((a) => a.arrived_at).sort().at(-1) ?? null) : !t.eta && t.status === "transit" ? "Sin fecha" : day(t.eta)}</span>
+          <span className="foot">{late ? (t.eta ? `${lateBy} ${lateBy === 1 ? "día" : "días"} de demora` : `Salió hace ${traveling} días`) : t.arrivals.length && t.status === "transit" ? `Llegó a ${t.arrivals.length} de ${groups.length} bodegas` : ""}</span>
         </div>
         <div className="metric" data-alert={tt.counted > 0 && hasIssues(tt) ? true : undefined}>
           <span className="label">Llegaron</span>
@@ -130,12 +139,14 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
       {groups.map((g) => {
         const editable = edit && !closed && !g.arrival;
         const canArrive = edit && (t.status === "transit" || (t.status === "arrived" && !!g.arrival));
+        // fotos que subió la bodega como evidencia de su conteo
+        const evidence = t.documents.filter((d) => d.kind === "photo" && d.dest_id === g.point.id);
         return (
           <section className="panel tr-dest" key={g.point.id} aria-labelledby={`tr-d-${g.point.id}`}>
             <div className="panel-head">
               <h2 id={`tr-d-${g.point.id}`}>→ {g.point.name}</h2>
               <span className="aside">
-                {g.arrival ? <>Llegó el {day(g.arrival.arrived_at)}{g.arrival.received_by && t.people[g.arrival.received_by] ? ` · registró ${t.people[g.arrival.received_by].split(" ")[0]}` : ""}</> : t.status === "transit" ? (late ? <span className="im-alert-text">Sin llegar · vencida</span> : "En camino") : t.status === "preparing" ? "Preparando" : st.label}
+                {g.arrival ? <>Llegó el {day(g.arrival.arrived_at)}{g.arrival.received_by && t.people[g.arrival.received_by] ? ` · registró ${t.people[g.arrival.received_by].split(" ")[0]}` : ""}</> : t.status === "transit" ? (late ? <span className="im-alert-text">Sin llegar · demorado</span> : "En camino") : t.status === "preparing" ? "Preparando" : st.label}
               </span>
               {canArrive && (
                 <SideSheet trigger={g.arrival ? "Corregir llegada" : "Registrar llegada"} triggerClass={g.arrival ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm"} title={`Llegada a ${g.point.name}`} sub={`${t.code} · ${fmtInt(g.totals.sent)} u. salieron`}>
@@ -194,6 +205,37 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
                 </tbody>
               </table>
             </div>
+            {(evidence.length > 0 || g.arrival) && (
+              <div className="tr-recv-foot">
+                {evidence.length > 0 && (
+                  <ul className="tr-evidence" aria-label={`Fotos de evidencia de ${g.point.name}`}>
+                    {evidence.map((d, n) => (
+                      <li key={d.id}>
+                        <a href={`/api/transfers/doc/${d.id}`} target="_blank" rel="noreferrer" title={d.filename ?? `Foto ${n + 1}`}>
+                          <img src={`/api/transfers/doc/${d.id}`} alt={`Foto de evidencia ${n + 1} de ${g.point.name}`} loading="lazy" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {g.arrival && (
+                  <div className="tr-stocked">
+                    {g.arrival.stocked_at ? (
+                      <>
+                        <span className="pill" data-tone="success">Ingresado en Drop · {when(g.arrival.stocked_at)}{g.arrival.stocked_by && t.people[g.arrival.stocked_by] ? ` · ${t.people[g.arrival.stocked_by].split(" ")[0]}` : ""}</span>
+                        {edit && <RemoveButton action={setArrivalStocked} name="id" value={t.id} label="Quitar marca" extra={{ dest_id: g.point.id, stocked: "0" }} confirmText="¿Quitar la marca? La bodega podrá volver a corregir su conteo." />}
+                      </>
+                    ) : (
+                      <>
+                        <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(g.totals.received - g.totals.damaged)} u. buenas</span>
+                        {edit && <RemoveButton action={setArrivalStocked} name="id" value={t.id} label="Marcar ingresado en Drop" extra={{ dest_id: g.point.id, stocked: "1" }} />}
+                      </>
+                    )}
+                    <span className="sub">{g.arrival.stocked_at ? "La bodega ya no puede corregir su conteo." : "Mientras no esté marcado, la bodega puede corregir su conteo."}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         );
       })}

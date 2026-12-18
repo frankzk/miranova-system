@@ -8,6 +8,8 @@ import { isEmailAddress } from "@/lib/email-config";
 import {
   can, isPermission, normalizePermissions, normalizeUsername, passwordProblem, PERMISSION_KEYS, USERNAME_RE, type Permission,
 } from "@/lib/permissions";
+import { HUB_COUNTRY } from "@/lib/transfers";
+import { listPoints } from "@/lib/transfers-data";
 import { activeOwnerCount, createUser, getUser, setPassword, updateUser } from "@/lib/users";
 
 export type UserFormState = { ok: boolean; msg: string } | null;
@@ -43,6 +45,19 @@ function merge(actor: { is_owner: boolean; permissions: readonly string[] }, req
   return normalizePermissions(PERMISSION_KEYS.filter((p) => (can(actor, p) ? requested.includes(p) : current.includes(p))));
 }
 
+/**
+ * Bodegas marcadas para un usuario con permiso de Bodega (casillas "point"): solo bodegas de destino que
+ * existen, fuera de Guatemala (de ahí salen los traslados). Sin el permiso no se guarda ninguna; con él, hace falta al menos una.
+ */
+async function bodegaPoints(form: FormData, permissions: readonly Permission[], isOwner: boolean): Promise<{ ok: true; ids: string[] } | { ok: false; msg: string }> {
+  if (isOwner || !permissions.includes("bodega")) return { ok: true, ids: [] };
+  const asked = [...new Set(form.getAll("point").map(String).filter((v) => UUID.test(v)))];
+  const valid = new Set((await listPoints()).filter((p) => p.is_destination && p.country !== HUB_COUNTRY).map((p) => p.id));
+  const ids = asked.filter((id) => valid.has(id));
+  if (!ids.length) return { ok: false, msg: "Con el permiso de Bodega, elige al menos una bodega donde registra las llegadas." };
+  return { ok: true, ids };
+}
+
 export async function createUserAction(_prev: UserFormState, form: FormData): Promise<UserFormState> {
   const auth = await authorizeAction("users");
   if (!auth.ok) return fail(auth.msg);
@@ -58,8 +73,10 @@ export async function createUserAction(_prev: UserFormState, form: FormData): Pr
 
   const makeOwner = actor.is_owner && form.get("is_owner") === "on";
   const permissions = makeOwner ? PERMISSION_KEYS : merge(actor, checked(form), []);
+  const points = await bodegaPoints(form, permissions, makeOwner);
+  if (!points.ok) return fail(points.msg);
 
-  const r = await createUser({ username, name, password, permissions, is_owner: makeOwner, must_change_password: true, created_by: actor.id });
+  const r = await createUser({ username, name, password, permissions, is_owner: makeOwner, must_change_password: true, created_by: actor.id, point_ids: points.ids });
   if ("error" in r) return fail(r.error);
   const mailed = await mailAccess(form, "new", { name, username }, password);
   return done(`Usuario ${username} creado.${mailed || " Compártele su contraseña temporal: la cambiará al entrar."}`);
@@ -94,8 +111,10 @@ export async function updateUserAction(_prev: UserFormState, form: FormData): Pr
     return fail("No puedes quitarte tu propio permiso de Usuarios.");
   }
   permissions = normalizePermissions(permissions);
+  const points = await bodegaPoints(form, permissions, makeOwner);
+  if (!points.ok) return fail(points.msg);
 
-  const err = await updateUser(id, { name, permissions, active, is_owner: makeOwner });
+  const err = await updateUser(id, { name, permissions, active, is_owner: makeOwner, point_ids: points.ids });
   if (err) return fail(err);
   return done(active ? "Cambios guardados." : "Usuario desactivado: ya no puede entrar.");
 }

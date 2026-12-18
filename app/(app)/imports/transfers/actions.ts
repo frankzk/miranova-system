@@ -335,6 +335,32 @@ export async function registerArrival(_prev: TransferFormState, form: FormData):
   return done(t.id, status === "arrived" ? "Llegada guardada. El traslado llegó completo." : "Llegada guardada.");
 }
 
+/**
+ * Anota que Miranova ya ingresó en Drop el inventario que recibió una bodega (o lo deshace). Desde entonces la
+ * bodega ya no puede corregir su conteo: solo Miranova.
+ */
+export async function setArrivalStocked(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
+  const auth = await authorizeAction("imports");
+  if (!auth.ok) return auth;
+  const t = await transferOf(field(form, "id"));
+  if (!t) return fail(GONE);
+  const destId = field(form, "dest_id");
+  const arrival = t.arrivals.find((a) => a.dest_id === destId);
+  if (!arrival) return fail("Esa bodega todavía no registra su llegada.");
+  const on = field(form, "stocked") !== "0";
+  if (on === !!arrival.stocked_at) return done(t.id, on ? "Ya estaba marcado como ingresado en Drop." : "Ya estaba sin marcar.");
+  const { error } = await db()
+    .from("transfer_arrivals")
+    .update({ stocked_at: on ? new Date().toISOString() : null, stocked_by: on ? auth.user.id : null })
+    .eq("transfer_id", t.id).eq("dest_id", destId);
+  if (error) return dbError("No se pudo guardar", error);
+  const points = await listPoints();
+  await logEvent(t.id, auth.user.id, on ? `Inventario de ${pointName(points, destId)} ingresado en Drop` : `Se quitó la marca de ingresado en Drop de ${pointName(points, destId)}`);
+  revalidatePath("/bodega");
+  revalidatePath(`/bodega/${t.id}`);
+  return done(t.id, on ? "Marcado como ingresado en Drop." : "Marca quitada: la bodega puede volver a corregir su conteo.");
+}
+
 // ─── Documentos (manifiesto, fotos) ───
 
 const DOC_KINDS = ["manifest", "photo", "other"];
