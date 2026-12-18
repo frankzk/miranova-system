@@ -577,6 +577,8 @@ export function pendingToSend(input: {
   }
   const validAccount = new Set<string>(LAB_DESTINATIONS.map((d) => d.id));
   for (const l of input.labs) {
+    // una orden cancelada (o que el laboratorio no puede producir) no deja nada por enviar
+    if (l.status === "cancelled" || l.viability === "no") continue;
     for (const [account, qty] of Object.entries(l.distribution ?? {})) {
       if (!validAccount.has(account) || !(Number(qty) > 0)) continue;
       const point = input.points.find((p) => p.active && p.is_destination && p.accounts.includes(account));

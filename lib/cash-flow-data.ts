@@ -101,7 +101,8 @@ export async function cashData(from: string): Promise<CashData> {
   const labPayments: CashPayment[] = [];
   for (const l of labs) {
     const usd = labTotals(l).amount_usd;
-    if (usd === null || usd <= 0) continue;
+    // una orden cancelada no se paga
+    if (usd === null || usd <= 0 || l.status === "cancelled") continue;
     labPayments.push({ day: l.requested_at, usd: usd * labShare(l.distribution), ref: l.product });
   }
 
