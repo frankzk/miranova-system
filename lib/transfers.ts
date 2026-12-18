@@ -37,6 +37,12 @@ export type Goods = (typeof GOODS)[number]["id"];
 export const isGoods = (v: unknown): v is Goods => GOODS.some((g) => g.id === v);
 
 /**
+ * Quién suele llevar los traslados (se puede escribir otro): Transportadora Castañeda, de Guatemala a El
+ * Salvador; Raulito, de Guatemala a Honduras; y Boxful, en los que mueve su propia red.
+ */
+export const TRANSFER_CARRIERS = ["Transportadora Castañeda", "Raulito", "Boxful"] as const;
+
+/**
  * País donde llega lo importado y se fabrica lo maquilado: lo repartido a este país ya está ahí y no necesita
  * traslado (lo de Moi a Boxful Guatemala es informal y no se registra).
  */

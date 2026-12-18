@@ -5,7 +5,7 @@ import { useActionState, useEffect, useState } from "react";
 import { buildTransfer, registerTransferDocument, removeTransferDocument, updateTransferLine } from "@/app/(app)/imports/transfers/actions";
 import type { DispatchGroup } from "@/lib/envios";
 import { IMPORT_FILE_ACCEPT } from "@/lib/imports";
-import { accepts } from "@/lib/transfers";
+import { accepts, TRANSFER_CARRIERS } from "@/lib/transfers";
 import { IconClose, IconImage, IconUpload } from "./icons";
 import { SubmitButton } from "./submit-button";
 import { uploadTransferFile } from "./transfer-forms";
@@ -99,7 +99,8 @@ export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup
           <h2 id="ev-who"><span className="bd-n" aria-hidden>2</span> Quién lo lleva</h2>
           <span className="bd-hint">Opcional: lo puedes poner al enviarlo</span>
         </div>
-        <input className="input ev-carrier" name="carrier" maxLength={60} placeholder="Transporte o persona que lo lleva" aria-labelledby="ev-who" />
+        <input className="input ev-carrier" name="carrier" list="ev-carriers" maxLength={60} placeholder="Castañeda, Raulito…" aria-labelledby="ev-who" />
+        <datalist id="ev-carriers">{TRANSFER_CARRIERS.map((c) => <option key={c} value={c} />)}</datalist>
       </section>
 
       <p className="bd-hint">Queda “Preparando”. Después le subes el manifiesto, la foto de la carga y el costo, y lo marcas como enviado.</p>
