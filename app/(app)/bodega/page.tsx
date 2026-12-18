@@ -6,7 +6,8 @@ import { canCount, countSummary, receptionState, type BodegaEntry } from "@/lib/
 import { listBodegaEntries } from "@/lib/bodega-data";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt } from "@/lib/format";
-import { canCountDelivery, receptionText } from "@/lib/production";
+import { importCountable, importCounted, importTotals, listHubImports } from "@/lib/bodega-imports";
+import { canCountDelivery, hubPoint, receptionText } from "@/lib/production";
 import { listHubDeliveries, type HubDelivery } from "@/lib/production-data";
 import { dayLabel, hasIssues } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
@@ -47,6 +48,11 @@ export default async function BodegaPage() {
   const labReceived = lab.filter((x) => x.delivery.reception).slice(0, 40);
   const pointName = (id: string) => points.find((p) => p.id === id)?.name ?? "Laboratorio";
   const labTitle = (x: HubDelivery) => `${x.order.code ?? "Orden"} · entrega ${x.delivery.number}`;
+  // las importaciones que llegan a su país, si su bodega es la de Guatemala
+  const hub = hubPoint(points);
+  const imports = hub && user.point_ids.includes(hub.id) ? await listHubImports(hub.country) : [];
+  const impPending = imports.filter((i) => !importCounted(i));
+  const impReceived = imports.filter((i) => importCounted(i));
 
   return (
     <div className="page page-narrow bd-page">
@@ -65,8 +71,8 @@ export default async function BodegaPage() {
       ) : (
         <>
           <section aria-labelledby="bd-pending-h">
-            <h2 className="bd-h" id="bd-pending-h">Por recibir <span className="c">{pending.length + labPending.length}</span></h2>
-            {pending.length + labPending.length === 0 ? (
+            <h2 className="bd-h" id="bd-pending-h">Por recibir <span className="c">{pending.length + labPending.length + impPending.length}</span></h2>
+            {pending.length + labPending.length + impPending.length === 0 ? (
               <div className="panel"><p className="bd-empty">No hay nada en camino a tu bodega.</p></div>
             ) : (
               <ul className="bd-cards">
@@ -87,6 +93,25 @@ export default async function BodegaPage() {
                       <div><dt>Salió</dt><dd>{shortDay(d.dispatched_at)}</dd></div>
                     </dl>
                     <Link className="btn btn-primary bd-cta" href={`/bodega/entrega/${d.id}`}>Registrar lo que llegó</Link>
+                  </li>
+                ))}
+                {impPending.map((i) => (
+                  <li key={i.id} className="bd-card">
+                    <div className="bd-card-top">
+                      <span className="bd-code">{i.code}</span>
+                      <span className="pill" data-tone="info">Importación</span>
+                    </div>
+                    <p className="bd-route">{i.status_label}{i.carrier && <> · la trae {i.carrier}</>}</p>
+                    <ul className="bd-prods" aria-label="Productos">
+                      {i.lines.slice(0, 3).map((l) => <li key={l.id}><span className="q">{fmtInt(l.qty)} u.</span> {l.name}</li>)}
+                      {i.lines.length > 3 && <li className="more">y {i.lines.length - 3} más</li>}
+                    </ul>
+                    <dl className="bd-facts">
+                      <div><dt>Unidades</dt><dd>{fmtInt(i.lines.reduce((s, l) => s + l.qty, 0))}</dd></div>
+                      <div><dt>Productos</dt><dd>{i.lines.length}</dd></div>
+                      <div><dt>Llega</dt><dd>{shortDay(i.eta)}</dd></div>
+                    </dl>
+                    <Link className="btn btn-primary bd-cta" href={`/bodega/importacion/${i.id}`}>Registrar lo que llegó</Link>
                   </li>
                 ))}
                 {pending.map((e) => (
@@ -110,8 +135,8 @@ export default async function BodegaPage() {
           </section>
 
           <section aria-labelledby="bd-done-h">
-            <h2 className="bd-h" id="bd-done-h">Recibidos <span className="c">{received.length + labReceived.length}</span></h2>
-            {received.length + labReceived.length === 0 ? (
+            <h2 className="bd-h" id="bd-done-h">Recibidos <span className="c">{received.length + labReceived.length + impReceived.length}</span></h2>
+            {received.length + labReceived.length + impReceived.length === 0 ? (
               <div className="panel"><p className="bd-empty">Cuando registres una llegada, queda aquí con su comprobante.</p></div>
             ) : (
               <ul className="bd-cards">
@@ -129,6 +154,26 @@ export default async function BodegaPage() {
                       <div className="bd-card-actions">
                         <Link className="btn" href={`/bodega/entrega/${d.id}/comprobante`}>Ver comprobante</Link>
                         {canCountDelivery(d) && <Link className="btn btn-ghost" href={`/bodega/entrega/${d.id}`}>Corregir conteo</Link>}
+                      </div>
+                    </li>
+                  );
+                })}
+                {impReceived.map((i) => {
+                  const t = importTotals(i);
+                  const issues = t.missing > 0 || t.damaged > 0;
+                  return (
+                    <li key={i.id} className="bd-card bd-card-done">
+                      <div className="bd-card-top">
+                        <span className="bd-code">{i.code}</span>
+                        {importCountable(i) ? <span className="pill" data-tone="accent">Recibido</span> : <span className="pill" data-tone="success">Ingresado en Drop</span>}
+                      </div>
+                      <p className="bd-route">Importación · llegó el {dayLabel(i.arrived_at)}</p>
+                      <p className={issues ? "bd-result bd-bad" : "bd-result bd-ok"}>
+                        {!issues && <IconCheck aria-hidden />} {fmtInt(t.received)} de {fmtInt(t.ordered)} u.{t.missing ? ` · faltan ${fmtInt(t.missing)}` : ""}{t.damaged ? ` · ${fmtInt(t.damaged)} dañadas` : ""}
+                      </p>
+                      <div className="bd-card-actions">
+                        <Link className="btn" href={`/bodega/importacion/${i.id}/comprobante`}>Ver comprobante</Link>
+                        {importCountable(i) && <Link className="btn btn-ghost" href={`/bodega/importacion/${i.id}`}>Corregir conteo</Link>}
                       </div>
                     </li>
                   );

@@ -46,6 +46,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!allowed) return gone();
   }
   const dl = req.nextUrl.searchParams.get("dl") === "1";
-  const url = await signedTransferRead(doc.storage_path, TTL_S, dl ? (doc.filename ?? "archivo").replace(/[^\w.\- ]+/g, "_") : undefined);
+  // si el archivo ya no está en Storage, es lo mismo que no existir
+  const url = await signedTransferRead(doc.storage_path, TTL_S, dl ? (doc.filename ?? "archivo").replace(/[^\w.\- ]+/g, "_") : undefined).catch(() => null);
+  if (!url) return gone();
   return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
 }

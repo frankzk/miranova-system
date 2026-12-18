@@ -20,6 +20,7 @@ import { removeDelivery, removeSpec, setDeliveryStocked } from "../../../producc
 import { saveLabPurchase } from "../actions";
 import "../../imports.css";
 import "../../transfers/transfers.css";
+import "../labs.css";
 import "../../../produccion/produccion.css";
 
 export const metadata = { title: "Orden de producción" };
@@ -212,7 +213,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                         </>
                       ) : (
                         <>
-                          <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(Math.max(0, d.reception.received - d.reception.damaged) + d.reception.courtesy)} u. buenas</span>
+                          <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(Math.max(0, d.reception.received - d.reception.damaged))} u. buenas{d.reception.courtesy > 0 && ` + ${fmtInt(d.reception.courtesy)} de cortesía`}</span>
                           <RemoveButton action={setDeliveryStocked} name="delivery_id" value={d.id} label="Marcar ingresado en Drop" extra={{ id: order.id, stocked: "1" }} />
                         </>
                       )

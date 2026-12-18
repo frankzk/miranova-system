@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { registerDelivery, removeEvidencePhoto, saveLabReception, saveSpec, setViability, startLabUpload } from "@/app/(app)/produccion/actions";
-import { putSigned, shrinkPhoto } from "@/lib/client-upload";
+import { putSigned } from "@/lib/client-upload";
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
 import { MAX_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT, VIABILITY, type DeliveryDest, type Viability } from "@/lib/production";
-import { IconCheck, IconClose, IconImage, IconUpload } from "./icons";
+import { IconCheck, IconUpload } from "./icons";
+import { PhotoPicker } from "./photo-picker";
 import { useSheet } from "./side-sheet";
 import { SubmitButton } from "./submit-button";
 
@@ -24,97 +25,18 @@ function Msg({ state }: { state: State }) {
   return <p className="fu-msg" data-ok={state.ok} role={state.ok ? "status" : "alert"}>{state.msg}</p>;
 }
 
-/** Sube un archivo de una orden a Storage y devuelve su ruta; registrarlo va con el formulario. */
-async function upload(orderId: string, kind: "spec" | "boxes" | "evidence", original: File, deliveryId?: string): Promise<{ ok: true; path: string; name: string } | { ok: false; msg: string }> {
-  const problem = importFileProblem(original.type, original.name, original.size, kind !== "spec");
-  if (problem) return { ok: false, msg: `${original.name}: ${problem}` };
+/** Sube la ficha técnica de una orden a Storage y devuelve su ruta; registrarla va aparte. */
+async function uploadSpec(orderId: string, file: File): Promise<{ ok: true; path: string } | { ok: false; msg: string }> {
+  const problem = importFileProblem(file.type, file.name, file.size);
+  if (problem) return { ok: false, msg: `${file.name}: ${problem}` };
   try {
-    const file = kind === "spec" ? original : await shrinkPhoto(original);
-    const start = await startLabUpload(orderId, kind, file.name, file.type, file.size, deliveryId);
+    const start = await startLabUpload(orderId, "spec", file.name, file.type, file.size);
     if (!start.ok) return start;
     await putSigned(start.url, file, start.type);
-    return { ok: true, path: start.path, name: file.name };
+    return { ok: true, path: start.path };
   } catch {
-    return { ok: false, msg: `${original.name}: no se pudo subir. Revisa tu conexión e inténtalo de nuevo.` };
+    return { ok: false, msg: `${file.name}: no se pudo subir. Revisa tu conexión e inténtalo de nuevo.` };
   }
-}
-
-type Picked = { path: string; name: string; preview: string };
-
-/**
- * Fotos que van con un formulario (de las cajas o de la recepción): se suben al elegirlas y viajan como campos
- * ocultos `photo_path` y `photo_name`; se registran recién al guardar. `saved`: fotos ya guardadas (al corregir
- * una recepción), con su botón para quitarlas.
- */
-function PhotoPicker({ orderId, kind, deliveryId, saved = [], onCount, empty }: {
-  orderId: string; kind: "boxes" | "evidence"; deliveryId?: string; saved?: { id: string }[]; onCount: (n: number) => void; empty: string;
-}) {
-  const router = useRouter();
-  const [picked, setPicked] = useState<Picked[]>([]);
-  const [kept, setKept] = useState(saved);
-  const [busy, setBusy] = useState(0);
-  const [msg, setMsg] = useState<string | null>(null);
-  const total = kept.length + picked.length;
-  useEffect(() => {
-    onCount(busy ? -1 : total);
-  }, [total, busy, onCount]);
-
-  async function add(files: File[]) {
-    setMsg(null);
-    const room = MAX_LAB_PHOTOS - total;
-    if (files.length > room) setMsg(`Máximo ${MAX_LAB_PHOTOS} fotos.`);
-    for (const f of files.slice(0, Math.max(0, room))) {
-      setBusy((x) => x + 1);
-      const r = await upload(orderId, kind, f, deliveryId);
-      setBusy((x) => x - 1);
-      if (!r.ok) { setMsg(r.msg); continue; }
-      setPicked((cur) => [...cur, { path: r.path, name: r.name, preview: URL.createObjectURL(f) }]);
-    }
-  }
-
-  async function dropSaved(id: string) {
-    setMsg(null);
-    const r = await removeEvidencePhoto(id).catch(() => ({ ok: false as const, msg: "No se pudo quitar. Inténtalo de nuevo." }));
-    if (!r.ok) return setMsg(r.msg);
-    setKept((cur) => cur.filter((p) => p.id !== id));
-    router.refresh();
-  }
-
-  return (
-    <>
-      <ul className="bd-photos">
-        {kept.map((p, i) => (
-          <li key={p.id}>
-            <a href={`/api/labs/doc/${p.id}`} target="_blank" rel="noreferrer" aria-label={`Ver la foto ${i + 1}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/api/labs/doc/${p.id}`} alt={`Foto ${i + 1}`} loading="lazy" />
-            </a>
-            <button type="button" className="bd-photo-x" onClick={() => dropSaved(p.id)} aria-label={`Quitar la foto ${i + 1}`}><IconClose /></button>
-          </li>
-        ))}
-        {picked.map((p, i) => (
-          <li key={p.path}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={p.preview} alt={`Foto ${kept.length + i + 1}`} />
-            <input type="hidden" name="photo_path" value={p.path} />
-            <input type="hidden" name="photo_name" value={p.name} />
-            <button type="button" className="bd-photo-x" onClick={() => setPicked((cur) => cur.filter((x) => x.path !== p.path))} aria-label={`Quitar la foto ${kept.length + i + 1}`}><IconClose /></button>
-          </li>
-        ))}
-        {busy > 0 && <li className="bd-photo-busy" aria-live="polite"><span className="spinner" aria-hidden /> Subiendo…</li>}
-        {total < MAX_LAB_PHOTOS && (
-          <li>
-            <label className="bd-photo-add">
-              <IconImage />
-              <span>{total ? "Agregar otra" : empty}</span>
-              <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-            </label>
-          </li>
-        )}
-      </ul>
-      {msg && <p className="fu-msg" data-ok="false" role="alert">{msg}</p>}
-    </>
-  );
 }
 
 // ─── Compras: ficha técnica y viabilidad ───
@@ -127,7 +49,7 @@ export function SpecUpload({ orderId, first }: { orderId: string; first: boolean
   async function send(file: File) {
     setBusy(true);
     setMsg(null);
-    const up = await upload(orderId, "spec", file);
+    const up = await uploadSpec(orderId, file);
     if (!up.ok) {
       setBusy(false);
       return setMsg(up);
@@ -255,7 +177,7 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
           <h2 id="pr-photos"><span className="bd-n" aria-hidden>2</span> Fotos de las cajas</h2>
           <span className="bd-req">Obligatoria: al menos una</span>
         </div>
-        <PhotoPicker orderId={orderId} kind="boxes" onCount={setPhotos} empty="Tomar o elegir foto" />
+        <PhotoPicker start={(f) => startLabUpload(orderId, "boxes", f.name, f.type, f.size)} onCount={setPhotos} max={MAX_LAB_PHOTOS} />
         <p className="bd-hint">Las cajas ya cerradas y rotuladas, listas para salir.</p>
       </section>
 
@@ -363,7 +285,10 @@ export function LabReceptionForm({ orderId, deliveryId, qty, courtesy, received,
           <h2 id="pr-evidence"><span className="bd-n" aria-hidden>2</span> Fotos de lo que recibiste</h2>
           <span className="bd-req">Obligatoria: al menos una</span>
         </div>
-        <PhotoPicker orderId={orderId} kind="evidence" deliveryId={deliveryId} saved={saved} onCount={setPhotos} empty="Tomar o elegir foto" />
+        <PhotoPicker
+          start={(f) => startLabUpload(orderId, "evidence", f.name, f.type, f.size, deliveryId)} saved={saved} viewUrl={(id) => `/api/labs/doc/${id}`}
+          removeSaved={removeEvidencePhoto} onCount={setPhotos} max={MAX_LAB_PHOTOS}
+        />
         <p className="bd-hint">Fotos de las cajas o del producto contado. Quedan guardadas como evidencia de tu conteo.</p>
       </section>
 

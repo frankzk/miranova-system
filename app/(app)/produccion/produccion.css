@@ -45,6 +45,7 @@
 [role="dialog"] .bd-step { box-shadow: none; }
 
 /* lo que ve el laboratorio en su orden */
+.bd-page > .bd-step { margin-bottom: 14px; }
 .pr-spec { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .pr-spec a { color: var(--accent-ink); font-weight: 600; overflow-wrap: anywhere; }
 .pr-alloc { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
