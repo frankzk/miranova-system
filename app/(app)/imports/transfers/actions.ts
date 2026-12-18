@@ -9,11 +9,11 @@ import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_B
 import { db } from "@/lib/supabase";
 import { todayIn } from "@/lib/format";
 import {
-  cleanArrival, cleanHeader, cleanLine, cleanPoint, cleanTransferCost, dayLabel, isDay, isItemKind, isTransferDocKind, lineLabel, nextTransferCode, pendingFromOrigins, pointCode, productVariants,
+  cleanArrival, cleanHeader, cleanLine, cleanPoint, cleanTransferCost, dayLabel, isDay, isItemKind, isTransferDocKind, lineLabel, pendingFromOrigins, pointCode, productVariants,
   shipBlock, shipChecklist, statusAfterArrivals, transferDocLabel, variantGrid,
   type ProductVariant, type TransferArrival, type TransferDocKind, type TransferItem,
 } from "@/lib/transfers";
-import { getTransfer, listPending, listPoints, listTransferCosts, listTransfers, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
+import { getTransfer, insertTransferRow, listPending, listPoints, listTransferCosts, listTransfers, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
 
 // Compras › Traslados: crear y editar traslados, sus productos, la salida, la llegada a cada bodega, los
 // documentos (manifiesto), las bodegas y "Por enviar".
@@ -95,17 +95,8 @@ function headerInput(form: FormData) {
 
 /** Código nuevo del año; si dos se crean a la vez, se reintenta. */
 async function insertTransfer(row: Record<string, unknown>, by: string): Promise<{ id: string } | { error: TransferFormState }> {
-  const year = new Date().getFullYear();
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const { data: codes, error: readErr } = await db().from("transfers").select("code");
-    if (readErr) return { error: dbError("No se pudo crear", readErr) };
-    const code = nextTransferCode(year, ((codes ?? []) as { code: string }[]).map((c) => c.code));
-    const now = new Date().toISOString();
-    const { data, error } = await db().from("transfers").insert({ ...row, code, created_by: by, created_at: now, updated_at: now }).select("id").single();
-    if (!error && data) return { id: (data as { id: string }).id };
-    if (error && !/duplicate|unique/i.test(error.message)) return { error: dbError("No se pudo crear", error) };
-  }
-  return { error: fail("No se pudo crear el traslado. Inténtalo de nuevo.") };
+  const res = await insertTransferRow(row, by);
+  return "error" in res ? { error: dbError("No se pudo crear", res.error) } : { id: res.id };
 }
 
 export async function createTransfer(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {

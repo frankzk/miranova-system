@@ -6,6 +6,7 @@ export const LAB_STATUSES = [
   { id: "in_progress", label: "En proceso", tone: "warning" },
   { id: "transit", label: "En tránsito", tone: "info" },
   { id: "arrived", label: "Llegó a bodega", tone: "success" },
+  { id: "cancelled", label: "Cancelada", tone: "danger" },
 ] as const;
 export type LabStatus = (typeof LAB_STATUSES)[number]["id"];
 export const isLabStatus = (v: unknown): v is LabStatus => LAB_STATUSES.some((s) => s.id === v);
@@ -47,9 +48,25 @@ export type LabPurchase = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  // ── orden de producción (lib/production.ts); las compras de antes no los traen ──
+  /** OP-2026-001… */
+  code?: string | null;
+  /** La bodega del laboratorio que la produce (un punto de traslados): sus usuarios ven la orden. */
+  lab_point_id?: string | null;
+  /** Respuesta del laboratorio a si puede producirla; la anota Miranova. */
+  viability?: "pending" | "yes" | "no";
+  viability_note?: string | null;
+  viability_at?: string | null;
+  viability_by?: string | null;
+  /** Para cuándo promete el laboratorio la entrega (YYYY-MM-DD). */
+  promised_at?: string | null;
 };
 
-export type LabFields = Omit<LabPurchase, "id" | "created_by" | "created_at" | "updated_at">;
+/** Lo que se edita en el formulario de la compra (lo de la orden de producción se guarda aparte). */
+export type LabFields = Pick<
+  LabPurchase,
+  "product" | "lab_name" | "status" | "requested_at" | "shipped_at" | "arrived_at" | "boxes" | "qty_requested" | "qty_courtesy" | "distribution" | "unit_price_gtq" | "fx_gtq_per_usd" | "notes"
+>;
 
 /** Cuentas que salen de la fila: lo que llega, lo repartido y los montos. */
 export function labTotals(r: Pick<LabPurchase, "qty_requested" | "qty_courtesy" | "distribution" | "unit_price_gtq" | "fx_gtq_per_usd">) {
@@ -161,6 +178,7 @@ export function cleanLabPurchase(input: Input, today: string, money: boolean): {
 export const LAB_VIEWS = [
   { id: "activas", label: "En curso", statuses: ["requested", "in_progress", "transit"] },
   { id: "llegaron", label: "Llegaron a bodega", statuses: ["arrived"] },
+  { id: "canceladas", label: "Canceladas", statuses: ["cancelled"] },
   { id: "todas", label: "Todas", statuses: null },
 ] as const satisfies readonly { id: string; label: string; statuses: readonly LabStatus[] | null }[];
 export type LabView = (typeof LAB_VIEWS)[number];

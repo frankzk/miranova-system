@@ -19,7 +19,7 @@ export type SessionUser = {
   permissions: string[];
   is_owner: boolean;
   must_change_password: boolean;
-  /** Sus bodegas: donde registra llegadas (permiso de Bodega) o desde donde despacha (permiso de Envíos). */
+  /** Sus bodegas: donde registra llegadas (Bodega), desde donde despacha (Envíos) o su laboratorio (Laboratorio). */
   point_ids: string[];
 };
 
@@ -71,6 +71,16 @@ export async function requireBodega(): Promise<SessionUser> {
 export async function requireDispatch(): Promise<SessionUser> {
   const u = await requireUser({ allowExternal: true });
   if (!u.permissions.includes("envios")) redirect("/sin-acceso?p=envios");
+  return u;
+}
+
+/**
+ * Páginas del laboratorio: exige el permiso de Laboratorio marcado (el dueño no entra aquí: usa Compras ›
+ * Laboratorios). Sin laboratorio asignado todavía, la página lo dice en vez de dejarlo afuera.
+ */
+export async function requireLab(): Promise<SessionUser> {
+  const u = await requireUser({ allowExternal: true });
+  if (!u.permissions.includes("laboratorio")) redirect("/sin-acceso?p=laboratorio");
   return u;
 }
 

@@ -33,15 +33,12 @@ const NAV: { href: string; label: string; icon: typeof IconHome; perm?: Permissi
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 
-// un externo solo ve su sección: la persona de una bodega, sus traslados por recibir; quien despacha, sus envíos
-const EXTERNAL_NAV: typeof NAV = [
-  { href: "/bodega", label: "Mis traslados", icon: IconShip, match: (p: string) => p.startsWith("/bodega") },
-  { href: "/envios", label: "Mis envíos", icon: IconShip, match: (p: string) => p.startsWith("/envios") },
-];
+/** Una sección del menú de un externo (la persona de una bodega, quien despacha o el laboratorio). */
+export type ExternalLink = { href: string; label: string };
 
 function Brand({ href = "/" }: { href?: string }) {
   return (
-    <Link href={href} className="brand" aria-label={href === "/" ? "Miranova, ir a Inicio" : href === "/envios" ? "Miranova, ir a mis envíos" : "Miranova, ir a mis traslados"}>
+    <Link href={href} className="brand" aria-label={href === "/" ? "Miranova, ir a Inicio" : "Miranova, ir a mi sección"}>
       <span className="brand-mark" aria-hidden>M</span>
       <span className="brand-name">Miranova</span>
     </Link>
@@ -58,6 +55,7 @@ export function AppFrame({
   locked,
   external = false,
   home = "/",
+  externalNav = [],
   children,
 }: {
   accounts: SideAccount[];
@@ -72,9 +70,12 @@ export function AppFrame({
   external?: boolean;
   /** A dónde entra este usuario (su sección, si es externo). */
   home?: string;
+  /** Las secciones que ve un externo, en su orden (la primera es la suya). */
+  externalNav?: ExternalLink[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const externalItems: typeof NAV = externalNav.map((n) => ({ ...n, icon: IconShip, match: (p: string) => p.startsWith(n.href) }));
   const [open, setOpen] = useState(false);
   const scopeRef = useRef<HTMLDetailsElement>(null);
   const topScopeRef = useRef<HTMLDetailsElement>(null);
@@ -151,7 +152,7 @@ export function AppFrame({
 
         <nav className="nav">
           {[
-            ...(external ? EXTERNAL_NAV.filter((n) => n.href === home) : NAV),
+            ...(external ? externalItems : NAV),
             // Ajustes: cuentas de plataformas y usuarios, según lo que la persona pueda administrar
             ...(!external && (perms.accounts || perms.users)
               ? [{ href: perms.accounts ? "/settings" : "/settings/users", label: "Ajustes", icon: IconAccounts, match: (p: string) => p.startsWith("/settings") }]

@@ -8,7 +8,7 @@ import { isEmailAddress } from "@/lib/email-config";
 import {
   can, isPermission, normalizePermissions, normalizeUsername, passwordProblem, PERMISSION_KEYS, USERNAME_RE, type Permission,
 } from "@/lib/permissions";
-import { HUB_COUNTRY } from "@/lib/transfers";
+import { isLabPoint, isReceivingPoint, type TransferPoint } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import { activeOwnerCount, createUser, getUser, setPassword, updateUser } from "@/lib/users";
 
@@ -46,19 +46,28 @@ function merge(actor: { is_owner: boolean; permissions: readonly string[] }, req
 }
 
 /**
- * Bodegas marcadas para un externo (casillas "point"). Con el permiso de Bodega: bodegas de destino fuera de
- * Guatemala (de ahí salen los traslados), donde registra las llegadas. Con el de Envíos: bodegas de origen,
- * desde donde despacha. Sin ninguno de los dos no se guarda ninguna; con uno, hace falta al menos una.
+ * Bodegas marcadas para un externo (casillas "point"). Con el permiso de Bodega: bodegas donde registra las
+ * llegadas (también la de Guatemala, que recibe lo del laboratorio y las importaciones). Con el de Envíos:
+ * bodegas de origen, desde donde despacha. Con el de Laboratorio: la bodega de su laboratorio. Sin ninguno no
+ * se guarda ninguna; con uno, hace falta al menos una.
  */
 async function bodegaPoints(form: FormData, permissions: readonly Permission[], isOwner: boolean): Promise<{ ok: true; ids: string[] } | { ok: false; msg: string }> {
-  const role = isOwner ? null : permissions.includes("bodega") ? "bodega" : permissions.includes("envios") ? "envios" : null;
+  const role = isOwner ? null : permissions.includes("bodega") ? "bodega" : permissions.includes("envios") ? "envios" : permissions.includes("laboratorio") ? "laboratorio" : null;
   if (!role) return { ok: true, ids: [] };
   const asked = [...new Set(form.getAll("point").map(String).filter((v) => UUID.test(v)))];
   const points = await listPoints();
-  const valid = new Set((role === "bodega" ? points.filter((p) => p.is_destination && p.country !== HUB_COUNTRY) : points.filter((p) => p.is_origin)).map((p) => p.id));
+  const fits = { bodega: isReceivingPoint, envios: (p: TransferPoint) => p.is_origin, laboratorio: isLabPoint }[role];
+  const valid = new Set(points.filter(fits).map((p) => p.id));
   const ids = asked.filter((id) => valid.has(id));
   if (!ids.length) {
-    return { ok: false, msg: role === "bodega" ? "Con el permiso de Bodega, elige al menos una bodega donde registra las llegadas." : "Con el permiso de Envíos, elige al menos una bodega de origen desde donde despacha." };
+    return {
+      ok: false,
+      msg: {
+        bodega: "Con el permiso de Bodega, elige al menos una bodega donde registra las llegadas.",
+        envios: "Con el permiso de Envíos, elige al menos una bodega de origen desde donde despacha.",
+        laboratorio: "Con el permiso de Laboratorio, elige el laboratorio al que pertenece.",
+      }[role],
+    };
   }
   return { ok: true, ids };
 }

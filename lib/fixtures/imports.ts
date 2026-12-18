@@ -11,6 +11,8 @@ const OWNER = "a0000000-0000-4000-8000-000000000001";
 const A = "c0000000-0000-4000-8000-000000000001";
 const B = "c0000000-0000-4000-8000-000000000002";
 const C = "c0000000-0000-4000-8000-000000000003";
+// va a Guatemala y ya viene en camino a la bodega: la recibe quien cuenta en Boxful Guatemala
+const D = "c0000000-0000-4000-8000-000000000004";
 const S1 = "c5000000-0000-4000-8000-000000000001";
 const S2 = "c5000000-0000-4000-8000-000000000002";
 const S3 = "c5000000-0000-4000-8000-000000000003";
@@ -41,12 +43,19 @@ export const fixtures: FixtureModule = {
         weight_kg: null, reported_at: null, reported_by: null, notes: null, created_by: OWNER, created_at: iso(-2), updated_at: iso(-2),
       },
       {
+        id: D, code: `IMP-${new Date().getFullYear()}-004`, supplier_id: S2, supplier: "Shenzhen Gadgets", origin: "China", dest_country: "GT", status: "to_warehouse",
+        ordered_at: date(-28), eta: date(1), arrived_at: null, transport: "courier", carrier: "DHL", tracking_number: "5566778899", tracking_url: null,
+        weight_kg: 22, reported_at: iso(-3), reported_by: OWNER, notes: null, created_by: OWNER, created_at: iso(-29), updated_at: iso(-1),
+      },
+      {
         id: C, code: `IMP-${new Date().getFullYear()}-003`, supplier_id: S3, supplier: "Guangzhou Beauty", origin: "China", dest_country: "HN", status: "received",
         ordered_at: date(-35), eta: date(-14), arrived_at: date(-15), transport: "courier", carrier: "FedEx", tracking_number: "771234567890", tracking_url: null,
         weight_kg: 18, reported_at: iso(-17), reported_by: OWNER, notes: null, created_by: OWNER, created_at: iso(-36), updated_at: iso(-15),
       },
     ],
     import_items: [
+      { id: "c1000000-0000-4000-8000-000000000008", import_id: D, account_id: null, product_external_id: null, name: "Masajeador cervical eléctrico", sku: null, image_url: null, photo_path: null, qty: 150, unit_cost: 6.2, unit_weight_kg: null, sale_price_usd: 19, position: 0, created_at: iso(-29) },
+      { id: "c1000000-0000-4000-8000-000000000009", import_id: D, account_id: null, product_external_id: null, name: "Cepillo alisador de vapor", sku: null, image_url: null, photo_path: null, qty: 90, unit_cost: 4.8, unit_weight_kg: null, sale_price_usd: 15, position: 1, created_at: iso(-29) },
       { id: "c1000000-0000-4000-8000-000000000001", import_id: A, account_id: HN, product_external_id: "p1", name: "Set de Pelador de Verduras Abridor", sku: "00940184", image_url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%232f855a'/%3E%3Ccircle cx='20' cy='20' r='10' fill='white' fill-opacity='.6'/%3E%3C/svg%3E", photo_path: null, qty: 300, unit_cost: 1.8, unit_weight_kg: 0.12, sale_price_usd: null, position: 0, created_at: iso(-12) },
       { id: "c1000000-0000-4000-8000-000000000002", import_id: A, account_id: HN, product_external_id: "p4", name: "MINI FAN", sku: "MINI.FAN", image_url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%233b5bdb'/%3E%3Ccircle cx='20' cy='20' r='10' fill='white' fill-opacity='.6'/%3E%3C/svg%3E", photo_path: null, qty: 150, unit_cost: 3.2, unit_weight_kg: 0.25, sale_price_usd: null, position: 1, created_at: iso(-12) },
       { id: "c1000000-0000-4000-8000-000000000003", import_id: B, account_id: null, product_external_id: null, name: "Lámpara LED plegable", sku: null, image_url: null, photo_path: null, qty: 200, unit_cost: 2.5, unit_weight_kg: null, sale_price_usd: 9, position: 0, created_at: iso(-2) },

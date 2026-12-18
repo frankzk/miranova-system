@@ -59,6 +59,7 @@ const isExternalPerm = (k: string) => (EXTERNAL_PERMISSIONS as readonly string[]
 const POINT_PICKERS: Record<string, { title: string; label: string; empty: string }> = {
   bodega: { title: "Recibe en", label: "Bodegas donde registra llegadas", empty: "Todavía no hay bodegas de destino: créalas en Compras › Traslados › Bodegas." },
   envios: { title: "Envía desde", label: "Bodegas de origen desde donde despacha", empty: "Todavía no hay bodegas de origen: márcalas en Compras › Traslados › Bodegas." },
+  laboratorio: { title: "Es del laboratorio", label: "Laboratorio al que pertenece", empty: "Todavía no hay una bodega de laboratorio: en Compras › Traslados › Bodegas, una de origen que solo recibe maquilados." },
 };
 
 /**
@@ -66,9 +67,11 @@ const POINT_PICKERS: Record<string, { title: string; label: string; empty: strin
  * Envíos van solos (son para un externo): al marcar uno se quitan los demás, y debajo se eligen sus bodegas
  * (de destino para Bodega, de origen para Envíos).
  */
-function PermissionChecks({ value, lockedPerms, allLocked, bodegas = [], origins = [], points = [] }: {
-  value: readonly string[]; lockedPerms: readonly Permission[]; allLocked?: boolean; bodegas?: readonly BodegaOption[]; origins?: readonly BodegaOption[]; points?: readonly string[];
+function PermissionChecks({ value, lockedPerms, allLocked, bodegas = [], origins = [], labs = [], points = [] }: {
+  value: readonly string[]; lockedPerms: readonly Permission[]; allLocked?: boolean; bodegas?: readonly BodegaOption[]; origins?: readonly BodegaOption[];
+  labs?: readonly BodegaOption[]; points?: readonly string[];
 }) {
+  const optionsFor = (k: string) => (k === "envios" ? origins : k === "laboratorio" ? labs : bodegas);
   const [sel, setSel] = useState<Set<string>>(new Set(value));
   const toggle = (k: string, on: boolean) => {
     // los de externo son exclusivos: marcar uno deja solo ese; marcar cualquier otro los quita
@@ -101,8 +104,8 @@ function PermissionChecks({ value, lockedPerms, allLocked, bodegas = [], origins
             {isExternalPerm(p.key) && sel.has(p.key) && !locked && (
               <div className="uf-bodegas" role="group" aria-label={POINT_PICKERS[p.key].label}>
                 <span className="uf-bodegas-t">{POINT_PICKERS[p.key].title}</span>
-                {(p.key === "envios" ? origins : bodegas).length === 0 && <span className="h">{POINT_PICKERS[p.key].empty}</span>}
-                {(p.key === "envios" ? origins : bodegas).map((b) => (
+                {optionsFor(p.key).length === 0 && <span className="h">{POINT_PICKERS[p.key].empty}</span>}
+                {optionsFor(p.key).map((b) => (
                   <label key={b.id} className="uf-bodega">
                     <input type="checkbox" name="point" value={b.id} defaultChecked={points.includes(b.id)} />
                     <span>{b.name} <span className="h">· {b.country}</span></span>
@@ -118,8 +121,8 @@ function PermissionChecks({ value, lockedPerms, allLocked, bodegas = [], origins
 }
 
 /** Nuevo usuario: nombre, usuario, contraseña temporal y permisos. */
-export function NewUserForm({ action, lockedPerms, canMakeOwner, canMail = false, bodegas = [], origins = [] }: {
-  action: Action; lockedPerms: Permission[]; canMakeOwner: boolean; canMail?: boolean; bodegas?: BodegaOption[]; origins?: BodegaOption[];
+export function NewUserForm({ action, lockedPerms, canMakeOwner, canMail = false, bodegas = [], origins = [], labs = [] }: {
+  action: Action; lockedPerms: Permission[]; canMakeOwner: boolean; canMail?: boolean; bodegas?: BodegaOption[]; origins?: BodegaOption[]; labs?: BodegaOption[];
 }) {
   const [state, run] = useActionState(action, null);
   const sheet = useSheet();
@@ -146,7 +149,7 @@ export function NewUserForm({ action, lockedPerms, canMakeOwner, canMail = false
       <TempPassword />
       {canMail && <MailCheck label="Enviarle su acceso por correo" hint="Solo si su usuario es un correo." />}
       {canMakeOwner && <OwnerCheck defaultChecked={false} />}
-      <PermissionChecks value={["stores", "products", "opportunities", "orders"]} lockedPerms={lockedPerms} bodegas={bodegas} origins={origins} />
+      <PermissionChecks value={["stores", "products", "opportunities", "orders"]} lockedPerms={lockedPerms} bodegas={bodegas} origins={origins} labs={labs} />
       <div className="fu-actions">
         <Msg state={state} />
         <SubmitButton className="btn btn-primary" pending="Creando…">Crear usuario</SubmitButton>
@@ -169,8 +172,8 @@ export type EditableUser = { id: string; name: string; username: string; permiss
 
 /** Editar nombre, permisos, rol de dueño y si está activo. */
 export function EditUserForm({
-  action, user, lockedPerms, canMakeOwner, self, bodegas = [], origins = [],
-}: { action: Action; user: EditableUser; lockedPerms: Permission[]; canMakeOwner: boolean; self: boolean; bodegas?: BodegaOption[]; origins?: BodegaOption[] }) {
+  action, user, lockedPerms, canMakeOwner, self, bodegas = [], origins = [], labs = [],
+}: { action: Action; user: EditableUser; lockedPerms: Permission[]; canMakeOwner: boolean; self: boolean; bodegas?: BodegaOption[]; origins?: BodegaOption[]; labs?: BodegaOption[] }) {
   const [state, run] = useActionState(action, null);
   return (
     <StickyForm state={state} action={run} className="uf-form">
@@ -186,7 +189,7 @@ export function EditUserForm({
       </label>
       {self && <input type="hidden" name="active" value="on" />}
       {canMakeOwner ? <OwnerCheck defaultChecked={user.is_owner} /> : user.is_owner && <input type="hidden" name="is_owner" value="on" />}
-      <PermissionChecks value={user.is_owner ? PERMISSIONS.map((p) => p.key) : user.permissions} lockedPerms={lockedPerms} bodegas={bodegas} origins={origins} points={user.point_ids ?? []} />
+      <PermissionChecks value={user.is_owner ? PERMISSIONS.map((p) => p.key) : user.permissions} lockedPerms={lockedPerms} bodegas={bodegas} origins={origins} labs={labs} points={user.point_ids ?? []} />
       <div className="fu-actions">
         <Msg state={state} />
         <SubmitButton className="btn btn-primary" pending="Guardando…">Guardar cambios</SubmitButton>

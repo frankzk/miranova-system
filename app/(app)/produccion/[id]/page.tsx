@@ -1,0 +1,119 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { IconCheck, IconDownload } from "@/components/icons";
+import { RemoveButton } from "@/components/import-forms";
+import { DeliveryForm } from "@/components/production-forms";
+import { PageHead } from "@/components/ui";
+import { requireLab } from "@/lib/auth";
+import { countryByCode } from "@/lib/countries";
+import { fmtInt } from "@/lib/format";
+import { producesAt } from "@/lib/permissions";
+import { countryAllocation, deliveryDestinations, progressText, receptionText, visibleToLab } from "@/lib/production";
+import { docsOf, getOrder, sentForOrder } from "@/lib/production-data";
+import { dayLabel } from "@/lib/transfers";
+import { listPoints } from "@/lib/transfers-data";
+import { removeDelivery } from "../actions";
+import "../../bodega/bodega.css";
+import "../produccion.css";
+
+export const metadata = { title: "Orden de producción" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Una orden vista por el laboratorio: qué se pidió, la ficha técnica, el reparto por país, las entregas que ya
+ * hizo (con lo que contó la bodega) y el formulario para registrar la siguiente. Sin tiendas ni precios.
+ */
+export default async function LabOrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const [user, { id }] = await Promise.all([requireLab(), params]);
+  if (!UUID.test(id)) notFound();
+  const order = await getOrder(id);
+  if (!order || !producesAt(user, order.lab_point_id) || !visibleToLab(order, order.has_spec)) notFound();
+  const points = await listPoints();
+  const p = order.progress;
+  const specs = docsOf(order, "spec");
+  const dests = p.pending > 0 ? deliveryDestinations(order, points, await sentForOrder(order.id)) : [];
+  const pointName = (pid: string) => points.find((x) => x.id === pid)?.name ?? "Bodega";
+  const byCountry = countryAllocation(order.distribution);
+
+  return (
+    <div className="page page-narrow bd-page">
+      <p className="bd-back"><Link href="/produccion">← Producción</Link></p>
+      <PageHead
+        title={<>{order.code ?? "Orden"} · {order.product}</>}
+        sub={<>Solicitada el {dayLabel(order.requested_at)}{order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}</>}</>}
+      />
+
+      {p.to_replace > 0 && (
+        <div className="banner" data-tone="danger" role="status">
+          <span><b>Hay {fmtInt(p.to_replace)} {p.to_replace === 1 ? "unidad" : "unidades"} por reponer.</b> Es lo que faltó o llegó dañado según el conteo de la bodega; va en tu siguiente entrega.</span>
+        </div>
+      )}
+
+      <dl className="bd-facts bd-facts-wide">
+        <div><dt>Pedidas</dt><dd>{fmtInt(p.requested)} u.</dd></div>
+        {order.qty_courtesy > 0 && <div><dt>Cortesía ofrecida</dt><dd>{fmtInt(order.qty_courtesy)} u.</dd></div>}
+        <div><dt>Recibidas buenas</dt><dd>{fmtInt(p.good)} u.</dd></div>
+        {p.in_transit > 0 && <div><dt>En camino</dt><dd>{fmtInt(p.in_transit)} u.</dd></div>}
+        <div><dt>Faltan por entregar</dt><dd className={p.to_replace ? "bd-bad" : undefined}>{p.complete ? "Nada" : `${fmtInt(p.pending)} u.`}</dd></div>
+      </dl>
+
+      <section className="bd-step" aria-labelledby="pr-spec">
+        <div className="bd-step-head"><h2 id="pr-spec">Ficha técnica</h2></div>
+        {specs.map((d, i) => (
+          <p className="pr-spec" key={d.id}>
+            <a href={`/api/labs/doc/${d.id}`} target="_blank" rel="noreferrer">{d.filename ?? `Ficha técnica ${i + 1}`}</a>
+            <a className="btn btn-sm" href={`/api/labs/doc/${d.id}?dl=1`}><IconDownload /> Descargar</a>
+          </p>
+        ))}
+        {byCountry.length > 0 && (
+          <>
+            <p className="bd-hint">Cómo se reparte lo producido:</p>
+            <ul className="pr-alloc">
+              {byCountry.map((c) => <li key={c.country}>{countryByCode(c.country)?.name ?? c.country} <b>{fmtInt(c.qty)}</b></li>)}
+            </ul>
+          </>
+        )}
+        {order.notes && <p className="bd-hint">Nota de Miranova: {order.notes}</p>}
+      </section>
+
+      {order.deliveries.length > 0 && (
+        <section className="bd-step" aria-labelledby="pr-done">
+          <div className="bd-step-head">
+            <h2 id="pr-done">Entregas</h2>
+            <span className="bd-hint">{progressText(p)}</span>
+          </div>
+          <ul className="pr-list-deliveries">
+            {order.deliveries.map((d) => (
+              <li key={d.id}>
+                <div className="top">
+                  <b>Entrega {d.number} · {fmtInt(d.qty)} u.{d.courtesy_qty > 0 && ` + ${fmtInt(d.courtesy_qty)} cortesía`}</b>
+                  {d.reception ? <span className="pill" data-tone="success">Recibida</span> : <span className="pill" data-tone="info">En camino</span>}
+                </div>
+                <span className="sub">Lote {d.lot} · {fmtInt(d.boxes)} {d.boxes === 1 ? "caja" : "cajas"} · salió el {dayLabel(d.dispatched_at)} → {pointName(d.dest_point_id)}{d.transfer_id && " (directo)"}</span>
+                {d.reception && (
+                  <span className={d.reception.received < d.qty || d.reception.damaged > 0 ? "sub bd-bad" : "sub bd-ok"}>
+                    {!(d.reception.received < d.qty || d.reception.damaged > 0) && <IconCheck aria-hidden />} La bodega contó: {receptionText(d)}
+                  </span>
+                )}
+                <div className="acts">
+                  <Link className="btn btn-sm" href={`/produccion/${order.id}/rotulo?e=${d.id}`}>Rótulo de las cajas</Link>
+                  {!d.reception && !d.transfer_id && <RemoveButton action={removeDelivery} name="delivery_id" value={d.id} label="Quitar entrega" extra={{ id: order.id }} confirmText={`¿Quitar la entrega ${d.number}? Úsalo solo si la registraste por error.`} />}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {p.pending > 0 ? (
+        <>
+          <h2 className="bd-h">Registrar entrega</h2>
+          <DeliveryForm orderId={order.id} pending={p.pending} dests={dests} />
+        </>
+      ) : (
+        <div className="panel"><p className="bd-empty">{p.complete ? "Orden completa: ya no falta nada por entregar." : "Todo lo pedido ya va en camino. Si la bodega cuenta menos, lo que falte aparece aquí para reponer."}</p></div>
+      )}
+    </div>
+  );
+}

@@ -1,11 +1,13 @@
-import { AppFrame, type SideAccount } from "@/components/app-frame";
+import { AppFrame, type ExternalLink, type SideAccount } from "@/components/app-frame";
 import { requireUser } from "@/lib/auth";
 import { can, homeFor, isExternal, permissionFlags } from "@/lib/permissions";
 import { listAccounts } from "@/lib/accounts";
 import { fmtAgo } from "@/lib/format";
 import { getScope } from "@/lib/scope";
 import { db } from "@/lib/supabase";
+import { hubPoint } from "@/lib/production";
 import { groupById } from "@/lib/status";
+import { listPoints } from "@/lib/transfers-data";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // un externo (la persona de una bodega) no ve cuentas ni órdenes: su marco va sin nada de eso
   const external = isExternal(user);
   const accounts = external ? [] : await listAccounts();
+  // lo que ve un externo: su sección y, si su bodega es la de Guatemala, los movimientos de esa bodega (solo ver)
+  const externalNav: ExternalLink[] = [];
+  if (external) {
+    if (user.permissions.includes("bodega")) externalNav.push({ href: "/bodega", label: "Mis recepciones" });
+    if (user.permissions.includes("envios")) externalNav.push({ href: "/envios", label: "Mis envíos" });
+    if (user.permissions.includes("laboratorio")) externalNav.push({ href: "/produccion", label: "Producción" });
+    if ((user.permissions.includes("bodega") || user.permissions.includes("envios")) && user.point_ids.length) {
+      const hub = hubPoint(await listPoints().catch(() => []));
+      if (hub && user.point_ids.includes(hub.id)) externalNav.push({ href: "/movimientos", label: "Movimientos de la bodega" });
+    }
+  }
   const scope = await getScope(accounts);
 
   // contador de órdenes con problemas para la navegación (mismo número que Inicio y la pestaña)
@@ -49,6 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       locked={user.must_change_password}
       external={external}
       home={homeFor(user)}
+      externalNav={externalNav}
     >
       {children}
     </AppFrame>

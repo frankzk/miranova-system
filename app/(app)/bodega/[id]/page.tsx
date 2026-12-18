@@ -32,7 +32,7 @@ export default async function BodegaTransferPage({ params, searchParams }: { par
 
   return (
     <div className="page page-narrow bd-page">
-      <p className="bd-back"><Link href="/bodega">← Mis traslados</Link></p>
+      <p className="bd-back"><Link href="/bodega">← Mis recepciones</Link></p>
       <PageHead
         title={correction ? `Corregir ${entry.code}` : `Recibir ${entry.code}`}
         sub={<>De {entry.origin} a <b>{entry.dest}</b>{entry.carrier && <> · lo lleva {entry.carrier}</>}</>}

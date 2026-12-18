@@ -37,6 +37,12 @@ export type Goods = (typeof GOODS)[number]["id"];
 export const isGoods = (v: unknown): v is Goods => GOODS.some((g) => g.id === v);
 
 /**
+ * Quién suele llevar los traslados (se puede escribir otro): Transportadora Castañeda, de Guatemala a El
+ * Salvador; Raulito, de Guatemala a Honduras; y Boxful, en los que mueve su propia red.
+ */
+export const TRANSFER_CARRIERS = ["Transportadora Castañeda", "Raulito", "Boxful"] as const;
+
+/**
  * País donde llega lo importado y se fabrica lo maquilado: lo repartido a este país ya está ahí y no necesita
  * traslado (lo de Moi a Boxful Guatemala es informal y no se registra).
  */
@@ -139,6 +145,12 @@ export function dayLabel(d: string | null): string {
 }
 
 // ─── Puntos y rutas ───
+
+/** ¿Es la bodega de un laboratorio? De origen y solo de maquilados (Altamira): de ahí sale lo que se produce. */
+export const isLabPoint = (p: Pick<TransferPoint, "is_origin" | "goods">) => p.is_origin && p.goods === "maquila";
+
+/** ¿Es una bodega donde alguien registra llegadas? De destino y que no sea la de un laboratorio. */
+export const isReceivingPoint = (p: Pick<TransferPoint, "is_destination" | "is_origin" | "goods">) => p.is_destination && !isLabPoint(p);
 
 /** ¿La bodega recibe esta clase de producto? */
 export const accepts = (p: Pick<TransferPoint, "goods">, kind: ItemKind) => p.goods === "both" || p.goods === kind;
@@ -571,6 +583,8 @@ export function pendingToSend(input: {
   }
   const validAccount = new Set<string>(LAB_DESTINATIONS.map((d) => d.id));
   for (const l of input.labs) {
+    // una orden cancelada (o que el laboratorio no puede producir) no deja nada por enviar
+    if (l.status === "cancelled" || l.viability === "no") continue;
     for (const [account, qty] of Object.entries(l.distribution ?? {})) {
       if (!validAccount.has(account) || !(Number(qty) > 0)) continue;
       const point = input.points.find((p) => p.active && p.is_destination && p.accounts.includes(account));

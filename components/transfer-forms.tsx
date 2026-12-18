@@ -7,7 +7,7 @@ import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
 import { MONEY_CURRENCIES } from "@/lib/money";
 import { putSigned, shrinkPhoto } from "@/lib/client-upload";
-import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, shipBlock, TRANSFER_DOC_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type ShipCheck, type TransferPoint } from "@/lib/transfers";
+import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, shipBlock, TRANSFER_CARRIERS, TRANSFER_DOC_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type ShipCheck, type TransferPoint } from "@/lib/transfers";
 import { WAREHOUSES } from "@/lib/warehouses";
 import { IconUpload } from "./icons";
 import { CatalogPicker, type Choice } from "./import-forms";
@@ -21,7 +21,7 @@ type Action = (prev: State, form: FormData) => Promise<State>;
 type Country = { code: string; name: string };
 
 /** Quien lleva los traslados casi siempre (se puede escribir otro). */
-const CARRIERS = ["Boxful", "Moi", "Mensajería propia"];
+const CARRIERS = TRANSFER_CARRIERS;
 
 function Msg({ state }: { state: State }) {
   if (!state) return null;
@@ -94,7 +94,7 @@ function HeaderFields({ v, points, countries, locked }: { v: TransferHeader; poi
       </label>
       <label className="field">
         <span>Lo lleva <span className="hint">opcional</span></span>
-        <input className="input" name="carrier" list="tr-carriers" defaultValue={v.carrier ?? ""} maxLength={60} placeholder="Boxful, Moi…" />
+        <input className="input" name="carrier" list="tr-carriers" defaultValue={v.carrier ?? ""} maxLength={60} placeholder="Castañeda, Raulito…" />
         <datalist id="tr-carriers">{CARRIERS.map((c) => <option key={c} value={c} />)}</datalist>
       </label>
       <label className="field">
@@ -239,7 +239,7 @@ export function ShipForm({ action, id, carrier, reference, eta, checks, comment 
         </label>
         <label className="field">
           <span>Lo lleva <span className="hint">opcional</span></span>
-          <input className="input" name="carrier" list="tr-carriers-ship" defaultValue={carrier ?? ""} maxLength={60} placeholder="Boxful, Moi…" />
+          <input className="input" name="carrier" list="tr-carriers-ship" defaultValue={carrier ?? ""} maxLength={60} placeholder="Castañeda, Raulito…" />
           <datalist id="tr-carriers-ship">{CARRIERS.map((c) => <option key={c} value={c} />)}</datalist>
         </label>
         <label className="field">
@@ -590,7 +590,7 @@ export function BuildTransferForm({ action, country, countryName, rows, points }
         </label>
         <label className="field">
           <span>Lo lleva <span className="hint">opcional</span></span>
-          <input className="input" name="carrier" list="tr-carriers-build" maxLength={60} placeholder="Boxful, Moi…" />
+          <input className="input" name="carrier" list="tr-carriers-build" maxLength={60} placeholder="Castañeda, Raulito…" />
           <datalist id="tr-carriers-build">{CARRIERS.map((c) => <option key={c} value={c} />)}</datalist>
         </label>
       </div>

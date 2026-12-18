@@ -9,7 +9,7 @@ import { isEmailAddress } from "@/lib/email-config";
 import { fmtAgo } from "@/lib/format";
 import { can, effectivePermissions, permissionLabel, PERMISSION_KEYS, type Permission } from "@/lib/permissions";
 import { countryByCode } from "@/lib/countries";
-import { HUB_COUNTRY } from "@/lib/transfers";
+import { isLabPoint, isReceivingPoint } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import { listUsers, type AppUser } from "@/lib/users";
 import { createUserAction, resetPasswordAction, updateUserAction } from "./actions";
@@ -20,9 +20,12 @@ export const metadata = { title: "Usuarios" };
 export default async function UsersPage() {
   const me = await requirePermission("users");
   const [users, mail, points] = await Promise.all([listUsers(), emailStatus(), listPoints().catch(() => [])]);
-  // bodegas de destino activas de los países a donde se traslada (no las de Guatemala, de donde sale todo):
-  // para asignárselas a quien registra sus llegadas (permiso de Bodega)
-  const bodegas = points.filter((p) => p.is_destination && p.active && p.country !== HUB_COUNTRY).map((p) => ({ id: p.id, name: p.name, country: countryByCode(p.country)?.name ?? p.country }));
+  const option = (p: (typeof points)[number]) => ({ id: p.id, name: p.name, country: countryByCode(p.country)?.name ?? p.country });
+  // bodegas activas donde alguien registra llegadas (también la de Guatemala: recibe lo del laboratorio y las
+  // importaciones): para el permiso de Bodega
+  const bodegas = points.filter((p) => p.active && isReceivingPoint(p)).map(option);
+  // la bodega de cada laboratorio: para el permiso de Laboratorio
+  const labs = points.filter((p) => p.active && isLabPoint(p)).map(option);
   // bodegas de origen activas: para quien arma y envía los traslados desde ahí (permiso de Envíos)
   const origins = points.filter((p) => p.is_origin && p.active).map((p) => ({ id: p.id, name: p.name, country: countryByCode(p.country)?.name ?? p.country }));
   const pointName = new Map(points.map((p) => [p.id, p.name]));
@@ -41,7 +44,7 @@ export default async function UsersPage() {
         actions={
           <SideSheet triggerClass="btn btn-primary" trigger={<><IconPlus /> Nuevo usuario</>} title="Nuevo usuario" sub="Entrará con una contraseña temporal y la cambiará al primer ingreso.">
             <div className="section">
-              <NewUserForm action={createUserAction} lockedPerms={lockedPerms} canMakeOwner={me.is_owner} canMail={canMail} bodegas={bodegas} origins={origins} />
+              <NewUserForm action={createUserAction} lockedPerms={lockedPerms} canMakeOwner={me.is_owner} canMail={canMail} bodegas={bodegas} origins={origins} labs={labs} />
             </div>
           </SideSheet>
         }
@@ -50,7 +53,7 @@ export default async function UsersPage() {
       <section className="panel" aria-label="Usuarios del panel">
         <ul className="users-list">
           {users.map((u) => (
-            <UserRow key={u.id} u={u} me={me} lockedPerms={lockedPerms} canMail={canMail} bodegas={bodegas} origins={origins} pointName={pointName} />
+            <UserRow key={u.id} u={u} me={me} lockedPerms={lockedPerms} canMail={canMail} bodegas={bodegas} origins={origins} labs={labs} pointName={pointName} />
           ))}
         </ul>
       </section>
@@ -63,9 +66,9 @@ export default async function UsersPage() {
   );
 }
 
-function UserRow({ u, me, lockedPerms, canMail, bodegas, origins, pointName }: {
+function UserRow({ u, me, lockedPerms, canMail, bodegas, origins, labs, pointName }: {
   u: AppUser; me: { id: string; is_owner: boolean }; lockedPerms: Permission[]; canMail: boolean; bodegas: { id: string; name: string; country: string }[];
-  origins: { id: string; name: string; country: string }[]; pointName: Map<string, string>;
+  origins: { id: string; name: string; country: string }[]; labs: { id: string; name: string; country: string }[]; pointName: Map<string, string>;
 }) {
   const places = u.point_ids.map((id) => pointName.get(id) ?? "bodega borrada").join(", ") || "sin asignar";
   const self = u.id === me.id;
@@ -89,7 +92,7 @@ function UserRow({ u, me, lockedPerms, canMail, bodegas, origins, pointName }: {
         ) : perms.length === 0 ? (
           <span className="muted">Solo Inicio</span>
         ) : (
-          perms.map((p) => <span key={p} className="tag">{p === "bodega" ? `Bodega: ${places}` : p === "envios" ? `Envíos: desde ${places}` : permissionLabel(p)}</span>)
+          perms.map((p) => <span key={p} className="tag">{p === "bodega" ? `Bodega: ${places}` : p === "envios" ? `Envíos: desde ${places}` : p === "laboratorio" ? `Laboratorio: ${places}` : permissionLabel(p)}</span>)
         )}
       </div>
       <div className="state">
@@ -114,6 +117,7 @@ function UserRow({ u, me, lockedPerms, canMail, bodegas, origins, pointName }: {
                 self={self}
                 bodegas={bodegas}
                 origins={origins}
+                labs={labs}
               />
             </div>
             {!self && (
