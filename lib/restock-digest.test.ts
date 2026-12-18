@@ -32,7 +32,7 @@ test("resumen: agotados, pedir hoy, esta semana y pedidos atrasados, con el bot�
   ];
   const late = order({ product_external_id: "d", eta: "2026-10-01", note: "Proveedor X" });
   const d = restockDigest(rows, supply([late]), TODAY, "https://miranova-system.vercel.app/");
-  assert.deepEqual(d.counts, { out: 1, now: 1, soon: 1, late: 1, imports: 0, surges: 0 });
+  assert.deepEqual(d.counts, { out: 1, now: 1, soon: 1, late: 1, imports: 0, surges: 0, transfers: 0 });
   assert.equal(d.empty, false);
   assert.equal(d.subject, "Qué pedir hoy · 1 agotado, 1 para pedir hoy, 1 esta semana, 1 pedido atrasado");
   // los nombres van escapados (vienen de Drop)
@@ -66,7 +66,7 @@ test("importaciones en el resumen: atrasadas, esta semana y sin avisar; sin mont
   });
   const names: Record<string, string> = { GT: "Guatemala", CR: "Costa Rica" };
   const d = restockDigest([row({ external_id: "d", stock: 500 })], supply([fromImport]), TODAY, "https://x.app", imports, (c) => names[c] ?? c);
-  assert.deepEqual(d.counts, { out: 0, now: 0, soon: 0, late: 0, imports: 2, surges: 0 });
+  assert.deepEqual(d.counts, { out: 0, now: 0, soon: 0, late: 0, imports: 2, surges: 0, transfers: 0 });
   assert.equal(d.empty, false);
   assert.equal(d.subject, "Importaciones · 1 importación atrasada, 1 importación llega esta semana, 1 sin avisar a la bodega");
   assert.match(d.text, /IMPORTACIONES ATRASADAS \(1\)\n- IMP-2026-001 · Yiwu <Trading> \(Guatemala\): llegaba el .+\. 450 u\. · En tránsito · falta avisar a la bodega/);
@@ -100,4 +100,20 @@ test("productos que se dispararon: van primero, con cuánto alcanza, qué viene 
   assert.equal(d.subject, "Qué pedir hoy · 1 producto se disparó");
   assert.match(d.text, /SE DISPARARON \(1\)\n- INSTINTO Crema \(Drop Honduras\): 92 u\.\/día en 3 días: se acaba hoy\. antes casi no se vendía · 33 u\. en existencia · nada en camino · lo empuja Ofertas HN \(83\u00a0%\)/);
   assert.match(d.html, /Se dispararon · 1/);
+});
+
+test("traslados demorados: su propia sección, en el asunto y con el enlace a Demorados", () => {
+  const late = {
+    id: "t1", code: "TR-2026-004", origin: "Boxful Guatemala", dest_country: "SV", carrier: "Boxful", reference: "INT-9", units: 2800,
+    eta: null, days: 38, traveling: 45, missing: ["Bodega Alex El Salvador"],
+  };
+  const d = restockDigest([], supply(), TODAY, "https://x.app", [], (c) => (c === "SV" ? "El Salvador" : c), [], [late]);
+  assert.equal(d.empty, false);
+  assert.equal(d.counts.transfers, 1);
+  assert.equal(d.subject, "Traslados · 1 traslado demorado");
+  assert.match(d.text, /TRASLADOS DEMORADOS \(1\)\n- TR-2026-004 · Boxful Guatemala → El Salvador \(Boxful\): 45 días en camino, sin fecha de llegada\. 2,800 u\. · manifiesto INT-9 · sin registrar la llegada en Bodega Alex El Salvador · si ya llegó, registra la llegada; si no, pregúntale a quien lo lleva/);
+  assert.match(d.text, /Ver traslados demorados: https:\/\/x\.app\/imports\/transfers\?v=demorados/);
+  assert.match(d.html, /Traslados demorados · 1/);
+  // sin traslados demorados, nada cambia
+  assert.equal(restockDigest([], supply(), TODAY, "https://x.app").empty, true);
 });

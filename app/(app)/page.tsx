@@ -10,7 +10,8 @@ import { listAccounts } from "@/lib/accounts";
 import { requireUser } from "@/lib/auth";
 import { fmtInt, fmtLongDay, fmtMoney, fmtShort, todayIn } from "@/lib/format";
 import { attentionOrders, dashboardSummary, ownerAlerts, type RankRow } from "@/lib/queries";
-import { mergeAlerts, missingCostAlerts } from "@/lib/alerts";
+import { mergeAlerts, missingCostAlerts, transferLateAlert } from "@/lib/alerts";
+import { countryByCode } from "@/lib/countries";
 import { exclusiveAlerts, privatizedByStore } from "@/lib/exclusive-idle";
 import { exclusiveIdle } from "@/lib/exclusive-idle-data";
 import { surgeAlerts } from "@/lib/product-surge";
@@ -18,7 +19,8 @@ import { productSurges } from "@/lib/product-surge-data";
 import { recentMissingCosts } from "@/lib/missing-costs-data";
 import { activeStores, orderGrowth } from "@/lib/overview";
 import { getScope } from "@/lib/scope";
-import { can } from "@/lib/permissions";
+import { can, transfersAccess } from "@/lib/permissions";
+import { listLateTransfers } from "@/lib/transfers-data";
 import { RangePicker } from "@/components/range-picker";
 import { RANGES, rangeQuery, resolveRange } from "@/lib/ranges";
 
@@ -31,6 +33,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const canMoney = can(user, "money");
   const canStores = can(user, "stores");
   const canProfit = can(user, "profit");
+  const canTransfers = transfersAccess(user) !== null;
   const scope = await getScope(accounts);
 
   if (accounts.length === 0) return <Welcome canConnect={can(user, "accounts")} />;
@@ -39,7 +42,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const range = resolveRange(sp.r ?? sp.days, scope.tz, { from: sp.from, to: sp.to });
   const rq = rangeQuery(range);
   const here = rq ? `/?${rq}` : "/";
-  const [s, attention, dbAlerts, overview, growth, exclusive, surges, missing] = await Promise.all([
+  const [s, attention, dbAlerts, overview, growth, exclusive, surges, missing, lateTransfers] = await Promise.all([
     dashboardSummary({ account: scope.account, from: range.from, to: range.to, tz: scope.tz, bucket: range.bucket }),
     // órdenes con problemas: datos del cliente, solo con permiso de Órdenes
     canOrders ? attentionOrders(scope.account) : null,
@@ -69,12 +72,21 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
           return null;
         })
       : null,
+    // traslados en camino que ya debían haber llegado (solo con acceso a Traslados); si falla, Inicio sigue igual
+    canTransfers
+      ? listLateTransfers(todayIn()).catch((e) => {
+          console.error("late_transfers", e);
+          return [];
+        })
+      : [],
   ]);
   // un aviso por cuenta con lo privatizado sin pautar y uno por producto que se disparó, junto a los de la
   // base, del más grave al menos grave
   const alerts = mergeAlerts(dbAlerts, [
     ...exclusiveAlerts(privatizedByStore(exclusive), accounts), ...surgeAlerts(surges, accounts),
     ...(missing ? missingCostAlerts(missing.list, missing.accounts) : []),
+    // con una cuenta elegida, solo los traslados a su país
+    ...transferLateAlert(lateTransfers.filter((l) => !scope.current?.country || l.dest_country === scope.current.country), (c) => countryByCode(c)?.name ?? c),
   ]);
 
   const snap = s.snapshot;
@@ -102,7 +114,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
 
       <AccountChips accounts={accounts} current={scope.account} next={here} />
 
-      <OwnerAlertsPanel data={alerts} tz={scope.tz} access={{ money: canMoney, orders: canOrders, products: can(user, "products"), stores: canStores, profit: canProfit }} />
+      <OwnerAlertsPanel data={alerts} tz={scope.tz} access={{ money: canMoney, orders: canOrders, products: can(user, "products"), stores: canStores, profit: canProfit, imports: canTransfers }} />
 
       <section className="metrics" aria-label="Resumen">
         <Metric href={canOrders ? "/orders?group=dispatch" : undefined}>

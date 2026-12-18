@@ -15,7 +15,7 @@ import { currencyRates } from "@/lib/expenses-data";
 import { catalogChoices } from "@/lib/imports-data";
 import { moneySymbol, toUsd } from "@/lib/money";
 import { marketAccounts } from "@/lib/profit-data";
-import { byDestination, dayLabel, destinationsFor, lineLabel, goodUnits, hasIssues, isLate, shortage, totals, transferCostSummary, transferStatus } from "@/lib/transfers";
+import { byDestination, dayLabel, delayAction, delayText, destinationsFor, lineLabel, goodUnits, hasIssues, lateDays, shortage, totals, transferCostSummary, transferStatus } from "@/lib/transfers";
 import { getTransfer, listPoints, listTransferCosts } from "@/lib/transfers-data";
 import {
   addTransferCost, addTransferLine, deleteTransfer, registerArrival, removeTransferCost, removeTransferDocument, removeTransferLine, setTransferCancelled, shipTransfer,
@@ -47,7 +47,10 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const origin = points.find((p) => p.id === t.origin_id);
   const country = countryByCode(t.dest_country)?.name ?? t.dest_country;
   const dests = destinationsFor(points, t.dest_country).filter((p) => p.id !== t.origin_id);
-  const late = isLate(t, today);
+  // demorado: pasó su fecha estimada o, sin ella, lleva 7 días en camino
+  const lateBy = lateDays(t, today);
+  const late = lateBy > 0;
+  const traveling = t.shipped_at ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${t.shipped_at}T00:00:00Z`)) / 86_400_000) : null;
   const closed = t.status === "cancelled" || t.status === "arrived";
   const canAdd = edit && !closed && dests.some((d) => !t.arrivals.some((a) => a.dest_id === d.id));
   // catálogo de Drop solo si se pueden agregar productos (pesa): el del país destino y, al buscar, los de otros países
@@ -68,7 +71,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         title={t.code}
         sub={<>
           <span className="pill" data-tone={st.tone}>{st.label}</span>
-          {late && <> <span className="pill" data-tone="danger">Llegada vencida</span></>}
+          {late && <> <span className="pill" data-tone="danger">Demorado</span></>}
           {" "}· {origin?.name ?? "Origen borrado"} → <b>{country}</b>
           {t.carrier && <> · lo lleva {t.carrier}</>}
           {t.reference && <> · manifiesto {t.reference}</>}
@@ -97,6 +100,12 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         </>}
       />
 
+      {late && (
+        <div className="banner" data-tone="danger" role="status">
+          <span><b>{delayText({ eta: t.eta, days: lateBy, traveling })}.</b> {delayAction({ carrier: t.carrier, missing: groups.filter((g) => !g.arrival).map((g) => g.point.name) })}.</span>
+        </div>
+      )}
+
       <section className="metrics" aria-label="Resumen">
         <div className="metric">
           <span className="label">Salieron</span>
@@ -110,8 +119,8 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         </div>
         <div className="metric" data-alert={late || undefined}>
           <span className="label">{t.status === "arrived" ? "Llegó" : "Llegada estimada"}</span>
-          <span className="value sm">{t.status === "arrived" ? day(t.arrivals.map((a) => a.arrived_at).sort().at(-1) ?? null) : day(t.eta)}</span>
-          <span className="foot">{late ? "Vencida: revisa con quien lo lleva" : t.arrivals.length && t.status === "transit" ? `Llegó a ${t.arrivals.length} de ${groups.length} bodegas` : ""}</span>
+          <span className="value sm">{t.status === "arrived" ? day(t.arrivals.map((a) => a.arrived_at).sort().at(-1) ?? null) : !t.eta && t.status === "transit" ? "Sin fecha" : day(t.eta)}</span>
+          <span className="foot">{late ? (t.eta ? `${lateBy} ${lateBy === 1 ? "día" : "días"} de demora` : `Salió hace ${traveling} días`) : t.arrivals.length && t.status === "transit" ? `Llegó a ${t.arrivals.length} de ${groups.length} bodegas` : ""}</span>
         </div>
         <div className="metric" data-alert={tt.counted > 0 && hasIssues(tt) ? true : undefined}>
           <span className="label">Llegaron</span>
@@ -135,7 +144,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
             <div className="panel-head">
               <h2 id={`tr-d-${g.point.id}`}>→ {g.point.name}</h2>
               <span className="aside">
-                {g.arrival ? <>Llegó el {day(g.arrival.arrived_at)}{g.arrival.received_by && t.people[g.arrival.received_by] ? ` · registró ${t.people[g.arrival.received_by].split(" ")[0]}` : ""}</> : t.status === "transit" ? (late ? <span className="im-alert-text">Sin llegar · vencida</span> : "En camino") : t.status === "preparing" ? "Preparando" : st.label}
+                {g.arrival ? <>Llegó el {day(g.arrival.arrived_at)}{g.arrival.received_by && t.people[g.arrival.received_by] ? ` · registró ${t.people[g.arrival.received_by].split(" ")[0]}` : ""}</> : t.status === "transit" ? (late ? <span className="im-alert-text">Sin llegar · demorado</span> : "En camino") : t.status === "preparing" ? "Preparando" : st.label}
               </span>
               {canArrive && (
                 <SideSheet trigger={g.arrival ? "Corregir llegada" : "Registrar llegada"} triggerClass={g.arrival ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm"} title={`Llegada a ${g.point.name}`} sub={`${t.code} · ${fmtInt(g.totals.sent)} u. salieron`}>

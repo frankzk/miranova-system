@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeAlert, missingCostAlerts, visibleAlerts, type OwnerAlert } from "./alerts.ts";
+import { describeAlert, missingCostAlerts, transferLateAlert, visibleAlerts, type OwnerAlert } from "./alerts.ts";
+import type { LateTransfer } from "./transfers.ts";
 
 const base = { account_id: "11111111-1111-4111-8111-111111111111", account: "Drop Honduras", country: "HN", currency: "HNL" };
 
@@ -61,4 +62,49 @@ test("ventas sin ficha de costos: un aviso por cuenta, con el monto, los que má
   // solo fichas sin costo (ningún producto sin ficha)
   const [b] = missingCostAlerts([{ account_id: base.account_id, products: 0, revenue: 300, share: 0.2, top: [] }], accounts);
   assert.equal(describeAlert(b).title, "Drop Honduras: hay ventas con la ficha sin costo");
+});
+
+const lateTr = (over: Partial<LateTransfer>): LateTransfer => ({
+  id: "t1", code: "TR-2026-002", origin: "Boxful Guatemala", dest_country: "HN", carrier: "Boxful", reference: null, units: 100,
+  eta: "2026-11-18", days: 30, traveling: 37, missing: ["Miranova SPS"], ...over,
+});
+const countries: Record<string, string> = { HN: "Honduras", SV: "El Salvador" };
+
+test("traslado demorado: uno solo va a su página, con qué hacer", () => {
+  const [a] = transferLateAlert([lateTr({})], (c) => countries[c] ?? c);
+  assert.equal(a.severity, 1);
+  const v = describeAlert(a);
+  assert.equal(v.tag, "Hoy");
+  assert.equal(v.title, "TR-2026-002: 30 días tarde: debía llegar el 18 nov 2026");
+  assert.equal(v.detail, "Boxful Guatemala → Honduras · 100\u00a0u. · Si ya llegó, registra la llegada en Miranova SPS; si no, pregúntale a Boxful y anota lo que te diga en el historial.");
+  assert.equal(v.href, "/imports/transfers/t1");
+});
+
+test("varios traslados demorados: un solo aviso con los primeros y el enlace a Demorados", () => {
+  const list = [
+    lateTr({ id: "a", code: "TR-2026-004", dest_country: "SV", eta: null, days: 38, traveling: 45 }),
+    lateTr({}),
+    lateTr({ id: "c", code: "TR-2026-006", dest_country: "SV", eta: null, days: 24, traveling: 31 }),
+    lateTr({ id: "d", code: "TR-2026-005", dest_country: "SV", eta: null, days: 18, traveling: 25 }),
+    lateTr({ id: "e", code: "TR-2026-017", eta: null, days: 1, traveling: 1 }),
+  ];
+  const alerts = transferLateAlert(list, (c) => countries[c] ?? c);
+  assert.equal(alerts.length, 1);
+  const v = describeAlert(alerts[0]);
+  assert.equal(v.title, "5 traslados demorados");
+  assert.equal(
+    v.detail,
+    "TR-2026-004 a El Salvador (45\u00a0días en camino), TR-2026-002 a Honduras (30\u00a0días tarde), TR-2026-006 a El Salvador (31\u00a0días en camino), " +
+      "TR-2026-005 a El Salvador (25\u00a0días en camino) y 1 más. Si ya llegaron, registra la llegada; si no, pregúntale a quien los lleva.",
+  );
+  assert.equal(v.href, "/imports/transfers?v=demorados");
+  assert.deepEqual(transferLateAlert([]), []);
+});
+
+test("traslados demorados: sin acceso a Traslados no se ven", () => {
+  const data = { total: 1, alerts: transferLateAlert([lateTr({})]) };
+  const access = { money: true, orders: true, products: true, stores: true, profit: true };
+  assert.equal(visibleAlerts(data, access).alerts.length, 0);
+  assert.equal(visibleAlerts(data, { ...access, imports: true }).alerts.length, 1);
+  assert.equal(describeAlert(data.alerts[0], undefined, { ...access, imports: false }).href, "");
 });

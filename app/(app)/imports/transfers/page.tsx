@@ -9,7 +9,7 @@ import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
 import { can, comprasViews } from "@/lib/permissions";
-import { byDestination, hasIssues, isLate, lineLabel, routeSummary, totals, transferStatus, TRANSFER_STATUSES, type TransferFull } from "@/lib/transfers";
+import { byDestination, DEFAULT_TRANSIT_DAYS, hasIssues, isLate, lateDays, lineLabel, routeSummary, totals, transferStatus, TRANSFER_STATUSES, type TransferFull } from "@/lib/transfers";
 import { documentKinds, listPending, listPoints, listTransfers } from "@/lib/transfers-data";
 import { buildTransfer, createTransfer, settlePending } from "./actions";
 import "../imports.css";
@@ -24,8 +24,10 @@ const one = (sp: SP, k: string) => {
 };
 
 // pestaña "En ruta": lo que ya salió (lo que se prepara va en "Por enviar")
+// "Demorados": en camino y ya debían haber llegado (por su fecha estimada o, sin ella, a los 7 días de salir)
 const VIEWS = [
   { id: "camino", label: "En camino", test: (t: TransferFull) => t.status === "transit" },
+  { id: "demorados", label: "Demorados", test: (t: TransferFull, today: string) => isLate(t, today) },
   { id: "llegaron", label: "Llegaron", test: (t: TransferFull) => t.status === "arrived" },
   { id: "cancelados", label: "Cancelados", test: (t: TransferFull) => t.status === "cancelled" },
   { id: "todos", label: "Todos", test: () => true },
@@ -52,7 +54,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   const view = VIEWS.find((v) => v.id === (one(sp, "v") ?? defaultView)) ?? VIEWS[0];
   const country = one(sp, "c");
   const inScope = (t: TransferFull) => !country || t.dest_country === country;
-  const rows = transfers.filter((t) => view.test(t) && inScope(t));
+  const rows = transfers.filter((t) => view.test(t, today) && inScope(t));
   const usedCountries = [...new Set(transfers.map((t) => t.dest_country))];
   const href = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
@@ -94,7 +96,8 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
             const st = transferStatus(t.status);
             const tt = totals(t.items);
             const groups = byDestination(t, points);
-            const lateNow = isLate(t, today);
+            const lateNow = lateDays(t, today);
+            const traveling = t.shipped_at ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${t.shipped_at}T00:00:00Z`)) / 86_400_000) : null;
             const lastArrival = t.arrivals.map((a) => a.arrived_at).sort().at(-1) ?? null;
             const hasManifest = (docs.get(t.id) ?? []).includes("manifest");
             return (
@@ -127,7 +130,9 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                 <td className="nowrap">{shortDay(t.shipped_at)}</td>
                 <td className="nowrap">
                   {t.status === "arrived" ? <>Llegó {shortDay(lastArrival)}</> : t.status === "cancelled" ? <span className="subtle">—</span> : (
-                    <span className={lateNow ? "im-alert-text" : undefined}>{shortDay(t.eta)}{lateNow && " · vencida"}</span>
+                    lateNow ? (
+                      <span className="im-alert-text">{t.eta || traveling === null ? `${shortDay(t.eta)} · ${lateNow} ${lateNow === 1 ? "día" : "días"} tarde` : `sin fecha · ${traveling} días en camino`}</span>
+                    ) : t.eta ? shortDay(t.eta) : t.status === "transit" ? <span className="subtle">sin fecha</span> : "—"
                   )}
                 </td>
                 <td className="nowrap">{hasManifest ? <span className="pill" data-tone="success">Subido</span> : t.status === "cancelled" ? <span className="subtle">—</span> : <span className="pill" data-tone="warning">Falta</span>}</td>
@@ -145,7 +150,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
         title="Traslados"
         sub={<>
           {fmtInt(inTransit.length)} en camino
-          {late > 0 && <> · <span className="im-alert-text">{late} con la llegada vencida</span></>}
+          {late > 0 && <> · <Link className="im-alert-text" href="/imports/transfers?v=demorados">{late} {late === 1 ? "demorado" : "demorados"}</Link></>}
           {pendingUnits > 0 && <> · {fmtInt(pendingUnits)} unidades por enviar</>}
           {" "}· envíos entre bodegas de varios productos juntos
         </>}
@@ -208,7 +213,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                             <td className="num">{r.preparing.units ? <>{fmtInt(r.preparing.units)} u.<div className="sub">{r.preparing.transfers} {r.preparing.transfers === 1 ? "traslado" : "traslados"}</div></> : <span className="subtle">—</span>}</td>
                             <td className="num strong">{r.transit.units ? <>{fmtInt(r.transit.units)} u.<div className="sub">{r.transit.transfers} {r.transit.transfers === 1 ? "traslado" : "traslados"}</div></> : <span className="subtle">—</span>}</td>
                             <td className="nowrap">
-                              {r.transit.next_eta ? <span className={r.transit.late ? "im-alert-text" : undefined}>{shortDay(r.transit.next_eta)}{r.transit.late ? ` · ${r.transit.late} ${r.transit.late === 1 ? "vencido" : "vencidos"}` : ""}</span> : <span className="subtle">{r.transit.transfers ? "sin fecha" : "—"}</span>}
+                              {r.transit.next_eta ? <span className={r.transit.late ? "im-alert-text" : undefined}>{shortDay(r.transit.next_eta)}{r.transit.late ? ` · ${r.transit.late} ${r.transit.late === 1 ? "demorado" : "demorados"}` : ""}</span> : <span className="subtle">{r.transit.transfers ? "sin fecha" : "—"}</span>}
                             </td>
                             <td className="num">{r.arrived.transfers ? <>{fmtInt(r.arrived.received)} de {fmtInt(r.arrived.sent)} u.<div className="sub">{r.arrived.transfers} {r.arrived.transfers === 1 ? "traslado" : "traslados"}</div></> : <span className="subtle">—</span>}</td>
                             <td className="num">
@@ -228,7 +233,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
               <nav className="segmented" aria-label="Estado">
                 {VIEWS.map((v) => (
                   <Link key={v.id} href={href({ v: v.id === defaultView ? undefined : v.id })} aria-current={view.id === v.id}>
-                    {v.label} <span className="c">{fmtInt(transfers.filter((t) => v.test(t) && inScope(t)).length)}</span>
+                    {v.label} <span className="c">{fmtInt(transfers.filter((t) => v.test(t, today) && inScope(t)).length)}</span>
                   </Link>
                 ))}
               </nav>
@@ -248,7 +253,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                 </div>
               ) : transferTable(rows)}
             </div>
-            <p className="panel-note subtle">Estados: {TRANSFER_STATUSES.map((s) => s.label).join(" → ").replace(" → Cancelado", "")}. Un traslado llega cuando cada bodega de destino registra su llegada.</p>
+            <p className="panel-note subtle">Estados: {TRANSFER_STATUSES.map((s) => s.label).join(" → ").replace(" → Cancelado", "")}. Un traslado llega cuando cada bodega de destino registra su llegada. Se marca demorado cuando pasa su fecha estimada o, si no la tiene, a los {DEFAULT_TRANSIT_DAYS} días de salir.</p>
             </>
           ) : (
             <>

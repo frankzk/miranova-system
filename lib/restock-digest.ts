@@ -1,9 +1,10 @@
 import { importsDigest, STALE_DAYS, statusInfo, type DigestImport } from "./imports.ts";
 import { dayLabel, reorderPlan, shortDate, urgency, type InventoryRow, type ReorderPlan, type Supply } from "./inventory.ts";
 import { baseText, incomingText, rateText, runsOutText, storesText, type Surge } from "./product-surge.ts";
+import { delayText, type LateTransfer } from "./transfers.ts";
 
 // Resumen diario por correo de "qué pedir hoy": agotados, pedir hoy, pedir esta semana, pedidos
-// atrasados e importaciones (atrasadas, que llegan esta semana y sin avisar a la bodega).
+// atrasados, importaciones (atrasadas, que llegan esta semana y sin avisar a la bodega) y traslados demorados.
 // Puro (sin red ni base de datos) para probarlo; lo envía app/api/cron/restock-digest.
 
 export type DigestLine = { row: InventoryRow; plan: ReorderPlan };
@@ -11,7 +12,7 @@ export type Digest = {
   subject: string;
   html: string;
   text: string;
-  counts: { out: number; now: number; soon: number; late: number; imports: number; surges: number };
+  counts: { out: number; now: number; soon: number; late: number; imports: number; surges: number; transfers: number };
   /** nada que pedir, ni pedidos atrasados, ni importaciones que mirar: no hace falta enviarlo */
   empty: boolean;
 };
@@ -51,7 +52,7 @@ function detail({ row: r, plan: p }: DigestLine): string {
 
 export function restockDigest(
   rows: InventoryRow[], supply: Supply, today: string, link: string, imports: DigestImport[] = [], countryName: (c: string) => string = (c) => c,
-  surges: readonly Surge[] = [],
+  surges: readonly Surge[] = [], transfers: readonly LateTransfer[] = [],
 ): Digest {
   const lines = rows
     .map((row) => ({ row, plan: reorderPlan(row, supply, today) }))
@@ -63,9 +64,11 @@ export function restockDigest(
   const late = lines.flatMap((l) => l.plan.open.filter((o) => o.status === "late" && !o.import).map((o) => ({ ...l, order: o })));
   const imp = importsDigest(imports, today);
   const impCount = new Set([...imp.late, ...imp.week, ...imp.unreported, ...imp.stale].map((i) => i.id)).size;
-  const counts = { out: out.length, now: now.length, soon: soon.length, late: late.length, imports: impCount, surges: surges.length };
+  const counts = { out: out.length, now: now.length, soon: soon.length, late: late.length, imports: impCount, surges: surges.length, transfers: transfers.length };
   const restockEmpty = !out.length && !now.length && !soon.length && !late.length && !surges.length;
-  const empty = restockEmpty && !impCount;
+  const empty = restockEmpty && !impCount && !transfers.length;
+  // sin nada que pedir: el correo es de Compras (importaciones, traslados o los dos)
+  const compras = [impCount && "Importaciones", transfers.length && "Traslados"].filter(Boolean).join(" y ") || "Importaciones";
 
   const head = [
     counts.surges && (counts.surges === 1 ? "1 producto se disparó" : `${counts.surges} productos se dispararon`),
@@ -77,9 +80,10 @@ export function restockDigest(
     imp.week.length && `${plural(imp.week.length, "importación llega", "importaciones llegan")} esta semana`,
     imp.unreported.length && `${imp.unreported.length} sin avisar a la bodega`,
     imp.stale.length && `${imp.stale.length} sin novedades`,
+    transfers.length && plural(transfers.length, "traslado demorado", "traslados demorados"),
   ].filter(Boolean).join(", ");
   const date = shortDate(today);
-  const subject = empty ? `Inventario al día · ${date}` : restockEmpty ? `Importaciones · ${head}` : `Qué pedir hoy · ${head}`;
+  const subject = empty ? `Inventario al día · ${date}` : restockEmpty ? `${compras} · ${head}` : `Qué pedir hoy · ${head}`;
   const impItem = (i: DigestImport, act: string) => ({
     name: `${i.code}${i.supplier ? ` · ${i.supplier}` : ""}`,
     account: countryName(i.dest_country),
@@ -117,14 +121,25 @@ export function restockDigest(
       title: `Viajan sin novedades (${STALE_DAYS}+ días)`, tone: "#e5850b",
       items: imp.stale.map((i) => impItem(i, `sin novedades hace ${i.days} días: revisar el seguimiento y anotar cómo va`)),
     },
+    {
+      title: "Traslados demorados", tone: "#e5424d",
+      items: transfers.map((l) => ({
+        name: `${l.code} · ${l.origin} → ${countryName(l.dest_country)}`,
+        account: l.carrier ?? "sin transportista",
+        act: delayText(l),
+        meta: [u(l.units), l.reference && `manifiesto ${l.reference}`, l.missing.length && `sin registrar la llegada en ${l.missing.join(" y ")}`, "si ya llegó, registra la llegada; si no, pregúntale a quien lo lleva"]
+          .filter(Boolean).join(" · "),
+      })),
+    },
   ].filter((s) => s.items.length > 0);
 
   const url = `${link.replace(/\/$/, "")}/products/inventory`;
   const impUrl = `${link.replace(/\/$/, "")}/imports`;
+  const trUrl = `${link.replace(/\/$/, "")}/imports/transfers?v=demorados`;
   const html = `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#f6f8fa;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0a2540">
 <div style="max-width:640px;margin:0 auto;padding:24px 16px">
 <p style="margin:0 0 4px;font-size:13px;color:#5f6b7a">Miranova · Inventario · ${esc(date)}</p>
-<h1 style="margin:0 0 6px;font-size:22px;line-height:1.3">${empty ? "Todo al día" : restockEmpty ? "Importaciones" : "Qué pedir hoy"}</h1>
+<h1 style="margin:0 0 6px;font-size:22px;line-height:1.3">${empty ? "Todo al día" : restockEmpty ? compras : "Qué pedir hoy"}</h1>
 <p style="margin:0 0 20px;font-size:14px;color:#425466">${empty ? "Ningún producto llegó a su punto de pedido." : esc(head)}.${restockEmpty ? "" : " Las cantidades cubren lo que tarda en llegar, un colchón y 30 días de venta."}</p>
 ${sections.map((s) => `<div style="background:#ffffff;border:1px solid #e3e8ee;border-radius:10px;margin:0 0 16px;overflow:hidden">
 <p style="margin:0;padding:12px 16px;font-size:14px;font-weight:600;border-bottom:1px solid #e3e8ee"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.tone};margin-right:8px"></span>${esc(s.title)} · ${s.items.length}</p>
@@ -134,17 +149,18 @@ ${s.items.map((it, i) => `<div style="padding:12px 16px;${i ? "border-top:1px so
 <p style="margin:2px 0 0;font-size:13px;color:#5f6b7a">${esc(it.meta)}</p>
 </div>`).join("\n")}
 </div>`).join("\n")}
-<p style="margin:20px 0 8px"><a href="${esc(url)}" style="display:inline-block;background:#635bff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 16px;border-radius:8px">Abrir Inventario</a>${impCount ? ` <a href="${esc(impUrl)}" style="display:inline-block;margin-left:8px;color:#635bff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 4px">Ver importaciones</a>` : ""}</p>
+<p style="margin:20px 0 8px"><a href="${esc(url)}" style="display:inline-block;background:#635bff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 16px;border-radius:8px">Abrir Inventario</a>${impCount ? ` <a href="${esc(impUrl)}" style="display:inline-block;margin-left:8px;color:#635bff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 4px">Ver importaciones</a>` : ""}${transfers.length ? ` <a href="${esc(trUrl)}" style="display:inline-block;margin-left:8px;color:#635bff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 4px">Ver traslados demorados</a>` : ""}</p>
 <p style="margin:16px 0 0;font-size:12px;color:#8792a2">Al pedir, marca “Ya lo pedí” en el panel: el producto deja de aparecer aquí mientras viene en camino.</p>
 </div></body></html>`;
 
   const text = [
-    `${empty ? "Todo al día" : restockEmpty ? "Importaciones" : "Qué pedir hoy"} · ${date}`,
+    `${empty ? "Todo al día" : restockEmpty ? compras : "Qué pedir hoy"} · ${date}`,
     empty ? "Ningún producto llegó a su punto de pedido." : head,
     "",
     ...sections.flatMap((s) => [`${s.title.toUpperCase()} (${s.items.length})`, ...s.items.map((it) => `- ${it.name} (${it.account}): ${it.act}${it.act.endsWith(".") ? "" : "."} ${it.meta}`), ""]),
     `Abrir Inventario: ${url}`,
     ...(impCount ? [`Ver importaciones: ${impUrl}`] : []),
+    ...(transfers.length ? [`Ver traslados demorados: ${trUrl}`] : []),
     "Al pedir, marca “Ya lo pedí” en el panel.",
   ].join("\n");
 

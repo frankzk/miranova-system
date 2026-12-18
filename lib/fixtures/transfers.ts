@@ -32,6 +32,8 @@ const transfers: Row[] = [
   T(2, { days: 12, origin_id: pt("boxful_gt"), dest_country: "SV", carrier: "Boxful", reference: "MAN-4402", status: "arrived", shipped_at: day(11), eta: day(8) }),
   T(3, { days: 1, origin_id: pt("boxful_gt"), dest_country: "CR", carrier: "Boxful", status: "preparing" }),
   T(4, { days: 7, origin_id: pt("moi_gt"), dest_country: "HN", carrier: "Moi", status: "transit", shipped_at: day(6), eta: day(2) }),
+  // salió sin fecha estimada hace 12 días: demorado (a los 7 días de salir)
+  T(5, { days: 13, origin_id: pt("boxful_gt"), dest_country: "SV", carrier: "Castañeda", reference: "INT-2026-0170", status: "transit", shipped_at: day(12) }),
 ];
 const tr = (n: number) => transfers[n - 1].id as string;
 
@@ -56,6 +58,7 @@ const transfer_items: Row[] = [
   // el mismo producto en dos variantes: en la llegada cada fila tiene que decir cuál es
   I(10, 1, "miranova_sps", "import", "Brasier Corrector de Postura con Refuerzo Lumbar", 120, { variant: "Beige / M" }),
   I(11, 1, "miranova_sps", "import", "Brasier Corrector de Postura con Refuerzo Lumbar", 80, { variant: "Negro / XL" }),
+  I(13, 5, "alex_sv", "import", "Pack de 4 Bóxers", 240),
 ];
 
 const transfer_arrivals: Row[] = [

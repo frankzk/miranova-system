@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { LabPurchase } from "./lab-purchases.ts";
 import type { StoreRequest } from "./store-requests.ts";
 import {
-  byDestination, cleanArrival, cleanHeader, cleanLine, cleanPoint, compareSize, dayLabel, defaultDest, lineLabel, productVariants, variantGrid, defaultOrigin, destinationsFor, isLate, labName, labSource, nextTransferCode,
+  byDestination, cleanArrival, cleanHeader, cleanLine, cleanPoint, compareSize, dayLabel, defaultDest, delayAction, delayText, dueDate, lateDays, lateTransfers, lineLabel, productVariants, variantGrid, defaultOrigin, destinationsFor, isLate, labName, labSource, nextTransferCode,
   pendingToSend, pointCode, requestSource, routeSummary, sentBySource, shortage, statusAfterArrivals, totals,
   type TransferFull, type TransferItem, type TransferPoint,
 } from "./transfers.ts";
@@ -199,4 +199,46 @@ test("línea con variante", () => {
   assert.ok(!bad.ok && bad.msg.includes("“Brasier (Negro / M)”"));
   assert.equal(lineLabel({ name: "Brasier", variant: "Negro / M" }), "Brasier · Negro / M");
   assert.equal(lineLabel({ name: "Brasier", variant: null }), "Brasier");
+});
+
+test("demoras: por la fecha estimada o, sin ella, a los 7 días de salir", () => {
+  // con fecha estimada: demorado desde el día siguiente
+  const withEta = transfer({ eta: "2026-11-18", shipped_at: "2026-11-11" });
+  assert.equal(dueDate(withEta), "2026-11-18");
+  assert.equal(lateDays(withEta, "2026-11-18"), 0);
+  assert.equal(lateDays(withEta, "2026-12-18"), 30);
+  // sin fecha estimada: debía llegar a los 7 días de salir
+  const noEta = transfer({ eta: null, shipped_at: "2026-12-12" });
+  assert.equal(dueDate(noEta), "2026-12-19");
+  assert.equal(isLate(noEta, "2026-12-19"), false);
+  assert.equal(lateDays(noEta, "2026-12-20"), 1);
+  // sin fechas, preparando, llegado o cancelado: no hay demora que medir
+  assert.equal(lateDays(transfer({ eta: null, shipped_at: null }), "2027-01-01"), 0);
+  assert.equal(lateDays(transfer({ status: "preparing", eta: "2026-11-01" }), "2026-12-01"), 0);
+  assert.equal(lateDays(transfer({ status: "arrived", eta: "2026-11-01" }), "2026-12-01"), 0);
+  assert.equal(lateDays(transfer({ status: "cancelled", eta: "2026-11-01" }), "2026-12-01"), 0);
+});
+
+test("traslados demorados: del más atrasado al menos, con las bodegas sin llegada y qué hacer", () => {
+  const ts = [
+    transfer({ id: "a", code: "TR-2026-002", eta: "2026-11-18", shipped_at: "2026-11-11", carrier: "Boxful", reference: "INT-1", items: [item({ dest_id: "miranova_sps", qty: 100 })] }),
+    transfer({
+      id: "b", code: "TR-2026-004", dest_country: "SV", eta: null, shipped_at: "2026-11-03",
+      items: [item({ dest_id: "alex_sv", qty: 2000 }), item({ dest_id: "boxful_sv", qty: 800 })],
+      arrivals: [{ transfer_id: "b", dest_id: "boxful_sv", arrived_at: "2026-11-06", note: null, received_by: null }],
+    }),
+    transfer({ id: "c", code: "TR-2026-019", dest_country: "SV", eta: null, shipped_at: "2026-12-16", items: [item({ dest_id: "boxful_sv", qty: 130 })] }),
+    transfer({ id: "d", code: "TR-2026-007", status: "preparing", eta: null, shipped_at: null }),
+  ];
+  const late = lateTransfers(ts, POINTS, "2026-12-18");
+  assert.deepEqual(late.map((l) => [l.code, l.days, l.traveling, l.units, l.missing]), [
+    ["TR-2026-004", 38, 45, 2800, ["alex_sv"]],
+    ["TR-2026-002", 30, 37, 100, ["miranova_sps"]],
+  ]);
+  assert.equal(late[1].origin, "boxful_gt");
+  assert.equal(delayText(late[1]), "30 días tarde: debía llegar el 18 nov 2026");
+  assert.equal(delayText(late[0]), "45 días en camino, sin fecha de llegada");
+  assert.equal(delayText({ eta: null, days: 1, traveling: null }), "1 día tarde");
+  assert.equal(delayAction(late[1]), "Si ya llegó, registra la llegada en miranova_sps; si no, pregúntale a Boxful y anota lo que te diga en el historial");
+  assert.equal(delayAction({ carrier: null, missing: [] }), "Si ya llegó, registra la llegada; si no, pregúntale a quien lo lleva y anota lo que te diga en el historial");
 });

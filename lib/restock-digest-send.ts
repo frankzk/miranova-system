@@ -7,6 +7,7 @@ import { digestImports } from "./imports-data";
 import { inventoryStatus, inventorySupply } from "./inventory-data";
 import { productSurges } from "./product-surge-data";
 import { parseRecipients, restockDigest, type Digest } from "./restock-digest";
+import { listLateTransfers } from "./transfers-data";
 
 export type DigestRun =
   | { ok: true; sent: boolean; to: string[]; counts: Digest["counts"]; reason?: string; id?: string }
@@ -25,13 +26,16 @@ export async function digestRecipients(): Promise<string[]> {
 export async function runRestockDigest({ force = false }: { force?: boolean } = {}): Promise<DigestRun> {
   const to = await digestRecipients();
   if (!to.length) return { ok: false, error: "Falta a quién enviarle el resumen: agrégalo en Ajustes → Correo." };
-  const [rows, supply, imports, surges] = await Promise.all([
+  const today = todayHN();
+  const [rows, supply, imports, surges, transfers] = await Promise.all([
     inventoryStatus(), inventorySupply(), digestImports(),
     // productos que se dispararon: si falla, el resumen sale igual sin esa sección
     productSurges().catch((e) => (console.error("restock-digest: product_surges", e), [])),
+    // traslados demorados: si falla, el resumen sale igual sin esa sección
+    listLateTransfers(today).catch((e) => (console.error("restock-digest: late_transfers", e), [])),
   ]);
-  const digest = restockDigest(rows, supply, todayHN(), appUrl(), imports, (c) => countryByCode(c)?.name ?? c, surges);
-  if (digest.empty && !force) return { ok: true, sent: false, to, counts: digest.counts, reason: "Nada que pedir hoy ni importaciones que mirar." };
+  const digest = restockDigest(rows, supply, today, appUrl(), imports, (c) => countryByCode(c)?.name ?? c, surges, transfers);
+  if (digest.empty && !force) return { ok: true, sent: false, to, counts: digest.counts, reason: "Nada que pedir hoy, ni importaciones que mirar ni traslados demorados." };
   const res = await sendEmail({ to, subject: digest.subject, html: digest.html, text: digest.text });
   if (!res.ok) return { ok: false, error: res.error, counts: digest.counts };
   return { ok: true, sent: true, to, counts: digest.counts, id: res.id };

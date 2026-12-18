@@ -3,6 +3,7 @@
 
 import { fmtInt, fmtMoney, fmtShort } from "./format.ts";
 import { baseText, incomingText, rateText, runsOutText, storesText, type SurgeStore } from "./product-surge.ts";
+import { delayAction, delayText, type LateTransfer } from "./transfers.ts";
 
 export type AlertKind =
   | "account_stalled" | "account_drop" | "account_growth"
@@ -10,7 +11,9 @@ export type AlertKind =
   | "product_growth" | "stock_rejections" | "product_delivery"
   | "stuck_orders" | "carrier_delivery" | "unpaid_late"
   // calculadas en el panel (lib/exclusive-idle.ts, lib/product-surge.ts y lib/profit.ts), no en owner_alerts
-  | "exclusive_idle" | "product_surge" | "no_cost_sheet";
+  | "exclusive_idle" | "product_surge" | "no_cost_sheet"
+  // traslados en camino que ya debían haber llegado (lib/transfers.ts lateTransfers): uno solo con todos
+  | "transfer_late";
 
 export type OwnerAlert = {
   kind: AlertKind;
@@ -36,8 +39,8 @@ export type AlertView = {
 };
 
 /** Qué secciones puede ver quien mira las alertas: decide montos y enlaces. */
-export type AlertAccess = { money: boolean; orders: boolean; products: boolean; stores: boolean; profit?: boolean };
-const ALL: AlertAccess = { money: true, orders: true, products: true, stores: true, profit: true };
+export type AlertAccess = { money: boolean; orders: boolean; products: boolean; stores: boolean; profit?: boolean; imports?: boolean };
+const ALL: AlertAccess = { money: true, orders: true, products: true, stores: true, profit: true, imports: true };
 
 /**
  * Deja solo las alertas que el usuario puede ver: sin Dinero no ve "sin liquidar" y sin Tiendas no
@@ -45,9 +48,10 @@ const ALL: AlertAccess = { money: true, orders: true, products: true, stores: tr
  * El total se recalcula para que "X de Y hallazgos" no delate las ocultas.
  */
 export function visibleAlerts(data: OwnerAlerts, access: AlertAccess): OwnerAlerts {
-  if (access.money && access.stores && access.profit) return data;
+  if (access.money && access.stores && access.profit && access.imports) return data;
   const hidden = (a: OwnerAlert) =>
-    (!access.money && a.kind === "unpaid_late") || (!access.stores && a.kind === "exclusive_idle") || (!access.profit && a.kind === "no_cost_sheet");
+    (!access.money && a.kind === "unpaid_late") || (!access.stores && a.kind === "exclusive_idle") || (!access.profit && a.kind === "no_cost_sheet") ||
+    (!access.imports && a.kind === "transfer_late");
   const alerts = data.alerts.filter((a) => !hidden(a));
   return { total: Math.max(alerts.length, data.total - (data.alerts.length - alerts.length)), alerts };
 }
@@ -78,6 +82,23 @@ export function missingCostAlerts(
       data: { products: m.products, revenue_usd: m.revenue, share: m.share, top: m.top },
     }] : [];
   });
+}
+
+/**
+ * Un solo aviso para hoy con todos los traslados demorados (lib/transfers.ts lateTransfers), del más atrasado al
+ * menos: no es de una cuenta sino de Compras, por eso va sin cuenta.
+ */
+export function transferLateAlert(list: readonly LateTransfer[], countryName: (c: string) => string = (c) => c): OwnerAlert[] {
+  if (!list.length) return [];
+  return [{
+    kind: "transfer_late", severity: 1, account_id: "", account: "Traslados", country: "", currency: "",
+    data: {
+      transfers: list.map((l) => ({
+        id: l.id, code: l.code, origin: l.origin, country: countryName(l.dest_country), carrier: l.carrier, units: l.units,
+        eta: l.eta, days: l.days, traveling: l.traveling, missing: l.missing,
+      })),
+    },
+  }];
 }
 
 const TONE = { 1: "danger", 2: "warning", 3: "info" } as const;
@@ -222,6 +243,33 @@ export function describeAlert(a: OwnerAlert, tz?: string, access: AlertAccess = 
           : `${a.account}: ${tiendas(stores)} con su producto privatizado durmiendo`,
         detail: `${fmtInt(num(d.units))} u. privatizadas sin pedidos en ${tiendas(stores)}${names.length ? `: ${names.join(", ")}${more > 0 ? ` y ${fmtInt(more)} más` : ""}` : ""}.`,
         href: access.stores ? inAccount(a.account_id, "/stores?px=1") : "",
+      };
+    }
+    case "transfer_late": {
+      const list = (Array.isArray(d.transfers) ? d.transfers : []) as Record<string, unknown>[];
+      const late = list.map((x) => ({
+        id: str(x.id), code: str(x.code), origin: str(x.origin), country: str(x.country), carrier: x.carrier ? str(x.carrier) : null,
+        units: num(x.units), eta: x.eta ? str(x.eta) : null, days: num(x.days),
+        traveling: x.traveling === null || x.traveling === undefined ? null : num(x.traveling),
+        missing: Array.isArray(x.missing) ? x.missing.map(str).filter(Boolean) : [],
+      }));
+      const first = late[0];
+      const days = (n: number) => `${fmtInt(n)}${NBSP}${n === 1 ? "día" : "días"}`;
+      const short = (l: (typeof late)[number]) => `${l.code} a ${l.country} (${l.eta || l.traveling === null ? `${days(l.days)} tarde` : `${days(l.traveling)} en camino`})`;
+      if (late.length === 1) {
+        return {
+          ...base,
+          title: `${first.code}: ${delayText(first)}`,
+          detail: [`${first.origin} → ${first.country}`, `${fmtInt(first.units)}${NBSP}u.`, delayAction(first)].join(" · ") + ".",
+          href: access.imports ? `/imports/transfers/${first.id}` : "",
+        };
+      }
+      const more = late.length - 4;
+      return {
+        ...base,
+        title: `${fmtInt(late.length)} traslados demorados`,
+        detail: `${late.slice(0, 4).map(short).join(", ")}${more > 0 ? ` y ${fmtInt(more)} más` : ""}. Si ya llegaron, registra la llegada; si no, pregúntale a quien los lleva.`,
+        href: access.imports ? "/imports/transfers?v=demorados" : "",
       };
     }
   }

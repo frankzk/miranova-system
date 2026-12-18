@@ -6,8 +6,8 @@ import { db } from "./supabase";
 import { isWarehouse } from "./warehouses";
 import { isMoneyCurrency } from "./money";
 import {
-  isGoods, isItemKind, isTransferStatus, pendingToSend, sentBySource, type PendingRow, type Transfer, type TransferArrival, type TransferCost, type TransferFull,
-  type TransferItem, type TransferPoint,
+  isGoods, isItemKind, isLate, isTransferStatus, lateTransfers, pendingToSend, sentBySource, type LateTransfer, type PendingRow, type Transfer, type TransferArrival,
+  type TransferCost, type TransferFull, type TransferItem, type TransferPoint,
 } from "./transfers";
 
 // Compras › Traslados: lectura de la base y archivos (bucket privado transfer-files).
@@ -67,6 +67,35 @@ export async function listTransfers(): Promise<TransferFull[]> {
     items: itemsBy.get(r.id) ?? [],
     arrivals: arrivalsBy.get(r.id) ?? [],
   }));
+}
+
+/**
+ * Los traslados en camino que ya debían haber llegado (lib/transfers.ts lateTransfers), solo con lo que hace
+ * falta para avisar: para Inicio y el correo de la mañana, sin cargar todos los traslados.
+ */
+export async function listLateTransfers(today: string): Promise<LateTransfer[]> {
+  const t = await db().from("transfers").select("*").eq("status", "transit").limit(500);
+  if (t.error) {
+    if (missingTable(t.error)) return [];
+    throw t.error;
+  }
+  // solo los demorados: sus productos y llegadas, nada más
+  const list = ((t.data ?? []) as Transfer[]).filter((r) => isLate(r, today));
+  if (!list.length) return [];
+  const ids = list.map((r) => r.id);
+  const [items, arrivals, points] = await Promise.all([
+    db().from("transfer_items").select("*").in("transfer_id", ids).order("position"),
+    db().from("transfer_arrivals").select("*").in("transfer_id", ids),
+    listPoints(),
+  ]);
+  if (items.error) throw items.error;
+  if (arrivals.error) throw arrivals.error;
+  const full: TransferFull[] = list.map((r) => ({
+    ...r,
+    items: ((items.data ?? []) as TransferItem[]).filter((i) => i.transfer_id === r.id).map(toItem),
+    arrivals: ((arrivals.data ?? []) as TransferArrival[]).filter((a) => a.transfer_id === r.id),
+  }));
+  return lateTransfers(full, points, today);
 }
 
 /**

@@ -5,7 +5,7 @@
 
 import { LAB_DESTINATIONS, labStatus, type LabPurchase } from "./lab-purchases.ts";
 import { isMoneyCurrency, toUsd, type CurrencyRates, type MoneyCurrency } from "./money.ts";
-import { parseMoney } from "./profit.ts";
+import { addDays, parseMoney } from "./profit.ts";
 import { norm, requestAllocation, requestItems, requestStatus, TO_SEND_STATUSES, type StoreRequest } from "./store-requests.ts";
 import { isWarehouse, type Warehouse } from "./warehouses.ts";
 
@@ -265,8 +265,79 @@ export function statusAfterArrivals(t: Pick<TransferFull, "items" | "arrivals" |
   return dests.size > 0 && [...dests].every((d) => t.arrivals.some((a) => a.dest_id === d)) ? "arrived" : "transit";
 }
 
-/** En camino y ya pasó la fecha estimada (sin llegar a alguna bodega). */
-export const isLate = (t: Pick<Transfer, "status" | "eta">, today: string) => t.status === "transit" && !!t.eta && t.eta < today;
+// ─── Demoras ───
+
+/**
+ * Sin fecha estimada, un traslado se da por demorado a los 7 días de salir: a El Salvador suele tardar 2 a 4
+ * días, y así también avisan los que salen sin fecha (casi todos).
+ */
+export const DEFAULT_TRANSIT_DAYS = 7;
+
+const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/** Cuándo debía llegar: la fecha estimada o, sin ella, la salida más DEFAULT_TRANSIT_DAYS; null si no hay ninguna. */
+export const dueDate = (t: Pick<Transfer, "eta" | "shipped_at">): string | null =>
+  t.eta ?? (t.shipped_at ? addDays(t.shipped_at, DEFAULT_TRANSIT_DAYS) : null);
+
+/** Días de demora de un traslado en camino (0: a tiempo, o sin fechas con qué medirlo). */
+export function lateDays(t: Pick<Transfer, "status" | "eta" | "shipped_at">, today: string): number {
+  if (t.status !== "transit") return 0;
+  const due = dueDate(t);
+  return due && due < today ? dayDiff(due, today) : 0;
+}
+
+/** Va en camino y ya debía haber llegado (por su fecha estimada o, sin ella, a los 7 días de salir). */
+export const isLate = (t: Pick<Transfer, "status" | "eta" | "shipped_at">, today: string) => lateDays(t, today) > 0;
+
+/** Un traslado demorado, listo para el aviso de Inicio, el correo de la mañana y su página. */
+export type LateTransfer = {
+  id: string;
+  code: string;
+  origin: string;
+  dest_country: string;
+  carrier: string | null;
+  reference: string | null;
+  units: number;
+  eta: string | null;
+  /** Días de demora. */
+  days: number;
+  /** Días desde que salió (null si no tiene fecha de salida). */
+  traveling: number | null;
+  /** Bodegas de destino que todavía no registran su llegada. */
+  missing: string[];
+};
+
+/** Los traslados demorados, del más atrasado al menos. */
+export function lateTransfers(transfers: readonly TransferFull[], points: readonly TransferPoint[], today: string): LateTransfer[] {
+  const pointOf = new Map(points.map((p) => [p.id, p]));
+  return transfers
+    .flatMap((t) => {
+      const days = lateDays(t, today);
+      if (!days) return [];
+      return [{
+        id: t.id, code: t.code, origin: pointOf.get(t.origin_id)?.name ?? "Bodega borrada", dest_country: t.dest_country,
+        carrier: t.carrier, reference: t.reference, units: totals(t.items).sent, eta: t.eta, days,
+        traveling: t.shipped_at ? dayDiff(t.shipped_at, today) : null,
+        missing: byDestination(t, points).filter((g) => !g.arrival).map((g) => g.point.name),
+      }];
+    })
+    .sort((a, b) => b.days - a.days || a.code.localeCompare(b.code));
+}
+
+const días = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
+
+/** "30 días tarde: debía llegar el 18 nov 2026" o, sin fecha estimada, "45 días en camino, sin fecha de llegada". */
+export function delayText(l: Pick<LateTransfer, "eta" | "days" | "traveling">): string {
+  if (l.eta) return `${días(l.days)} tarde: debía llegar el ${dayLabel(l.eta)}`;
+  return l.traveling !== null ? `${días(l.traveling)} en camino, sin fecha de llegada` : `${días(l.days)} tarde`;
+}
+
+/** Qué hacer: registrar la llegada si ya llegó o preguntarle a quien lo lleva. */
+export function delayAction(l: Pick<LateTransfer, "carrier" | "missing">): string {
+  const who = l.carrier ? `a ${l.carrier}` : "a quien lo lleva";
+  const where = l.missing.length ? ` en ${l.missing.join(" y ")}` : "";
+  return `Si ya llegó, registra la llegada${where}; si no, pregúntale ${who} y anota lo que te diga en el historial`;
+}
 
 /**
  * Lo contado al llegar a una bodega: un número entero por producto (recibidas) y las dañadas, que no pueden
