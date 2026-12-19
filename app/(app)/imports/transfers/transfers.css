@@ -127,3 +127,8 @@
 .tr-evidence img { object-fit: cover; }
 .tr-stocked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .tr-stocked .sub { font-size: var(--t-xs); color: var(--ink-3); }
+
+/* entrada a Drop de lo que recibió una bodega: por producto, lo contado frente a lo que Drop registró */
+.tr-entry { padding: 10px 20px 12px; border-top: 1px solid var(--line); }
+.tr-entry h3 { margin: 0 0 2px; font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); }
+@media (max-width: 720px) { .tr-entry { padding: 10px 16px 12px; } }

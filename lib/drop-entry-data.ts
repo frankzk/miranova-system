@@ -64,8 +64,8 @@ async function context(): Promise<Ctx> {
 }
 
 /** De dónde sale una recepción, para marcarla en su tabla. */
-type Ref = { kind: "transfer"; transfer_id: string; dest_id: string } | { kind: "lab"; delivery_id: string; purchase_id: string; number: number };
-type Found = { reception: EntryReception; ref: Ref };
+export type EntryRef = { kind: "transfer"; transfer_id: string; dest_id: string } | { kind: "lab"; delivery_id: string; purchase_id: string; number: number };
+type Found = { reception: EntryReception; ref: EntryRef };
 
 type Scope = {
   /** Recepciones registradas desde esta fecha (ISO). */
@@ -252,7 +252,7 @@ async function entriesFor(list: readonly EntryReception[]): Promise<Map<string, 
 }
 
 /** Una recepción con su comparación contra Drop. */
-export type EntryRow = { reception: EntryReception; check: EntryCheck };
+export type EntryRow = { reception: EntryReception; check: EntryCheck; ref: EntryRef };
 
 async function checked(scope: Omit<Scope, "since" | "pending" | "light">): Promise<{ rows: EntryRow[]; found: Found[]; ctx: Ctx }> {
   const ctx = await context();
@@ -263,7 +263,7 @@ async function checked(scope: Omit<Scope, "since" | "pending" | "light">): Promi
   const all = found.map((f) => f.reception);
   const checks = checkEntries(all, await entriesFor(all));
   const mine = (f: Found) => (!scope.transferId || (f.ref.kind === "transfer" && f.ref.transfer_id === scope.transferId)) && (!scope.purchaseId || (f.ref.kind === "lab" && f.ref.purchase_id === scope.purchaseId));
-  return { rows: found.filter(mine).map((f) => ({ reception: f.reception, check: checks.get(f.reception.key)! })), found, ctx };
+  return { rows: found.filter(mine).map((f) => ({ reception: f.reception, check: checks.get(f.reception.key)!, ref: f.ref })), found, ctx };
 }
 
 /**
@@ -278,28 +278,22 @@ export async function entryBoard(): Promise<{ rows: EntryRow[]; imports: LateEnt
 
 /** Lo que recibió cada bodega de un traslado frente a Drop (clave: la bodega). */
 export async function transferEntries(transferId: string): Promise<Map<string, EntryRow>> {
-  const { rows, found } = await checked({ transferId });
+  const { rows } = await checked({ transferId });
   const out = new Map<string, EntryRow>();
-  for (const row of rows) {
-    const ref = found.find((f) => f.reception.key === row.reception.key)!.ref;
-    if (ref.kind === "transfer") out.set(ref.dest_id, row);
-  }
+  for (const row of rows) if (row.ref.kind === "transfer") out.set(row.ref.dest_id, row);
   return out;
 }
 
 /** Las entregas de una orden recibidas en Guatemala frente a Drop (clave: la entrega). */
 export async function orderEntries(purchaseId: string): Promise<Map<string, EntryRow>> {
-  const { rows, found } = await checked({ purchaseId });
+  const { rows } = await checked({ purchaseId });
   const out = new Map<string, EntryRow>();
-  for (const row of rows) {
-    const ref = found.find((f) => f.reception.key === row.reception.key)!.ref;
-    if (ref.kind === "lab") out.set(ref.delivery_id, row);
-  }
+  for (const row of rows) if (row.ref.kind === "lab") out.set(row.ref.delivery_id, row);
   return out;
 }
 
 /** Anota que Drop registró la entrada de una recepción; si nadie la había marcado, queda como ingresada. */
-async function markSeen(f: Found, check: EntryCheck): Promise<boolean> {
+async function markSeen(f: Pick<EntryRow, "reception" | "ref">, check: EntryCheck): Promise<boolean> {
   const now = new Date().toISOString();
   const seen = { drop_seen_at: check.at, drop_units: check.seen };
   // marcada a mano antes de que el panel viera la entrada: solo se anota lo que registró Drop
@@ -321,12 +315,11 @@ async function markSeen(f: Found, check: EntryCheck): Promise<boolean> {
  * marcadas como ingresadas (y la bodega ya no corrige su conteo). Devuelve cuántas marcó.
  */
 export async function advanceDropEntries(): Promise<number> {
-  const { rows, found } = await checked({});
+  const { rows } = await checked({});
   let marked = 0;
   for (const row of rows) {
     if (row.reception.seen_at || !needsEntry(row.reception) || !row.check.done) continue;
-    const f = found.find((x) => x.reception.key === row.reception.key)!;
-    if (await markSeen(f, row.check).catch((e) => (console.error(`entrada a Drop: marcar ${row.reception.code}`, e), false))) marked++;
+    if (await markSeen(row, row.check).catch((e) => (console.error(`entrada a Drop: marcar ${row.reception.code}`, e), false))) marked++;
   }
   return marked;
 }

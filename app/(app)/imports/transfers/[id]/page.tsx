@@ -7,6 +7,7 @@ import {
   AddLineForm, ArrivalForm, DeleteTransferForm, EditLineForm, ShipForm, TransferCostForm, TransferDocUpload, TransferHeaderForm,
 } from "@/components/transfer-forms";
 import { ShipChecklist } from "@/components/ship-checklist";
+import { EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { PageHead } from "@/components/ui";
 import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
@@ -20,6 +21,7 @@ import {
   byDestination, dayLabel, delayAction, delayText, destinationsFor, lineLabel, goodUnits, hasIssues, lateDays, shipChecklist, shortage, totals, transferCostSummary, transferDocLabel, transferStatus,
 } from "@/lib/transfers";
 import { getTransfer, listPoints, listTransferCosts } from "@/lib/transfers-data";
+import { transferEntries, type EntryRow } from "@/lib/drop-entry-data";
 import {
   addTransferCost, addTransferLine, deleteTransfer, registerArrival, removeTransferCost, removeTransferDocument, removeTransferLine, setArrivalStocked, setTransferCancelled, shipTransfer,
   updateTransfer, updateTransferLine,
@@ -71,6 +73,9 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const pendingChecks = checks.filter((c) => !c.ok && c.id !== "eta").length;
   // el comprobante de un costo trae montos: no se lista para quien no ve costos ("Compras (solo ver)" sin Dinero)
   const docs = t.documents.filter((d) => showCosts || d.kind !== "cost");
+  // lo que cada bodega contó frente a las entradas que registró Drop; si falla, la página se ve igual sin ese detalle
+  const entries: Map<string, EntryRow> = t.arrivals.length ? await transferEntries(t.id).catch((e) => (console.error("traslado: entrada a Drop", e), new Map<string, EntryRow>())) : new Map<string, EntryRow>();
+  const now = Date.now();
 
   return (
     <div className="page im-page tr-page">
@@ -162,6 +167,9 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         const canArrive = edit && (t.status === "transit" || (t.status === "arrived" && !!g.arrival));
         // fotos que subió la bodega como evidencia de su conteo
         const evidence = t.documents.filter((d) => d.kind === "photo" && d.dest_id === g.point.id);
+        const entry = entries.get(g.point.id);
+        // lo de una bodega de Mireva no entra a Drop: la marca solo cierra su conteo
+        const toDrop = !entry || !!entry.reception.account_id;
         return (
           <section className="panel tr-dest" key={g.point.id} aria-labelledby={`tr-d-${g.point.id}`}>
             <div className="panel-head">
@@ -241,20 +249,38 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
                 )}
                 {g.arrival && (
                   <div className="tr-stocked">
-                    {g.arrival.stocked_at ? (
+                    {!toDrop ? (
+                      // bodega de Mireva: no hay entrada a Drop; la marca cierra el conteo
                       <>
-                        <span className="pill" data-tone="success">Ingresado en Drop · {when(g.arrival.stocked_at)}{g.arrival.stocked_by && t.people[g.arrival.stocked_by] ? ` · ${t.people[g.arrival.stocked_by].split(" ")[0]}` : ""}</span>
+                        <span className="pill" data-tone={g.arrival.stocked_at ? "success" : undefined}>{g.arrival.stocked_at ? `Conteo cerrado · ${when(g.arrival.stocked_at)}` : "No entra a Drop"}</span>
+                        {edit && (g.arrival.stocked_at
+                          ? <RemoveButton action={setArrivalStocked} name="id" value={t.id} label="Reabrir conteo" extra={{ dest_id: g.point.id, stocked: "0" }} confirmText="¿Reabrir el conteo? La bodega podrá volver a corregirlo." />
+                          : <RemoveButton action={setArrivalStocked} name="id" value={t.id} label="Cerrar conteo" extra={{ dest_id: g.point.id, stocked: "1" }} />)}
+                      </>
+                    ) : g.arrival.stocked_at ? (
+                      <>
+                        {entry
+                          ? <EntryPill reception={entry.reception} check={entry.check} now={now} who={g.arrival.stocked_by && t.people[g.arrival.stocked_by] ? t.people[g.arrival.stocked_by].split(" ")[0] : null} />
+                          : <span className="pill" data-tone="success">Ingresado en Drop · {when(g.arrival.stocked_at)}{g.arrival.stocked_by && t.people[g.arrival.stocked_by] ? ` · ${t.people[g.arrival.stocked_by].split(" ")[0]}` : ""}</span>}
                         {edit && <RemoveButton action={setArrivalStocked} name="id" value={t.id} label="Quitar marca" extra={{ dest_id: g.point.id, stocked: "0" }} confirmText="¿Quitar la marca? La bodega podrá volver a corregir su conteo." />}
                       </>
                     ) : (
                       <>
-                        <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(g.totals.received - g.totals.damaged)} u. buenas</span>
+                        {entry
+                          ? <EntryPill reception={entry.reception} check={entry.check} now={now} />
+                          : <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(g.totals.received - g.totals.damaged)} u. buenas</span>}
                         {edit && <RemoveButton action={setArrivalStocked} name="id" value={t.id} label="Marcar ingresado en Drop" extra={{ dest_id: g.point.id, stocked: "1" }} />}
                       </>
                     )}
-                    <span className="sub">{g.arrival.stocked_at ? "La bodega ya no puede corregir su conteo." : "Mientras no esté marcado, la bodega puede corregir su conteo."}</span>
+                    <span className="sub">{g.arrival.stocked_at ? "La bodega ya no puede corregir su conteo." : toDrop ? "Mientras no esté marcado, la bodega puede corregir su conteo. Se marca solo cuando Drop registra la entrada." : "Mientras no se cierre, la bodega puede corregir su conteo."}</span>
                   </div>
                 )}
+              </div>
+            )}
+            {g.arrival && entry && toDrop && entry.check.lines.length > 0 && (
+              <div className="tr-entry">
+                <h3>Entrada a {entry.reception.account}</h3>
+                <EntryLines reception={entry.reception} check={entry.check} now={now} />
               </div>
             )}
           </section>

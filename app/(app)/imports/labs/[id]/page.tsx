@@ -4,6 +4,7 @@ import { IconDownload, IconPlus } from "@/components/icons";
 import { RemoveButton } from "@/components/import-forms";
 import { LabForm } from "@/components/lab-forms";
 import { DeliveryForm, SpecUpload, ViabilityForm } from "@/components/production-forms";
+import { EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
@@ -14,6 +15,8 @@ import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
 import { countryAllocation, deliveryDestinations, progressText, receptionText, viabilityInfo } from "@/lib/production";
 import { docsOf, getOrder, sentForOrder } from "@/lib/production-data";
+import { needsEntry } from "@/lib/drop-entry";
+import { orderEntries, type EntryRow } from "@/lib/drop-entry-data";
 import { dayLabel } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import { removeDelivery, removeSpec, setDeliveryStocked } from "../../../produccion/actions";
@@ -47,6 +50,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const dests = canDeliver ? deliveryDestinations(order, points, await sentForOrder(order.id)) : [];
   const parts = LAB_DESTINATIONS.filter((d) => (order.distribution[d.id] ?? 0) > 0);
   const byCountry = countryAllocation(order.distribution);
+  // lo que la bodega de Guatemala recibió frente a las entradas de Drop; si falla, la página se ve igual sin ese detalle
+  const entries: Map<string, EntryRow> = order.deliveries.some((d) => d.reception && !d.transfer_id)
+    ? await orderEntries(order.id).catch((e) => (console.error("orden: entrada a Drop", e), new Map<string, EntryRow>()))
+    : new Map<string, EntryRow>();
+  const now = Date.now();
 
   return (
     <div className="page im-page pr-page">
@@ -164,6 +172,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             {order.deliveries.map((d) => {
               const boxes = docsOf(order, "boxes", d.id);
               const evidence = docsOf(order, "evidence", d.id);
+              // lo que la bodega de Guatemala recibió de esta entrega frente a lo que registró Drop de Guatemala
+              const entry = entries.get(d.id);
+              const toDrop = !entry || needsEntry(entry.reception);
               return (
                 <li key={d.id}>
                   <div className="pr-delivery-head">
@@ -208,18 +219,32 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     ) : d.reception && (
                       d.stocked_at ? (
                         <>
-                          <span className="pill" data-tone="success">Ingresado en Drop · {when(d.stocked_at)}</span>
+                          {entry
+                            ? <EntryPill reception={entry.reception} check={entry.check} now={now} who={d.stocked_by && order.people[d.stocked_by] ? order.people[d.stocked_by].split(" ")[0] : null} />
+                            : <span className="pill" data-tone="success">Ingresado en Drop · {when(d.stocked_at)}</span>}
                           <RemoveButton action={setDeliveryStocked} name="delivery_id" value={d.id} label="Quitar marca" extra={{ id: order.id, stocked: "0" }} confirmText="¿Quitar la marca? La bodega podrá volver a corregir su conteo." />
                         </>
                       ) : (
                         <>
-                          <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(Math.max(0, d.reception.received - d.reception.damaged))} u. buenas{d.reception.courtesy > 0 && ` + ${fmtInt(d.reception.courtesy)} de cortesía`}</span>
-                          <RemoveButton action={setDeliveryStocked} name="delivery_id" value={d.id} label="Marcar ingresado en Drop" extra={{ id: order.id, stocked: "1" }} />
+                          {entry
+                            ? <EntryPill reception={entry.reception} check={entry.check} now={now} />
+                            : <span className="pill" data-tone="warning">Falta ingresar en Drop {fmtInt(Math.max(0, d.reception.received - d.reception.damaged))} u. buenas{d.reception.courtesy > 0 && ` + ${fmtInt(d.reception.courtesy)} de cortesía`}</span>}
+                          <RemoveButton action={setDeliveryStocked} name="delivery_id" value={d.id} label={toDrop ? "Marcar ingresado en Drop" : "Cerrar conteo"} extra={{ id: order.id, stocked: "1" }} />
                         </>
                       )
                     )}
                     {!d.reception && <RemoveButton action={removeDelivery} name="delivery_id" value={d.id} label="Quitar entrega" extra={{ id: order.id }} confirmText={`¿Quitar la entrega ${d.number}?${d.transfer_id ? " Su traslado se cancela." : ""}`} />}
                   </div>
+                  {entry && d.reception && !d.transfer_id && (
+                    needsEntry(entry.reception) ? (
+                      <div className="pr-entry">
+                        <EntryLines reception={entry.reception} check={entry.check} now={now} />
+                        <p className="sub">De lo recibido entra a {entry.reception.account} solo lo repartido a ese país; lo demás sigue viaje y entra a Drop allá.</p>
+                      </div>
+                    ) : (
+                      <p className="pr-entry sub">{entry.reception.account ? `Nada de esta entrega entra a ${entry.reception.account}: lo repartido a ese país ya entró o todo va a otros países.` : "Lo de esta bodega no entra a Drop."}</p>
+                    )
+                  )}
                 </li>
               );
             })}
