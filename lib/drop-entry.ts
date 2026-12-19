@@ -297,3 +297,46 @@ export function lateEntryAction(l: Pick<LateEntry, "kind" | "place" | "account">
   if (l.kind === "import") return `${l.place} ya la contó. Ingrésala${where}; cuando Drop registre la entrada de todos sus productos se marca sola, o márcala tú como "Ingresado en Drop"`;
   return `${l.place} ya contó. Ingresa esas unidades${where}; cuando Drop registre la entrada se marca sola, o márcala tú si ya está`;
 }
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * El correo de las 2 horas: las recepciones que acaban de pasar el plazo sin entrar a Drop. Se manda una sola
+ * vez por recepción; después siguen en Inicio y en el correo de la mañana hasta que entren.
+ */
+export function lateEntryEmail(list: readonly LateEntry[], link: string, now: number): { subject: string; html: string; text: string } {
+  const url = `${link.replace(/\/$/, "")}/imports/ingresos`;
+  const one = list[0];
+  const subject = list.length === 1
+    ? `Falta ingresar en Drop · ${one.code} (${one.place})`
+    : `Falta ingresar en Drop · ${list.length} recepciones`;
+  const items = list.map((l) => ({
+    name: `${l.code} · ${l.place}`,
+    act: `${n(l.units)} u. recibidas ${agoText(l.received_at, now)}`,
+    meta: `${lateEntryAction(l)}.`,
+  }));
+  const html = `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#f6f8fa;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0a2540">
+<div style="max-width:640px;margin:0 auto;padding:24px 16px">
+<p style="margin:0 0 4px;font-size:13px;color:#5f6b7a">Miranova · Compras · Entrada a Drop</p>
+<h1 style="margin:0 0 6px;font-size:22px;line-height:1.3">Falta ingresar en Drop</h1>
+<p style="margin:0 0 20px;font-size:14px;color:#425466">${list.length === 1 ? "Una bodega registró su conteo" : `${list.length} bodegas registraron su conteo`} hace más de ${DROP_ENTRY_HOURS} horas y Drop todavía no muestra la entrada.</p>
+<div style="background:#ffffff;border:1px solid #e3e8ee;border-radius:10px;margin:0 0 16px;overflow:hidden">
+${items.map((it, i) => `<div style="padding:12px 16px;${i ? "border-top:1px solid #eef1f4;" : ""}">
+<p style="margin:0;font-size:14px;font-weight:600">${esc(it.name)}</p>
+<p style="margin:2px 0 0;font-size:14px;color:#0a2540"><strong>${esc(it.act)}</strong></p>
+<p style="margin:2px 0 0;font-size:13px;color:#5f6b7a">${esc(it.meta)}</p>
+</div>`).join("\n")}
+</div>
+<p style="margin:20px 0 8px"><a href="${esc(url)}" style="display:inline-block;background:#635bff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 16px;border-radius:8px">Ver qué falta ingresar</a></p>
+<p style="margin:16px 0 0;font-size:12px;color:#8792a2">Este aviso llega una sola vez por recepción. Mientras no entre a Drop, sigue en Inicio y en el correo de la mañana.</p>
+</div></body></html>`;
+  const text = [
+    "Falta ingresar en Drop",
+    `${list.length === 1 ? "Una bodega registró su conteo" : `${list.length} bodegas registraron su conteo`} hace más de ${DROP_ENTRY_HOURS} horas y Drop todavía no muestra la entrada.`,
+    "",
+    ...items.map((it) => `- ${it.name}: ${it.act}. ${it.meta}`),
+    "",
+    `Ver qué falta ingresar: ${url}`,
+  ].join("\n");
+  return { subject, html, text };
+}

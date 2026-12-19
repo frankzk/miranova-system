@@ -63,6 +63,13 @@ const stock_movements: Row[] = Array.from({ length: 8 }, (_, i) => [
   { id: `sm-${i}-a`, account_id: HN, product_external_id: `p${i}`, external_id: `m${i}a`, units: 120, kind: "IN", reason: "STOCK_REQUEST", occurred_at: new Date(Date.now() - 12 * 86_400_000).toISOString() },
   { id: `sm-${i}-b`, account_id: HN, product_external_id: `p${i}`, external_id: `m${i}b`, units: 200, kind: "IN", reason: "INITIAL_STOCK", occurred_at: new Date(Date.now() - 40 * 86_400_000).toISOString() },
 ]).flat();
+// entradas que esperan las llegadas de traslados (lib/drop-entry.ts): el cinturón de TR-2026-002 entró a Drop
+// El Salvador al día siguiente; el drenaje de TR-2026-006 entró hace 3 horas, con 6 u. más de las que contó la bodega
+const SV = "33333333-3333-4333-8333-333333333333";
+stock_movements.push(
+  { id: "sm-sv1-a", account_id: SV, product_external_id: "p-sv1", external_id: "msv1a", units: 250, kind: "IN", reason: "STOCK_REQUEST", variant: null, occurred_at: new Date(Date.now() - 7 * 86_400_000).toISOString() },
+  { id: "sm-sv2-a", account_id: SV, product_external_id: "p-sv2", external_id: "msv2a", units: 300, kind: "IN", reason: "INITIAL_STOCK", variant: null, occurred_at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+);
 
 // pedidos de reposición ("Ya lo pedí") y tiempos fijados a mano: empiezan vacíos y se llenan desde el panel
 export const fixtures: FixtureModule = { rpc: { inventory_status: inventoryStatus }, tables: { restock_orders: [], product_lead_times: [], stock_movements } };

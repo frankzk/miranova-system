@@ -5,6 +5,8 @@ import { boxful } from "./connectors/boxful";
 import { SOYDROP_BALANCE_PAGE_SIZE, SOYDROP_CATALOG_PAGE_SIZE, SOYDROP_PAGE_SIZE, SOYDROP_PRODUCTS_PAGE_SIZE, STOCK_MOVEMENTS_PAGE_SIZE } from "./connectors/soydrop";
 import { todayIn } from "./format";
 import { advanceImports, linkNewProducts, productsToWatch } from "./imports-data";
+import { advanceDropEntries, entryProductsToWatch, notifyLateEntries } from "./drop-entry-data";
+import { digestRecipients } from "./restock-digest-send";
 import { refreshTracking } from "./imports-tracking";
 import { extractProducts } from "./products";
 import { extractMovements } from "./stock-movements";
@@ -31,6 +33,8 @@ const GEO_MAX_AGE_MS = 7 * DAY;
 const MOVEMENT_PRODUCTS_PER_SYNC = 20; // productos por sincronización (los revisados hace más tiempo primero)
 const WATCHED_PER_SYNC = 5; // de esos, primero los de importaciones por llegar
 const WATCH_EVERY_MS = 30 * 60_000; // y no más seguido que esto
+const AWAITED_PER_SYNC = 10; // antes que esos, los de recepciones que esperan su entrada a Drop (aviso de las 2 horas)…
+const AWAITED_EVERY_MS = 8 * 60_000; // …en cada sincronización
 const MAX_MOVEMENT_PAGES = 20;
 const OPEN_REFRESH_EVERY_MS = 6 * 3_600_000; // pedidos abiertos fuera de la ventana reciente
 const OPEN_REFRESH_MAX_DAYS = 120;
@@ -495,6 +499,11 @@ export async function syncAll(): Promise<Record<string, SyncResult>> {
   }
   // guías de las importaciones con 17TRACK (cada una, cada pocas horas); sin clave no hace nada
   if (Date.now() < deadline) await refreshTracking().catch((e) => console.error("importaciones: seguimiento", e));
+  // entrada a Drop de lo que recibieron las bodegas: se marcan solas las que Drop ya registró y, de las que
+  // llevan más de 2 horas sin entrar, se manda el correo (una vez por recepción). Solo lee lo ya guardado:
+  // corre aunque alguna cuenta no haya podido sincronizar
+  await advanceDropEntries().catch((e) => console.error("entrada a Drop: marcar", e));
+  await notifyLateEntries(digestRecipients).catch((e) => console.error("entrada a Drop: aviso", e));
   return out;
 }
 
@@ -635,6 +644,18 @@ async function syncStockMovements(
       .sort((a, b) => (a.movements_sync_at ?? "").localeCompare(b.movements_sync_at ?? ""))
       .slice(0, WATCHED_PER_SYNC)
       .map((p) => p.external_id);
+  }
+  // y antes que todos, los de recepciones que una bodega ya contó y esperan su entrada a Drop: en cada
+  // sincronización, para verla a los pocos minutos de hecha (a las 2 horas sin entrada se avisa)
+  const awaited = await entryProductsToWatch(acc.id).catch(() => [] as string[]);
+  if (awaited.length) {
+    const { data: due } = await db().from("products").select("external_id, movements_sync_at").eq("account_id", acc.id).in("external_id", awaited);
+    const urgent = ((due ?? []) as { external_id: string; movements_sync_at: string | null }[])
+      .filter((p) => !p.movements_sync_at || Date.now() - Date.parse(p.movements_sync_at) > AWAITED_EVERY_MS)
+      .sort((a, b) => (a.movements_sync_at ?? "").localeCompare(b.movements_sync_at ?? ""))
+      .slice(0, AWAITED_PER_SYNC)
+      .map((p) => p.external_id);
+    first = [...urgent, ...first.filter((id) => !urgent.includes(id))];
   }
   const queue = [...first, ...((oldest ?? []) as { external_id: string }[]).map((p) => p.external_id).filter((id) => !first.includes(id))].slice(0, MOVEMENT_PRODUCTS_PER_SYNC);
 
