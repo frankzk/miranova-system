@@ -98,5 +98,5 @@ const transfer_events: Row[] = [
 ];
 
 export const fixtures: FixtureModule = {
-  tables: { transfer_points, transfers, transfer_items, transfer_arrivals, transfer_documents, transfer_events, transfer_costs, transfer_settled: [] },
+  tables: { transfer_points, transfers, transfer_items, transfer_arrivals, transfer_documents, transfer_events, transfer_costs, transfer_settled: [], drop_entry_notices: [] },
 };

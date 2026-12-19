@@ -11,3 +11,7 @@
   .de-lines li { grid-template-columns: minmax(0, 1fr) auto; }
   .de-drop { grid-column: 1 / -1; }
 }
+
+/* la etiqueta del estado frente a Drop lleva una frase: en pantallas angostas pasa a varias líneas */
+.de-pill { height: auto; min-height: 22px; white-space: normal; padding-top: 2px; padding-bottom: 2px; border-radius: 12px; text-align: left; line-height: 1.35; }
+.de-pill::before { align-self: flex-start; margin-top: 6px; }

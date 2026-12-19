@@ -69,6 +69,9 @@ const SV = "33333333-3333-4333-8333-333333333333";
 stock_movements.push(
   { id: "sm-sv1-a", account_id: SV, product_external_id: "p-sv1", external_id: "msv1a", units: 250, kind: "IN", reason: "STOCK_REQUEST", variant: null, occurred_at: new Date(Date.now() - 7 * 86_400_000).toISOString() },
   { id: "sm-sv2-a", account_id: SV, product_external_id: "p-sv2", external_id: "msv2a", units: 300, kind: "IN", reason: "INITIAL_STOCK", variant: null, occurred_at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+  // lo repartido a Guatemala de la orden OP-2026-001: Miranova lo ingresó en Drop Guatemala hace 2 horas, antes de
+  // que la bodega registrara su conteo (cuando lo registre, el panel ya ve la entrada)
+  { id: "sm-gt0-a", account_id: "22222222-2222-4222-8222-222222222222", product_external_id: "p-gt0", external_id: "mgt0a", units: 400, kind: "IN", reason: "STOCK_REQUEST", variant: null, occurred_at: new Date(Date.now() - 2 * 3_600_000).toISOString() },
 );
 
 // pedidos de reposición ("Ya lo pedí") y tiempos fijados a mano: empiezan vacíos y se llenan desde el panel

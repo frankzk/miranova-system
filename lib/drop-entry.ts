@@ -37,31 +37,39 @@ export type CatalogProduct = { external_id: string; name: string; sku: string | 
 const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /**
- * El producto de la cuenta de destino que corresponde a una línea: el mismo si salió de ese catálogo; si salió
- * del de otro país (o se escribió a mano), el que tiene el mismo nombre y, si no, el mismo SKU. Solo si hay uno.
- * null: ese producto todavía no está en Drop de ese país.
+ * Los productos de la cuenta de destino que corresponden a una línea: el mismo si salió de ese catálogo; si
+ * salió del de otro país (o se escribió a mano), el que tiene el mismo nombre y, si no, el mismo SKU. Van
+ * también sus duplicados: en Drop a veces el mismo producto se crea dos veces con el mismo nombre y el
+ * inventario se ingresa en el nuevo (pasó con los bóxers en El Salvador), así que una entrada en cualquiera
+ * de los dos cuenta. Vacío: ese producto todavía no está en Drop de ese país.
  */
-export function destProduct(
+export function destProducts(
   line: Pick<TransferItem, "name" | "sku" | "account_id" | "product_external_id"> & { variant?: string | null },
   account: Pick<DropAccount, "id">,
   catalog: readonly CatalogProduct[],
-): string | null {
-  if (line.account_id === account.id && line.product_external_id) return line.product_external_id;
-  const name = norm(line.name);
-  const byName = name.length >= 4 ? catalog.filter((p) => norm(p.name) === name) : [];
-  if (byName.length) return byName.length === 1 ? byName[0].external_id : null;
+): string[] {
+  const named = (name: string) => (name.length >= 4 ? catalog.filter((p) => norm(p.name) === name).map((p) => p.external_id).sort() : []);
+  // un producto del catálogo con todos los que se llaman igual
+  const family = (id: string) => {
+    const p = catalog.find((x) => x.external_id === id);
+    const same = p ? named(norm(p.name)) : [];
+    return same.length ? same : [id];
+  };
+  if (line.account_id === account.id && line.product_external_id) return family(line.product_external_id);
+  const byName = named(norm(line.name));
+  if (byName.length) return byName;
   // el SKU de una variante ("Negro-XL") no es el del producto: solo sirve el de una línea sin variante
   const sku = line.variant ? "" : line.sku?.trim().toLowerCase() ?? "";
-  if (!sku) return null;
+  if (!sku) return [];
   const bySku = catalog.filter((p) => [p.sku, p.code].some((v) => v && v.trim().toLowerCase() === sku));
-  return bySku.length === 1 ? bySku[0].external_id : null;
+  return bySku.length === 1 ? family(bySku[0].external_id) : [];
 }
 
 /** Un producto de una recepción: lo que hay que ingresar en Drop (sus variantes sumadas). */
 export type EntryLine = {
   name: string;
-  /** El producto en la cuenta de Drop del destino; null: todavía no está en ese catálogo. */
-  product_external_id: string | null;
+  /** El producto en la cuenta de Drop del destino (y sus duplicados con el mismo nombre); vacío: todavía no está en ese catálogo. */
+  products: string[];
   /** Unidades buenas que contó la bodega. */
   units: number;
   /** Por variante ("L", "XL"…), si las tiene. */
@@ -79,9 +87,9 @@ export function entryLines(items: readonly CountedItem[], account: Pick<DropAcco
   for (const i of items) {
     const units = i.received_qty === null ? 0 : Math.max(0, i.received_qty - i.damaged_qty);
     if (units <= 0) continue;
-    const product = destProduct(i, account, catalog);
-    const key = product ?? `name:${norm(i.name)}`;
-    const line = out.get(key) ?? { name: i.name, product_external_id: product, units: 0, variants: [] };
+    const products = destProducts(i, account, catalog);
+    const key = products.length ? products.join("|") : `name:${norm(i.name)}`;
+    const line = out.get(key) ?? { name: i.name, products, units: 0, variants: [] };
     line.units += units;
     if (i.variant) line.variants.push({ label: i.variant, units });
     out.set(key, line);
@@ -166,6 +174,8 @@ export type EntryCheck = {
   at: string | null;
   /** Productos que faltan: sin entrada, o que todavía no están en Drop. */
   pending: number;
+  /** Unidades buenas de esos productos: lo que falta ingresar. */
+  pending_units: number;
   /** Todos los productos entraron. */
   done: boolean;
 };
@@ -183,13 +193,15 @@ export function checkEntries(receptions: readonly EntryReception[], entries: Rea
   const byProduct = new Map<string, { r: EntryReception; n: number; line: EntryLine }[]>();
   for (const r of receptions) {
     r.lines.forEach((line, n) => {
-      if (!r.account_id || !line.product_external_id) return void states.set(id(r, n), { kind: "unlinked" });
-      const key = productKey(r.account_id, line.product_external_id);
+      if (!r.account_id || !line.products.length) return void states.set(id(r, n), { kind: "unlinked" });
+      const key = `${r.account_id}:${line.products.join("|")}`;
       byProduct.set(key, [...(byProduct.get(key) ?? []), { r, n, line }]);
     });
   }
-  for (const [key, list] of byProduct) {
-    const bursts = entryBursts(entries.get(key) ?? []);
+  for (const list of byProduct.values()) {
+    // las entradas del producto y de sus duplicados, juntas
+    const { r: first, line: head } = list[0];
+    const bursts = entryBursts(head.products.flatMap((p) => entries.get(productKey(first.account_id!, p)) ?? []));
     const used = new Set<number>();
     list.sort((a, b) => Date.parse(a.r.since) - Date.parse(b.r.since) || Date.parse(a.r.received_at) - Date.parse(b.r.received_at) || a.r.key.localeCompare(b.r.key));
     for (const { r, n, line } of list) {
@@ -215,6 +227,7 @@ export function checkEntries(receptions: readonly EntryReception[], entries: Rea
       seen: ins.reduce((t, s) => t + s.units, 0),
       at: ins.map((s) => s.at).sort().at(-1) ?? null,
       pending: lines.length - ins.length,
+      pending_units: lines.filter((l) => l.state.kind !== "in").reduce((t, l) => t + l.units, 0),
       done: lines.length > 0 && ins.length === lines.length,
     });
   }

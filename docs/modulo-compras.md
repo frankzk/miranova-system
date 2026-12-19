@@ -722,6 +722,18 @@ Tabla de países reconocidos: `lib/track-place.ts:12-28` (incluye PERU → PE).
 
 ---
 
+### 6.19 Entrada a Drop de lo recibido
+
+Cuando una bodega cuenta lo que recibió (la llegada de un traslado o, en la bodega de Guatemala, una entrega del laboratorio), Miranova ingresa esas unidades buenas en la cuenta de Drop del país. El panel lo comprueba solo (`lib/drop-entry.ts`, `lib/drop-entry-data.ts`); pantalla **Compras › Entrada a Drop** (`/imports/ingresos`).
+
+- **A qué cuenta entra** (`dropAccountFor`): la cuenta de Drop activa del país de la bodega, si la bodega abastece a Drop (su lista de cuentas incluye `miranova_<país>`). Lo que recibe una bodega de Mireva no entra a Drop: no se comprueba ni avisa.
+- **Qué debe entrar** (`entryLines`): por producto, las unidades buenas (recibidas − dañadas) con sus variantes sumadas. De una entrega del laboratorio recibida en Guatemala entra solo lo repartido a `miranova_gt` que no entró ya con entregas anteriores (`hubEntryUnits`); lo demás sigue viaje.
+- **Qué producto de Drop** (`destProducts`): el enlazado si es del catálogo de esa cuenta; si salió del de otro país, el del mismo nombre (o SKU). Cuentan también los duplicados con el mismo nombre (el mismo producto creado dos veces en Drop). Sin producto: "todavía no está en Drop", se marca a mano.
+- **Cuándo entró** (`checkEntries`): con los movimientos de stock de entrada (`STOCK_REQUEST`, `INITIAL_STOCK`, `MANUAL`, unidades > 0). Las entradas seguidas del mismo producto (una por variante, menos de 2 horas entre sí) son un solo ingreso. Un ingreso cierra una sola recepción, la más vieja: debe ser posterior a la salida del traslado, de no más de 15 días después de recibido y traer al menos la mitad de lo contado. La recepción está completa cuando entraron todos sus productos.
+- **Marcado automático** (`advanceDropEntries`, al final de cada sincronización): guarda `drop_seen_at` y `drop_units`, pone `stocked_at` (la bodega ya no corrige su conteo) y anota en el historial "Drop registró la entrada de N u. en … (la bodega contó M)". Si después se quita la marca, no se vuelve a poner sola.
+- **Aviso de las 2 horas** (`DROP_ENTRY_HOURS`): recibido hace más de 2 horas, sin marcar y sin entrada vista (y de hace menos de 30 días). Sale en Inicio (`drop_entry_late`), en el correo de la mañana y en un correo aparte que se manda una sola vez por recepción (`drop_entry_notices`) a los destinatarios del resumen. Incluye las importaciones en estado "Recibido" que todavía no pasan a "Ingresado en Drop".
+- **Sincronización**: los productos de recepciones que esperan su entrada se revisan primero y en cada corrida (`entryProductsToWatch`), para ver la entrada a los pocos minutos.
+
 ## 7. Integraciones
 
 ### 7.1 Paqueteras

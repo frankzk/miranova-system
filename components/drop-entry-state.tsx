@@ -10,19 +10,20 @@ const when = (iso: string) => new Date(iso).toLocaleString("es-HN", { day: "nume
 /** En qué va frente a Drop, en una etiqueta: por ingresar (en plazo o pasado), ya registrada, marcada o no aplica. */
 export function EntryPill({ reception: r, check, now, who }: { reception: EntryReception; check: EntryCheck; now: number; who?: string | null }) {
   const status = entryStatus(r, now);
-  if (status === "none") return <span className="pill">{r.account_id ? "Nada que ingresar en Drop" : "No entra a Drop"}</span>;
+  if (status === "none") return <span className="pill de-pill">{r.account_id ? "Nada que ingresar en Drop" : "No entra a Drop"}</span>;
   if (status === "stocked") {
     return (
-      <span className="pill" data-tone="success">
-        Ingresado en Drop · {when(r.stocked_at!)}{who ? ` · ${who}` : r.seen_at ? " · lo vio el panel" : ""}
+      <span className="pill de-pill" data-tone="success">
+        Ingresado en Drop · {when(r.stocked_at!)}{who ? ` · ${who}` : r.seen_at ? " · lo detectó el panel" : ""}
       </span>
     );
   }
-  if (status === "seen") return <span className="pill" data-tone="info">Drop registró la entrada · {when(r.seen_at!)} · marca quitada</span>;
-  if (check.done) return <span className="pill" data-tone="info">Drop ya registró la entrada: se marca sola en la próxima revisión</span>;
+  if (status === "seen") return <span className="pill de-pill" data-tone="info">Drop registró la entrada · {when(r.seen_at!)} · marca quitada</span>;
+  if (check.done) return <span className="pill de-pill" data-tone="info">Drop ya registró la entrada: se marca sola en la próxima revisión</span>;
   return (
-    <span className="pill" data-tone={status === "late" ? "danger" : "warning"}>
-      Falta ingresar {fmtInt(check.expected)} u. en {r.account ?? "Drop"} · recibido {agoText(r.received_at, now)}
+    <span className="pill de-pill" data-tone={status === "late" ? "danger" : "warning"}>
+      Falta ingresar {fmtInt(check.pending_units)} u. en {r.account ?? "Drop"} · recibido {agoText(r.received_at, now)}
+      {check.pending < check.lines.length && ` · ${check.lines.length - check.pending} de ${check.lines.length} productos ya entraron`}
     </span>
   );
 }

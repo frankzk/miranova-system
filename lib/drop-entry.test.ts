@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { describeAlert, dropEntryAlert, visibleAlerts } from "./alerts.ts";
 import {
-  agoText, awaitsEntry, checkEntries, destProduct, diffText, dropAccountFor, entryBursts, entryLines, entryNote, entryStatus, hubEntryUnits, lateEntries, lateEntryTitle,
+  agoText, awaitsEntry, checkEntries, destProducts, diffText, dropAccountFor, entryBursts, entryLines, entryNote, entryStatus, hubEntryUnits, lateEntries, lateEntryTitle,
   needsEntry, type DropAccount, type EntryReception, type LateEntry,
 } from "./drop-entry.ts";
 import type { Restock } from "./inventory.ts";
@@ -19,7 +19,7 @@ const item = (over: Partial<Parameters<typeof entryLines>[0][number]>) => ({
 const rec = (over: Partial<EntryReception>): EntryReception => ({
   key: "tr:t1:sps", kind: "transfer", code: "TR-2026-017", href: "/imports/transfers/t1", place: "Miranova · San Pedro Sula", country: "HN",
   account_id: HN.id, account: HN.name, since: "2026-12-12T00:00:00Z", received_at: "2026-12-18T21:13:12Z", stocked_at: null, seen_at: null, seen_units: null,
-  lines: [{ name: "Pack de 4 Bóxers", product_external_id: "boxers", units: 225, variants: [] }],
+  lines: [{ name: "Pack de 4 Bóxers", products: ["boxers"], units: 225, variants: [] }],
   ...over,
 });
 const entry = (at: string, units: number, reason = "STOCK_REQUEST"): Restock => ({ at, units, reason });
@@ -38,20 +38,21 @@ test("el producto en la cuenta de destino: el mismo, o el del mismo nombre si sa
   const catalog = [
     { external_id: "p1", name: "Brasier Corrector de Postura", sku: "BRA.CORREC" },
     { external_id: "p2", name: "AutoGrip 360", sku: "72532677", code: "AG360" },
-    { external_id: "p3", name: "Crema Dúplex", sku: "A" },
-    { external_id: "p4", name: "Crema Duplex", sku: "B" },
+    { external_id: "p3", name: "Pack de 4 Bóxers", sku: "PACK.BOX" },
+    { external_id: "p4", name: "Pack de 4 Boxers", sku: "PACK.BOX" },
   ];
-  // salió del catálogo de esa misma cuenta
-  assert.equal(destProduct(item({ account_id: HN.id, product_external_id: "x9" }), HN, catalog), "x9");
+  // salió del catálogo de esa misma cuenta (aunque ya no esté en el catálogo leído)
+  assert.deepEqual(destProducts(item({ account_id: HN.id, product_external_id: "x9" }), HN, catalog), ["x9"]);
   // salió del de Guatemala: por nombre (sin tildes ni mayúsculas)
-  assert.equal(destProduct(item({ name: "BRASIER corrector de postura", account_id: "drop-gt", product_external_id: "g1", sku: "Beige-L", variant: "Beige / L" }), HN, catalog), "p1");
+  assert.deepEqual(destProducts(item({ name: "BRASIER corrector de postura", account_id: "drop-gt", product_external_id: "g1", sku: "Beige-L", variant: "Beige / L" }), HN, catalog), ["p1"]);
   // sin nombre igual: por SKU o código, solo si la línea no es una variante
-  assert.equal(destProduct(item({ name: "Soporte de auto", sku: "ag360" }), HN, catalog), "p2");
-  assert.equal(destProduct(item({ name: "Soporte de auto", sku: "72532677", variant: "Negro" }), HN, catalog), null);
-  // dos con el mismo nombre: no se adivina
-  assert.equal(destProduct(item({ name: "Crema Duplex" }), HN, catalog), null);
+  assert.deepEqual(destProducts(item({ name: "Soporte de auto", sku: "ag360" }), HN, catalog), ["p2"]);
+  assert.deepEqual(destProducts(item({ name: "Soporte de auto", sku: "72532677", variant: "Negro" }), HN, catalog), []);
+  // el mismo producto creado dos veces en Drop: una entrada en cualquiera de los dos cuenta
+  assert.deepEqual(destProducts(item({ account_id: HN.id, product_external_id: "p3" }), HN, catalog), ["p3", "p4"]);
+  assert.deepEqual(destProducts(item({ name: "Pack de 4 Bóxers", account_id: "drop-gt", product_external_id: "g9" }), HN, catalog), ["p3", "p4"]);
   // todavía no está en Drop de ese país
-  assert.equal(destProduct(item({ name: "Moringa Rosabella" }), HN, catalog), null);
+  assert.deepEqual(destProducts(item({ name: "Moringa Rosabella" }), HN, catalog), []);
 });
 
 test("lo que hay que ingresar: unidades buenas por producto, con las variantes sumadas", () => {
@@ -64,9 +65,9 @@ test("lo que hay que ingresar: unidades buenas por producto, con las variantes s
     item({ name: "Moringa Rosabella", received_qty: 40 }),
   ], SV, []);
   assert.deepEqual(lines, [
-    { name: "Bóxers", product_external_id: "bx", units: 107, variants: [{ label: "L", units: 31 }, { label: "XL", units: 76 }] },
-    { name: "DIGESCAN", product_external_id: "dg", units: 100, variants: [] },
-    { name: "Moringa Rosabella", product_external_id: null, units: 40, variants: [] },
+    { name: "Bóxers", products: ["bx"], units: 107, variants: [{ label: "L", units: 31 }, { label: "XL", units: 76 }] },
+    { name: "DIGESCAN", products: ["dg"], units: 100, variants: [] },
+    { name: "Moringa Rosabella", products: [], units: 40, variants: [] },
   ]);
 });
 
@@ -105,8 +106,8 @@ test("El Salvador: si se ingresó lo enviado y no lo contado, entra igual y avis
   const r = rec({
     key: "tr:t2:alex", code: "TR-2026-018", place: "Bodega Alex El Salvador", country: "SV", account_id: SV.id, account: SV.name, received_at: "2026-12-16T22:39:29Z",
     lines: [
-      { name: "Bóxers", product_external_id: "bx", units: 204, variants: [] },
-      { name: "DIGESCAN", product_external_id: "dg", units: 100, variants: [] },
+      { name: "Bóxers", products: ["bx"], units: 204, variants: [] },
+      { name: "DIGESCAN", products: ["dg"], units: 100, variants: [] },
     ],
   });
   const at = "2026-12-18T20:39:47Z";
@@ -125,7 +126,7 @@ test("El Salvador: si se ingresó lo enviado y no lo contado, entra igual y avis
 });
 
 test("un ajuste chico de stock no cuenta como entrada; un ingreso grande, sí", () => {
-  const r = rec({ lines: [{ name: "Cinturón", product_external_id: "cin", units: 250, variants: [] }] });
+  const r = rec({ lines: [{ name: "Cinturón", products: ["cin"], units: 250, variants: [] }] });
   const small = checkEntries([r], new Map([["drop-hn:cin", [entry("2026-12-18T22:00:00Z", 2, "MANUAL"), entry("2026-12-19T15:00:00Z", 1, "MANUAL")]]])).get(r.key)!;
   assert.equal(small.done, false);
   const big = checkEntries([r], new Map([["drop-hn:cin", [entry("2026-12-18T22:00:00Z", 2, "MANUAL"), entry("2026-12-19T15:00:00Z", 400)]]])).get(r.key)!;
@@ -134,8 +135,8 @@ test("un ajuste chico de stock no cuenta como entrada; un ingreso grande, sí", 
 });
 
 test("un ingreso cierra una sola recepción: la más vieja", () => {
-  const a = rec({ key: "tr:a:sps", code: "TR-A", since: "2026-12-01T00:00:00Z", received_at: "2026-12-05T15:00:00Z", lines: [{ name: "Cinturón", product_external_id: "cin", units: 400, variants: [] }] });
-  const b = rec({ key: "tr:b:sps", code: "TR-B", since: "2026-12-08T00:00:00Z", received_at: "2026-12-12T15:00:00Z", lines: [{ name: "Cinturón", product_external_id: "cin", units: 400, variants: [] }] });
+  const a = rec({ key: "tr:a:sps", code: "TR-A", since: "2026-12-01T00:00:00Z", received_at: "2026-12-05T15:00:00Z", lines: [{ name: "Cinturón", products: ["cin"], units: 400, variants: [] }] });
+  const b = rec({ key: "tr:b:sps", code: "TR-B", since: "2026-12-08T00:00:00Z", received_at: "2026-12-12T15:00:00Z", lines: [{ name: "Cinturón", products: ["cin"], units: 400, variants: [] }] });
   const one = checkEntries([b, a], new Map([["drop-hn:cin", [entry("2026-12-12T18:00:00Z", 400)]]]));
   assert.equal(one.get(a.key)!.done, true);
   assert.equal(one.get(b.key)!.done, false);
@@ -155,7 +156,7 @@ test("no cuentan las entradas de antes de salir el traslado ni las de más de 15
 });
 
 test("un producto que todavía no está en Drop del país deja la recepción sin cerrar", () => {
-  const r = rec({ lines: [{ name: "Bóxers", product_external_id: "boxers", units: 225, variants: [] }, { name: "Moringa Rosabella", product_external_id: null, units: 40, variants: [] }] });
+  const r = rec({ lines: [{ name: "Bóxers", products: ["boxers"], units: 225, variants: [] }, { name: "Moringa Rosabella", products: [], units: 40, variants: [] }] });
   const c = checkEntries([r], new Map([["drop-hn:boxers", [entry("2026-12-18T19:43:49Z", 225)]]])).get(r.key)!;
   assert.deepEqual(c.lines.map((l) => l.state.kind), ["in", "unlinked"]);
   assert.equal(c.done, false);
@@ -222,4 +223,35 @@ test("sin acceso a Compras no se ve el aviso de entrada a Drop", () => {
   assert.equal(visibleAlerts(data, { ...access, imports: false }).alerts.length, 0);
   assert.equal(visibleAlerts(data, { ...access, imports: true }).alerts.length, 1);
   assert.equal(describeAlert(data.alerts[0], undefined, { ...access, imports: false }).href, "");
+});
+
+test("correo de las 2 horas: asunto, lista y enlace a la lista de Compras", async () => {
+  const { lateEntryEmail } = await import("./drop-entry.ts");
+  const one = lateEntryEmail([late({})], "https://panel.example/", NOW);
+  assert.equal(one.subject, "Falta ingresar en Drop · TR-2026-018 (Bodega Alex El Salvador)");
+  assert.match(one.text, /Una bodega registró su conteo hace más de 2 horas y Drop todavía no muestra la entrada\./);
+  assert.match(one.text, /- TR-2026-018 · Bodega Alex El Salvador: 204 u\. recibidas hace 3 h\. Bodega Alex El Salvador ya contó\./);
+  assert.match(one.text, /Ver qué falta ingresar: https:\/\/panel\.example\/imports\/ingresos/);
+  assert.match(one.html, /href="https:\/\/panel\.example\/imports\/ingresos"/);
+  const two = lateEntryEmail([late({}), late({ key: "i", kind: "import", code: "IMP-2026-012", place: "Boxful Guatemala <b>", account: "Drop Guatemala", units: 240 })], "https://panel.example", NOW);
+  assert.equal(two.subject, "Falta ingresar en Drop · 2 recepciones");
+  assert.match(two.text, /IMP-2026-012 · Boxful Guatemala <b>: 240 u\. recibidas hace 3 h\. Boxful Guatemala <b> ya la contó\. Ingrésala en Drop Guatemala/);
+  // el nombre de la bodega va escapado en el HTML
+  assert.match(two.html, /Boxful Guatemala &lt;b&gt;/);
+  assert.doesNotMatch(two.html, /Guatemala <b>/);
+});
+
+test("producto duplicado en Drop: la entrada hecha en el producto nuevo cierra la recepción enlazada al viejo", () => {
+  // El Salvador, bóxers: el traslado quedó enlazado al producto creado el 10 dic (sin stock) y el inventario se
+  // ingresó el 18 dic en otro producto con el mismo nombre
+  const catalog = [{ external_id: "old", name: "Pack de 4 Bóxers para Hombre", sku: "PACK.BOX" }, { external_id: "new", name: "Pack de 4 Bóxers para Hombre", sku: "PACK.BOX" }];
+  const lines = entryLines([
+    item({ name: "Pack de 4 Bóxers para Hombre", account_id: SV.id, product_external_id: "old", variant: "L", received_qty: 31 }),
+    item({ name: "Pack de 4 Bóxers para Hombre", account_id: SV.id, product_external_id: "old", variant: "XL", received_qty: 78 }),
+  ], SV, catalog);
+  assert.deepEqual(lines.map((l) => [l.products, l.units]), [[["new", "old"], 109]]);
+  const r = rec({ key: "tr:t2:alex", place: "Bodega Alex El Salvador", country: "SV", account_id: SV.id, account: SV.name, received_at: "2026-12-16T22:39:29Z", lines });
+  const c = checkEntries([r], new Map([["drop-sv:new", [entry("2026-12-18T20:39:47Z", 30, "INITIAL_STOCK"), entry("2026-12-18T20:39:47Z", 80, "INITIAL_STOCK")]]])).get(r.key)!;
+  assert.equal(c.done, true);
+  assert.equal(c.seen, 110);
 });

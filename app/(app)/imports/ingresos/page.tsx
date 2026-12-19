@@ -5,7 +5,7 @@ import { RemoveButton } from "@/components/import-forms";
 import { ImportsSubnav } from "@/components/imports-subnav";
 import { PageHead } from "@/components/ui";
 import { requireAnyPermission } from "@/lib/auth";
-import { agoText, awaitsEntry, diffText, DROP_ENTRY_HOURS, entryOverdue, entryStatus, needsEntry } from "@/lib/drop-entry";
+import { agoText, awaitsEntry, diffText, DROP_ENTRY_HOURS, entryOverdue, needsEntry } from "@/lib/drop-entry";
 import { entryBoard, type EntryRow } from "@/lib/drop-entry-data";
 import { fmtInt } from "@/lib/format";
 import { can, comprasViews } from "@/lib/permissions";
@@ -36,9 +36,11 @@ export default async function EntryPage() {
     .filter((r) => needsEntry(r.reception) && !awaitsEntry(r.reception) && now - Date.parse(r.reception.received_at) <= DONE_DAYS * DAY)
     .sort((a, b) => Date.parse(b.reception.received_at) - Date.parse(a.reception.received_at));
   const skipped = rows.filter((r) => !needsEntry(r.reception) && now - Date.parse(r.reception.received_at) <= DONE_DAYS * DAY);
-  const late = pending.filter((r) => entryOverdue(r.reception.received_at, now)).length + imports.filter((i) => entryOverdue(i.received_at, now)).length;
+  // las que Drop ya registró completas (se marcan en la próxima revisión) no cuentan como atrasadas
+  const isLate = (r: EntryRow) => !r.check.done && entryOverdue(r.reception.received_at, now);
+  const late = pending.filter(isLate).length + imports.filter((i) => entryOverdue(i.received_at, now)).length;
   const total = pending.length + imports.length;
-  const units = pending.reduce((t, r) => t + r.check.expected, 0) + imports.reduce((t, i) => t + i.units, 0);
+  const units = pending.reduce((t, r) => t + r.check.pending_units, 0) + imports.reduce((t, i) => t + i.units, 0);
   // la orden de producción solo la abre Compras completo
   const linkTo = (r: EntryRow) => (r.reception.kind === "lab" && !views.labs ? null : r.reception.href);
 
@@ -54,7 +56,7 @@ export default async function EntryPage() {
       <PageHead
         title="Entrada a Drop"
         sub={<>
-          {total ? <>{fmtInt(total)} por ingresar · {fmtInt(units)} u.</> : "Nada por ingresar"}
+          {total ? <>{fmtInt(total)} {total === 1 ? "recepción" : "recepciones"} por ingresar · {fmtInt(units)} u.</> : "Nada por ingresar"}
           {late > 0 && <> · <span className="im-alert-text">{late} con más de {DROP_ENTRY_HOURS} horas</span></>}
           {" "}· lo que las bodegas ya contaron y debe entrar al inventario de Drop
         </>}
@@ -78,9 +80,8 @@ export default async function EntryPage() {
         <>
           {pending.map((r) => {
             const href = linkTo(r);
-            const status = entryStatus(r.reception, now);
             return (
-              <section className="panel de-card" key={r.reception.key} data-alert={status === "late" ? true : undefined} aria-labelledby={`de-${r.reception.key}`}>
+              <section className="panel de-card" key={r.reception.key} data-alert={isLate(r) ? true : undefined} aria-labelledby={`de-${r.reception.key}`}>
                 <div className="panel-head">
                   <h2 id={`de-${r.reception.key}`}>
                     {href ? <Link href={href}>{r.reception.code}</Link> : r.reception.code} <span className="de-place">→ {r.reception.place}</span>
@@ -141,9 +142,11 @@ export default async function EntryPage() {
               <tbody>
                 {done.map((r) => {
                   const href = linkTo(r);
-                  // lo que Drop registró: lo que se ve ahora o, si ya no se ve, lo anotado al marcar
-                  const seen = r.check.done ? r.check.seen : r.reception.seen_units;
-                  const diff = seen === null ? null : diffText(seen, r.check.expected);
+                  // lo que Drop registró: lo que se ve ahora o, si ya no se ve, lo anotado al marcar. Marcada a mano
+                  // con productos sin comprobar: solo lo que sí se vio, sin compararlo con el total
+                  const partial = !r.check.done && r.reception.seen_units === null;
+                  const seen = r.check.done ? r.check.seen : r.reception.seen_units ?? (r.check.seen > 0 ? r.check.seen : null);
+                  const diff = seen === null || partial ? null : diffText(seen, r.check.expected);
                   return (
                     <tr key={r.reception.key}>
                       <td data-slot="id">
@@ -155,6 +158,7 @@ export default async function EntryPage() {
                       <td className="num" data-label="Registró Drop">
                         {seen === null ? <span className="subtle">—</span> : fmtInt(seen)}
                         {diff && <div className="sub im-alert-text">{diff}</div>}
+                        {partial && <div className="sub">{seen === null ? "marcada a mano" : `${r.check.pending} ${r.check.pending === 1 ? "producto" : "productos"} sin comprobar`}</div>}
                       </td>
                       <td data-label="Estado"><EntryPill reception={r.reception} check={r.check} now={now} /></td>
                     </tr>
@@ -167,7 +171,7 @@ export default async function EntryPage() {
       )}
 
       {skipped.length > 0 && (
-        <p className="de-how">
+        <p className="de-how de-skipped">
           {skipped.length === 1 ? "1 recepción reciente no entra a Drop" : `${fmtInt(skipped.length)} recepciones recientes no entran a Drop`}: son de bodegas de Mireva o no trajeron unidades buenas
           ({skipped.slice(0, 4).map((r) => `${r.reception.code} en ${r.reception.place}`).join(", ")}{skipped.length > 4 ? "…" : ""}).
         </p>

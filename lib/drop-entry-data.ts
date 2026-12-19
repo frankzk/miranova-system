@@ -1,7 +1,7 @@
 import "server-only";
 import { countryByCode } from "./countries";
 import {
-  awaitsEntry, checkEntries, dropAccountFor, destProduct, entryLines, entryNote, entryUnits, hubEntryUnits, lateEntries, lateEntryEmail, needsEntry,
+  awaitsEntry, checkEntries, dropAccountFor, destProducts, entryLines, entryNote, entryUnits, hubEntryUnits, lateEntries, lateEntryEmail, needsEntry,
   DROP_ENTRY_RECENT_DAYS,
   type CatalogProduct, type DropAccount, type EntryCheck, type EntryReception, type LateEntry,
 } from "./drop-entry";
@@ -109,9 +109,8 @@ async function transferReceptions(ctx: Ctx, s: Scope): Promise<Found[]> {
     if (!tr || tr.status === "cancelled" || !point) continue;
     const mine = items.filter((x) => x.transfer_id === arr.transfer_id && x.dest_id === arr.dest_id);
     const account = dropAccountFor(point, ctx.accounts);
-    // el catálogo de destino solo hace falta si algún producto no salió de él
-    const foreign = !!account && !s.light && mine.some((x) => x.account_id !== account.id || !x.product_external_id);
-    const lines = account ? entryLines(mine, account, foreign ? await ctx.catalog(account.id) : []) : [];
+    // el catálogo de destino: para reconocer lo que salió del de otro país y los productos duplicados
+    const lines = account ? entryLines(mine, account, s.light ? [] : await ctx.catalog(account.id)) : [];
     const received = arr.created_at ?? `${arr.arrived_at}T12:00:00Z`;
     out.push({
       ref: { kind: "transfer", transfer_id: arr.transfer_id, dest_id: arr.dest_id },
@@ -174,9 +173,9 @@ async function labReceptions(ctx: Ctx, s: Scope): Promise<Found[]> {
       earlier.set(point.id, [...before, units]);
       const logged = del.received_logged_at ?? `${del.received_at}T12:00:00Z`;
       if (Date.parse(logged) < Date.parse(s.since) || (s.pending && (del.stocked_at || del.drop_seen_at))) continue;
-      const product = account && units > 0 && !s.light
-        ? destProduct({ name: order.product, sku: null, account_id: null, product_external_id: null }, account, await ctx.catalog(account.id))
-        : null;
+      const products = account && units > 0 && !s.light
+        ? destProducts({ name: order.product, sku: null, account_id: null, product_external_id: null }, account, await ctx.catalog(account.id))
+        : [];
       out.push({
         ref: { kind: "lab", delivery_id: del.id, purchase_id: order.id, number: Number(del.number) },
         reception: {
@@ -184,7 +183,7 @@ async function labReceptions(ctx: Ctx, s: Scope): Promise<Found[]> {
           account_id: account?.id ?? null, account: account?.name ?? null,
           since: `${del.dispatched_at}T00:00:00Z`, received_at: logged,
           stocked_at: del.stocked_at ?? null, seen_at: del.drop_seen_at ?? null, seen_units: del.drop_units ?? null,
-          lines: units > 0 ? [{ name: order.product, product_external_id: product, units, variants: [] }] : [],
+          lines: units > 0 ? [{ name: order.product, products, units, variants: [] }] : [],
         },
       });
     }
@@ -233,19 +232,29 @@ const toLate = (r: EntryReception): LateEntry => ({
 
 /**
  * Las recepciones que llevan más de 2 horas sin entrar a Drop, de la que más lleva esperando a la que menos:
- * para Inicio y los correos. Usa lo que ya anotó la sincronización (no vuelve a emparejar).
+ * para Inicio y los correos. Primero mira, barato, si hay alguna sin marcar; solo entonces las empareja con las
+ * entradas de Drop, para decir cuántas unidades faltan y no avisar de una que Drop ya registró completa.
  */
 export async function listLateEntries(now = Date.now()): Promise<LateEntry[]> {
   const since = new Date(now - DROP_ENTRY_RECENT_DAYS * DAY).toISOString();
   const ctx = await context();
   const scope: Scope = { since, pending: true, light: true };
   const [tr, lab, imp] = await Promise.all([transferReceptions(ctx, scope), labReceptions(ctx, scope), importEntries(ctx, since)]);
-  return lateEntries([...[...tr, ...lab].map((f) => f.reception).filter(awaitsEntry).map(toLate), ...imp], now);
+  const late = lateEntries([...[...tr, ...lab].map((f) => f.reception).filter(awaitsEntry).map(toLate), ...imp], now);
+  if (!late.some((l) => l.kind !== "import")) return late;
+  const rows = new Map((await checked({})).rows.map((r) => [r.reception.key, r]));
+  return late.flatMap((l) => {
+    const row = rows.get(l.key);
+    if (!row) return [l];
+    // Drop ya registró todos sus productos: se marca sola en la próxima sincronización
+    if (row.check.done) return [];
+    return [{ ...l, units: row.check.pending_units }];
+  });
 }
 
 /** Las entradas de mercadería de Drop de los productos de unas recepciones, desde la primera que salió. */
 async function entriesFor(list: readonly EntryReception[]): Promise<Map<string, Restock[]>> {
-  const products = list.flatMap((r) => r.lines.flatMap((l) => (r.account_id && l.product_external_id ? [{ account_id: r.account_id, external_id: l.product_external_id }] : [])));
+  const products = list.flatMap((r) => r.lines.flatMap((l) => (r.account_id ? l.products.map((external_id) => ({ account_id: r.account_id!, external_id })) : [])));
   if (!products.length) return new Map();
   const oldest = list.map((r) => Date.parse(r.since)).filter(Number.isFinite).reduce((a, b) => Math.min(a, b), Date.now());
   return stockEntries(products, new Date(oldest).toISOString());
@@ -315,6 +324,15 @@ async function markSeen(f: Pick<EntryRow, "reception" | "ref">, check: EntryChec
  * marcadas como ingresadas (y la bodega ya no corrige su conteo). Devuelve cuántas marcó.
  */
 export async function advanceDropEntries(): Promise<number> {
+  // sin ninguna recepción reciente por comprobar, no hay nada que emparejar (lo normal entre un traslado y otro)
+  const since = new Date(Date.now() - LOOKBACK_DAYS * DAY).toISOString();
+  const [a, d] = await Promise.all([
+    db().from("transfer_arrivals").select("transfer_id").gte("created_at", since).is("drop_seen_at", null).limit(1),
+    db().from("lab_deliveries").select("id").gte("received_logged_at", since).is("drop_seen_at", null).limit(1),
+  ]);
+  // sin la migración (columna drop_seen_at): nada que marcar
+  if (missing(a.error) || missing(d.error)) return 0;
+  if (!a.error && !d.error && !a.data?.length && !d.data?.length) return 0;
   const { rows } = await checked({});
   let marked = 0;
   for (const row of rows) {
@@ -336,7 +354,7 @@ export async function entryProductsToWatch(accountId: string): Promise<string[]>
   const out = new Set<string>();
   for (const { reception: r } of [...tr, ...lab]) {
     if (r.account_id !== accountId || !awaitsEntry(r)) continue;
-    for (const l of r.lines) if (l.product_external_id) out.add(l.product_external_id);
+    for (const l of r.lines) for (const id of l.products) out.add(id);
   }
   return [...out];
 }
@@ -345,7 +363,7 @@ export async function entryProductsToWatch(accountId: string): Promise<string[]>
  * El correo de las 2 horas: una vez por recepción, a quienes reciben el resumen de la mañana. Sin correo
  * configurado o sin destinatarios no manda nada (y lo vuelve a intentar en la próxima sincronización).
  */
-export async function notifyLateEntries(recipients: () => Promise<string[]>, now = Date.now()): Promise<number> {
+export async function notifyLateEntries(recipients: () => Promise<string[]>, now = Date.now(), send: typeof sendEmail = sendEmail): Promise<number> {
   const late = await listLateEntries(now);
   if (!late.length) return 0;
   const sent = await db().from("drop_entry_notices").select("key").in("key", late.map((l) => l.key));
@@ -358,7 +376,7 @@ export async function notifyLateEntries(recipients: () => Promise<string[]>, now
   if (!fresh.length) return 0;
   const to = await recipients();
   if (!to.length) return 0;
-  const res = await sendEmail({ to, ...lateEntryEmail(fresh, appUrl(), now) });
+  const res = await send({ to, ...lateEntryEmail(fresh, appUrl(), now) });
   if (!res.ok) {
     console.error("entrada a Drop: correo de las 2 horas", res.error);
     return 0;
