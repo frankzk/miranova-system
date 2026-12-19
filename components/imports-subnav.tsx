@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 /**
- * Vistas de Compras: importaciones, laboratorios, traslados, proveedores y (con permiso de Dinero) los reportes.
+ * Vistas de Compras: importaciones, laboratorios, traslados, la entrada a Drop de lo recibido, proveedores y (con
+ * permiso de Dinero) los reportes.
  * Cada usuario ve las que su permiso abre (comprasViews): con "Compras (solo ver)", importaciones y traslados;
  * con "Importaciones", solo importaciones (y entonces no hace falta la barra).
  */
@@ -14,6 +15,7 @@ export function ImportsSubnav({ money, views }: { money: boolean; views: { impor
     ...(views.imports ? [{ href: "/imports", label: "Importaciones" }] : []),
     ...(views.labs ? [{ href: "/imports/labs", label: "Laboratorios" }] : []),
     ...(views.transfers ? [{ href: "/imports/transfers", label: "Traslados" }] : []),
+    ...(views.transfers ? [{ href: "/imports/ingresos", label: "Entrada a Drop" }] : []),
     ...(views.suppliers ? [{ href: "/imports/suppliers", label: "Proveedores" }] : []),
     ...(money && views.suppliers ? [{ href: "/imports/reports", label: "Reportes" }] : []),
   ];

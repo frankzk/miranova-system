@@ -1,0 +1,17 @@
+/* Entrada a Drop: lo que contó la bodega de cada producto frente a lo que Drop registró. */
+.de-lines { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 0; }
+.de-lines li { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1.2fr); gap: 4px 16px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: var(--t-sm); }
+.de-lines li:first-child { border-top: 0; }
+.de-name { font-weight: 550; min-width: 0; overflow-wrap: anywhere; }
+.de-name .sub { font-weight: 400; color: var(--ink-3); }
+.de-units { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink-2); }
+.de-drop { min-width: 0; }
+.de-drop .sub { color: var(--ink-3); }
+@media (max-width: 720px) {
+  .de-lines li { grid-template-columns: minmax(0, 1fr) auto; }
+  .de-drop { grid-column: 1 / -1; }
+}
+
+/* la etiqueta del estado frente a Drop lleva una frase: en pantallas angostas pasa a varias líneas */
+.de-pill { height: auto; min-height: 22px; white-space: normal; padding-top: 2px; padding-bottom: 2px; border-radius: 12px; text-align: left; line-height: 1.35; }
+.de-pill::before { align-self: flex-start; margin-top: 6px; }

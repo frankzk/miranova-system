@@ -10,7 +10,7 @@ import { listAccounts } from "@/lib/accounts";
 import { requireUser } from "@/lib/auth";
 import { fmtInt, fmtLongDay, fmtMoney, fmtShort, todayIn } from "@/lib/format";
 import { attentionOrders, dashboardSummary, ownerAlerts, type RankRow } from "@/lib/queries";
-import { mergeAlerts, missingCostAlerts, transferLateAlert } from "@/lib/alerts";
+import { dropEntryAlert, mergeAlerts, missingCostAlerts, transferLateAlert } from "@/lib/alerts";
 import { countryByCode } from "@/lib/countries";
 import { exclusiveAlerts, privatizedByStore } from "@/lib/exclusive-idle";
 import { exclusiveIdle } from "@/lib/exclusive-idle-data";
@@ -21,6 +21,7 @@ import { activeStores, orderGrowth } from "@/lib/overview";
 import { getScope } from "@/lib/scope";
 import { can, transfersAccess } from "@/lib/permissions";
 import { listLateTransfers } from "@/lib/transfers-data";
+import { listLateEntries } from "@/lib/drop-entry-data";
 import { RangePicker } from "@/components/range-picker";
 import { RANGES, rangeQuery, resolveRange } from "@/lib/ranges";
 
@@ -42,7 +43,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const range = resolveRange(sp.r ?? sp.days, scope.tz, { from: sp.from, to: sp.to });
   const rq = rangeQuery(range);
   const here = rq ? `/?${rq}` : "/";
-  const [s, attention, dbAlerts, overview, growth, exclusive, surges, missing, lateTransfers] = await Promise.all([
+  const now = Date.now();
+  const [s, attention, dbAlerts, overview, growth, exclusive, surges, missing, lateTransfers, lateEntries] = await Promise.all([
     dashboardSummary({ account: scope.account, from: range.from, to: range.to, tz: scope.tz, bucket: range.bucket }),
     // órdenes con problemas: datos del cliente, solo con permiso de Órdenes
     canOrders ? attentionOrders(scope.account) : null,
@@ -79,6 +81,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
           return [];
         })
       : [],
+    // recepciones que llevan más de 2 horas sin entrar a Drop (solo con acceso a Traslados); si falla, Inicio sigue igual
+    canTransfers
+      ? listLateEntries(now).catch((e) => {
+          console.error("late_entries", e);
+          return [];
+        })
+      : [],
   ]);
   // un aviso por cuenta con lo privatizado sin pautar y uno por producto que se disparó, junto a los de la
   // base, del más grave al menos grave
@@ -87,6 +96,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
     ...(missing ? missingCostAlerts(missing.list, missing.accounts) : []),
     // con una cuenta elegida, solo los traslados a su país
     ...transferLateAlert(lateTransfers.filter((l) => !scope.current?.country || l.dest_country === scope.current.country), (c) => countryByCode(c)?.name ?? c),
+    // con una cuenta elegida, solo lo recibido en su país
+    ...dropEntryAlert(lateEntries.filter((l) => !scope.current?.country || l.country === scope.current.country), now),
   ]);
 
   const snap = s.snapshot;

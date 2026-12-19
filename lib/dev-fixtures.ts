@@ -177,6 +177,14 @@ for (const [i, [name, sku, price, stock, wh]] of ([
   });
 }
 
+// Guatemala: el maquilado que el laboratorio entrega en Boxful Guatemala (su entrada a Drop se reconoce por el nombre)
+CATALOG.push({
+  id: "99999999-0000-4000-8000-000000000300", account_id: ACCOUNTS[1].id, external_id: "p-gt0", code: "ID-GT00A", name: "Drenaje linfático Maya Verra", sku: "MAYA.VERRA",
+  status: "Activo", price: 89, suggested_price: null, stock: 40, image_url: null, variants_count: 0, currency: "GTQ",
+  created_at_platform: new Date(Date.now() - 20 * DAY).toISOString(), updated_at: new Date().toISOString(),
+  raw: { sku: "MAYA.VERRA", warehouse: "BOXFUL" }, raw_sku: "MAYA.VERRA", raw_warehouse: "BOXFUL",
+});
+
 // un producto con variantes (color × talla), como las manda Drop en raw.variants
 CATALOG.push({
   id: "99999999-0000-4000-8000-000000000099", account_id: ACCOUNTS[0].id, external_id: "p-bra", code: "ID-V1H5N",

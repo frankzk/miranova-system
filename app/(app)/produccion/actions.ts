@@ -38,7 +38,7 @@ async function logEvent(orderId: string, by: string | null, note: string) {
 }
 
 function refresh(orderId: string) {
-  for (const path of ["/imports/labs", `/imports/labs/${orderId}`, "/produccion", `/produccion/${orderId}`, "/bodega", "/movimientos", "/imports/transfers", "/envios"]) revalidatePath(path);
+  for (const path of ["/imports/labs", `/imports/labs/${orderId}`, "/produccion", `/produccion/${orderId}`, "/bodega", "/movimientos", "/imports/transfers", "/imports/ingresos", "/envios"]) revalidatePath(path);
 }
 
 /**

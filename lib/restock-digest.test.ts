@@ -32,7 +32,7 @@ test("resumen: agotados, pedir hoy, esta semana y pedidos atrasados, con el bot�
   ];
   const late = order({ product_external_id: "d", eta: "2026-10-01", note: "Proveedor X" });
   const d = restockDigest(rows, supply([late]), TODAY, "https://miranova-system.vercel.app/");
-  assert.deepEqual(d.counts, { out: 1, now: 1, soon: 1, late: 1, imports: 0, surges: 0, transfers: 0 });
+  assert.deepEqual(d.counts, { out: 1, now: 1, soon: 1, late: 1, imports: 0, surges: 0, transfers: 0, entries: 0 });
   assert.equal(d.empty, false);
   assert.equal(d.subject, "Qué pedir hoy · 1 agotado, 1 para pedir hoy, 1 esta semana, 1 pedido atrasado");
   // los nombres van escapados (vienen de Drop)
@@ -66,7 +66,7 @@ test("importaciones en el resumen: atrasadas, esta semana y sin avisar; sin mont
   });
   const names: Record<string, string> = { GT: "Guatemala", CR: "Costa Rica" };
   const d = restockDigest([row({ external_id: "d", stock: 500 })], supply([fromImport]), TODAY, "https://x.app", imports, (c) => names[c] ?? c);
-  assert.deepEqual(d.counts, { out: 0, now: 0, soon: 0, late: 0, imports: 2, surges: 0, transfers: 0 });
+  assert.deepEqual(d.counts, { out: 0, now: 0, soon: 0, late: 0, imports: 2, surges: 0, transfers: 0, entries: 0 });
   assert.equal(d.empty, false);
   assert.equal(d.subject, "Importaciones · 1 importación atrasada, 1 importación llega esta semana, 1 sin avisar a la bodega");
   assert.match(d.text, /IMPORTACIONES ATRASADAS \(1\)\n- IMP-2026-001 · Yiwu <Trading> \(Guatemala\): llegaba el .+\. 450 u\. · En tránsito · falta avisar a la bodega/);
@@ -116,4 +116,19 @@ test("traslados demorados: su propia sección, en el asunto y con el enlace a De
   assert.match(d.html, /Traslados demorados · 1/);
   // sin traslados demorados, nada cambia
   assert.equal(restockDigest([], supply(), TODAY, "https://x.app").empty, true);
+});
+
+test("recepciones sin entrar a Drop: su propia sección, en el asunto y con el enlace a la lista", () => {
+  const at = Date.parse("2026-10-04T15:00:00Z");
+  const entry = {
+    key: "tr:t2:alex", kind: "transfer" as const, code: "TR-2026-018", href: "/imports/transfers/t2", place: "Bodega Alex El Salvador", country: "SV", account: "Drop El Salvador",
+    units: 204, received_at: "2026-10-04T10:00:00Z",
+  };
+  const d = restockDigest([], supply(), TODAY, "https://x.app", [], (c) => c, [], [], [entry], at);
+  assert.equal(d.empty, false);
+  assert.equal(d.counts.entries, 1);
+  assert.equal(d.subject, "Entrada a Drop · 1 recepción sin entrar a Drop");
+  assert.match(d.text, /SIN ENTRAR A DROP \(1\)\n- TR-2026-018 · Bodega Alex El Salvador \(Drop El Salvador\): 204 u\. recibidas hace 5 h\. Bodega Alex El Salvador ya contó\. Ingresa esas unidades en Drop El Salvador/);
+  assert.match(d.text, /Ver qué falta ingresar en Drop: https:\/\/x\.app\/imports\/ingresos/);
+  assert.match(d.html, /Sin entrar a Drop · 1/);
 });

@@ -7,6 +7,8 @@ const at = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 const day = (days: number) => new Date(Date.now() - days * DAY - 6 * 3_600_000).toISOString().slice(0, 10);
 const OWNER = "a0000000-0000-4000-8000-000000000001";
 const HN = "11111111-1111-4111-8111-111111111111";
+const SV = "33333333-3333-4333-8333-333333333333";
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 
 const P = (n: number, code: string, name: string, country: string, extra: Row = {}): Row => ({
   id: `d0000000-0000-4000-8000-00000000000${n}`, code, name, country, city: null, goods: "both", is_origin: false, is_destination: true, accounts: [],
@@ -18,7 +20,7 @@ const transfer_points: Row[] = [
   P(3, "mireva_tgu", "Mireva · Tegucigalpa", "HN", { city: "Tegucigalpa", accounts: ["mireva_hn"] }),
   P(4, "miranova_sps", "Miranova · San Pedro Sula", "HN", { city: "San Pedro Sula", accounts: ["miranova_hn"] }),
   P(5, "alex_sv", "Bodega Alex El Salvador", "SV", { accounts: ["miranova_sv"], drop_warehouse: "vendor" }),
-  P(6, "boxful_sv", "Boxful El Salvador", "SV", { goods: "import", drop_warehouse: "boxful" }),
+  P(6, "boxful_sv", "Boxful El Salvador", "SV", { goods: "import", accounts: ["miranova_sv"], drop_warehouse: "boxful" }),
   P(7, "bodega_cr", "Bodega Costa Rica", "CR", { is_origin: true, accounts: ["miranova_cr", "mireva_cr", "dropi_cr"] }),
 ];
 const pt = (code: string) => transfer_points.find((p) => p.code === code)!.id as string;
@@ -34,6 +36,10 @@ const transfers: Row[] = [
   T(4, { days: 7, origin_id: pt("moi_gt"), dest_country: "HN", carrier: "Moi", status: "transit", shipped_at: day(6), eta: day(2) }),
   // salió sin fecha estimada hace 12 días: demorado (a los 7 días de salir)
   T(5, { days: 13, origin_id: pt("boxful_gt"), dest_country: "SV", carrier: "Castañeda", reference: "INT-2026-0170", status: "transit", shipped_at: day(12) }),
+  // entrada a Drop (lib/drop-entry.ts): uno que la bodega contó hace 5 horas y Drop ya registró (con 6 u. de más),
+  // y otro contado hace menos de una hora, todavía en plazo
+  T(6, { days: 6, origin_id: pt("boxful_gt"), dest_country: "SV", carrier: "Transportadora Castañeda", reference: "INT-2026-0188", status: "arrived", shipped_at: day(5), eta: day(1) }),
+  T(7, { days: 5, origin_id: pt("boxful_gt"), dest_country: "HN", carrier: "Raulito", reference: "MAN-4490", status: "arrived", shipped_at: day(4), eta: day(0) }),
 ];
 const tr = (n: number) => transfers[n - 1].id as string;
 
@@ -49,7 +55,8 @@ const transfer_items: Row[] = [
   I(3, 1, "miranova_sps", "import", "Autogrip", 250),
   I(4, 1, "mireva_tgu", "maquila", "Drenaje linfático Maya Verra", 100, { source: "lab:f0000000-0000-4000-8000-000000000001:mireva_hn", received_qty: 100 }),
   I(5, 2, "alex_sv", "maquila", "Drenaje linfático Maya Verra", 100, { source: "lab:f0000000-0000-4000-8000-000000000001:miranova_sv", received_qty: 98, damaged_qty: 1, received_note: "Una caja golpeada" }),
-  I(6, 2, "boxful_sv", "import", "Cinturón sin hebilla", 250, { received_qty: 250 }),
+  // salió del catálogo de Drop El Salvador: su entrada se reconoce sola (el Autogrip de abajo todavía no está en ese catálogo)
+  I(6, 2, "boxful_sv", "import", "Cinturón sin Hebilla Pack de 5", 250, { received_qty: 250, account_id: SV, product_external_id: "p-sv1", sku: "CINTURON.HEBILLA" }),
   I(7, 2, "boxful_sv", "import", "Autogrip", 250, { received_qty: 246, received_note: "Faltaron 4 en el bulto 3" }),
   I(8, 3, "bodega_cr", "import", "Mini ventilador portátil", 120),
   I(9, 4, "miranova_sps", "maquila", "Gotas de magnesio", 100, { source: "lab:f0000000-0000-4000-8000-000000000003:miranova_hn" }),
@@ -59,12 +66,17 @@ const transfer_items: Row[] = [
   I(10, 1, "miranova_sps", "import", "Brasier Corrector de Postura con Refuerzo Lumbar", 120, { variant: "Beige / M" }),
   I(11, 1, "miranova_sps", "import", "Brasier Corrector de Postura con Refuerzo Lumbar", 80, { variant: "Negro / XL" }),
   I(13, 5, "alex_sv", "import", "Pack de 4 Bóxers", 240),
+  I(14, 6, "alex_sv", "maquila", "Drenaje Linfático en gotas 100ml", 300, { received_qty: 296, damaged_qty: 2, account_id: SV, product_external_id: "p-sv2", sku: "LINFATICO.GOTAS" }),
+  I(15, 7, "miranova_sps", "import", "MINI FAN", 200, { received_qty: 200, account_id: HN, product_external_id: "p4", sku: "MINI.FAN" }),
 ];
 
 const transfer_arrivals: Row[] = [
   { transfer_id: tr(1), dest_id: pt("mireva_tgu"), arrived_at: day(1), note: null, received_by: OWNER, created_at: at(1) },
-  { transfer_id: tr(2), dest_id: pt("alex_sv"), arrived_at: day(8), note: "Cotejado con Dannis", received_by: OWNER, created_at: at(8) },
+  // marcada a mano por Miranova: su producto no está en el catálogo de Drop El Salvador
+  { transfer_id: tr(2), dest_id: pt("alex_sv"), arrived_at: day(8), note: "Cotejado con Dannis", received_by: OWNER, created_at: at(8), stocked_at: at(7), stocked_by: OWNER },
   { transfer_id: tr(2), dest_id: pt("boxful_sv"), arrived_at: day(8), note: null, received_by: OWNER, created_at: at(8) },
+  { transfer_id: tr(6), dest_id: pt("alex_sv"), arrived_at: day(0), note: null, received_by: OWNER, created_at: hoursAgo(5) },
+  { transfer_id: tr(7), dest_id: pt("miranova_sps"), arrived_at: day(0), note: null, received_by: OWNER, created_at: hoursAgo(0.8) },
 ];
 
 const transfer_documents: Row[] = [
@@ -86,5 +98,5 @@ const transfer_events: Row[] = [
 ];
 
 export const fixtures: FixtureModule = {
-  tables: { transfer_points, transfers, transfer_items, transfer_arrivals, transfer_documents, transfer_events, transfer_costs, transfer_settled: [] },
+  tables: { transfer_points, transfers, transfer_items, transfer_arrivals, transfer_documents, transfer_events, transfer_costs, transfer_settled: [], drop_entry_notices: [] },
 };

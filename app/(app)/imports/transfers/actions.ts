@@ -427,6 +427,7 @@ export async function setArrivalStocked(_prev: TransferFormState, form: FormData
   await logEvent(t.id, auth.user.id, on ? `Inventario de ${pointName(points, destId)} ingresado en Drop` : `Se quitó la marca de ingresado en Drop de ${pointName(points, destId)}`);
   revalidatePath("/bodega");
   revalidatePath(`/bodega/${t.id}`);
+  revalidatePath("/imports/ingresos");
   return done(t.id, on ? "Marcado como ingresado en Drop." : "Marca quitada: la bodega puede volver a corregir su conteo.");
 }
 

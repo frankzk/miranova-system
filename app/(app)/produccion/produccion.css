@@ -85,3 +85,7 @@
   .pr-labels { gap: 10mm; margin: 0; }
   .pr-label { border-width: 1.5pt; }
 }
+
+/* entrada a Drop de lo recibido en la bodega de Guatemala (orden de producción, vista de Compras) */
+.pr-entry { margin: 8px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); }
+.pr-entry .sub, p.pr-entry.sub { font-size: var(--t-xs); color: var(--ink-3); margin: 4px 0 0; }
