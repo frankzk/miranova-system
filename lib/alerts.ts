@@ -4,6 +4,7 @@
 import { fmtInt, fmtMoney, fmtShort } from "./format.ts";
 import { baseText, incomingText, rateText, runsOutText, storesText, type SurgeStore } from "./product-surge.ts";
 import { delayAction, delayText, type LateTransfer } from "./transfers.ts";
+import { agoText, lateEntryAction, lateEntryTitle, type LateEntry } from "./drop-entry.ts";
 
 export type AlertKind =
   | "account_stalled" | "account_drop" | "account_growth"
@@ -13,7 +14,9 @@ export type AlertKind =
   // calculadas en el panel (lib/exclusive-idle.ts, lib/product-surge.ts y lib/profit.ts), no en owner_alerts
   | "exclusive_idle" | "product_surge" | "no_cost_sheet"
   // traslados en camino que ya debían haber llegado (lib/transfers.ts lateTransfers): uno solo con todos
-  | "transfer_late";
+  | "transfer_late"
+  // recepciones que llevan más de 2 horas sin entrar a Drop (lib/drop-entry.ts lateEntries): uno solo con todas
+  | "drop_entry_late";
 
 export type OwnerAlert = {
   kind: AlertKind;
@@ -51,7 +54,7 @@ export function visibleAlerts(data: OwnerAlerts, access: AlertAccess): OwnerAler
   if (access.money && access.stores && access.profit && access.imports) return data;
   const hidden = (a: OwnerAlert) =>
     (!access.money && a.kind === "unpaid_late") || (!access.stores && a.kind === "exclusive_idle") || (!access.profit && a.kind === "no_cost_sheet") ||
-    (!access.imports && a.kind === "transfer_late");
+    (!access.imports && (a.kind === "transfer_late" || a.kind === "drop_entry_late"));
   const alerts = data.alerts.filter((a) => !hidden(a));
   return { total: Math.max(alerts.length, data.total - (data.alerts.length - alerts.length)), alerts };
 }
@@ -96,6 +99,23 @@ export function transferLateAlert(list: readonly LateTransfer[], countryName: (c
       transfers: list.map((l) => ({
         id: l.id, code: l.code, origin: l.origin, country: countryName(l.dest_country), carrier: l.carrier, units: l.units,
         eta: l.eta, days: l.days, traveling: l.traveling, missing: l.missing,
+      })),
+    },
+  }];
+}
+
+/**
+ * Un solo aviso para hoy con todas las recepciones que llevan más de 2 horas sin entrar a Drop
+ * (lib/drop-entry.ts lateEntries), de la que más lleva esperando a la que menos. Es de Compras: va sin cuenta.
+ */
+export function dropEntryAlert(list: readonly LateEntry[], now: number): OwnerAlert[] {
+  if (!list.length) return [];
+  return [{
+    kind: "drop_entry_late", severity: 1, account_id: "", account: "Entrada a Drop", country: "", currency: "",
+    data: {
+      entries: list.map((l) => ({
+        code: l.code, kind: l.kind, place: l.place, account: l.account, units: l.units,
+        ago: agoText(l.received_at, now), title: lateEntryTitle(l, now), action: lateEntryAction(l),
       })),
     },
   }];
@@ -270,6 +290,19 @@ export function describeAlert(a: OwnerAlert, tz?: string, access: AlertAccess = 
         title: `${fmtInt(late.length)} traslados demorados`,
         detail: `${late.slice(0, 4).map(short).join(", ")}${more > 0 ? ` y ${fmtInt(more)} más` : ""}. Si ya llegaron, registra la llegada; si no, pregúntale a quien los lleva.`,
         href: access.imports ? "/imports/transfers?v=demorados" : "",
+      };
+    }
+    case "drop_entry_late": {
+      const list = (Array.isArray(d.entries) ? d.entries : []) as Record<string, unknown>[];
+      const href = access.imports ? "/imports/ingresos" : "";
+      const first = list[0];
+      if (list.length === 1) return { ...base, title: str(first.title), detail: `${str(first.action)}.`, href };
+      const more = list.length - 4;
+      return {
+        ...base,
+        title: `${fmtInt(list.length)} recepciones sin entrar a Drop`,
+        detail: `${list.slice(0, 4).map((x) => `${str(x.code)} en ${str(x.place)} (${fmtInt(num(x.units))}${NBSP}u., ${str(x.ago)})`).join(", ")}${more > 0 ? ` y ${fmtInt(more)} más` : ""}. Las bodegas ya contaron: ingrésalas en Drop; las que ya estén, se marcan solas o las marcas tú.`,
+        href,
       };
     }
   }
