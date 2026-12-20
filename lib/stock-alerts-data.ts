@@ -1,5 +1,7 @@
 import "server-only";
+import { countryByCode } from "./countries";
 import { dropAccounts } from "./drop-entry-data";
+import { appUrl, sendEmail } from "./email";
 import { todayHN } from "./format";
 import { inventoryStatus, inventorySupply } from "./inventory-data";
 import { demand, productKey, reorderPlan, type InventoryRow, type Restock } from "./inventory";
@@ -8,7 +10,7 @@ import { recentOrders } from "./product-surge-data";
 import { listOrders } from "./production-data";
 import { OPEN_STATUSES } from "./store-requests";
 import {
-  alertAction, alertDetail, byUrgency, equivalenceKey, HUB, isStale, ORIGIN, peakPace, reconcileAlerts, STOCK_ALERT, stockAlerts,
+  alertAction, alertDetail, byUrgency, dueNotices, equivalenceKey, HUB, isStale, ORIGIN, peakPace, reconcileAlerts, STOCK_ALERT, stockAlerts, urgentAlertEmail,
   type AlertInput, type HubStock, type Origin, type StockAlert, type StoredAlert,
 } from "./stock-alerts";
 import { db } from "./supabase";
@@ -267,4 +269,48 @@ export async function setProductSupply(accountId: string, externalId: string, or
     : await db().from("product_lead_times").delete().eq("account_id", accountId).eq("product_external_id", externalId);
   if (l.error) return { error: `No se pudieron guardar los días: ${l.error.message}` };
   return { ok: true };
+}
+
+// ─── Avisos por correo de las muy urgentes ───
+
+/** A quién le llegan: a los dueños del panel (su usuario es su correo). */
+export async function alertRecipients(): Promise<string[]> {
+  const { data, error } = await db().from("app_users").select("username, is_owner, active");
+  if (error) throw error;
+  return ((data ?? []) as { username: string; is_owner: boolean | null; active: boolean | null }[])
+    .filter((u) => u.is_owner && u.active !== false && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.username))
+    .map((u) => u.username.toLowerCase());
+}
+
+/**
+ * Manda el correo de las alertas muy urgentes que todavía no se avisaron y repite el de las que llevan 24 horas o
+ * más abiertas sin respuesta. Cada alerta queda marcada, así que no se repite antes de tiempo. Devuelve cuántas
+ * alertas se avisaron por primera vez y cuántas se repitieron.
+ */
+export async function notifyStockAlerts(
+  recipients: () => Promise<string[]> = alertRecipients, now = Date.now(), send: typeof sendEmail = sendEmail,
+): Promise<{ fresh: number; reminded: number }> {
+  const open = await storedAlerts(["open"]);
+  const none = { fresh: 0, reminded: 0 };
+  if (!open?.length) return none;
+  const due = dueNotices(open, now);
+  if (!due.fresh.length && !due.remind.length) return none;
+  const to = await recipients();
+  if (!to.length) return none;
+  const countryName = (c: string) => countryByCode(c)?.name ?? c;
+  const at = new Date(now).toISOString();
+  const out = { ...none };
+  for (const [kind, list, column] of [["new", due.fresh, "notified_at"], ["reminder", due.remind, "reminded_at"]] as const) {
+    if (!list.length) continue;
+    const res = await send({ to, ...urgentAlertEmail(list.map((a) => a.data).sort(byUrgency), kind, appUrl(), countryName) });
+    if (!res.ok) {
+      console.error("alertas de inventario: correo", kind, res.error);
+      continue;
+    }
+    const { error } = await db().from("stock_alerts").update({ [column]: at }).in("id", list.map((a) => a.id));
+    if (error) console.error("alertas de inventario: anotar el aviso enviado", error);
+    if (kind === "new") out.fresh = list.length;
+    else out.reminded = list.length;
+  }
+  return out;
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  alertAction, alertDetail, alertMessage, alertPoint, alertUrgency, equivalenceKey, hubSurplus, isStale, newLeadDays, peakPace, reconcileAlerts, stockAlert, stockAlerts, toOrder,
+  alertAction, alertDetail, alertMessage, alertPoint, alertUrgency, dueNotices, equivalenceKey, hubSurplus, isStale, newLeadDays, peakPace, reconcileAlerts, stockAlert, stockAlerts, toOrder, urgentAlertEmail,
   type AlertInput, type HubStock, type StoredAlert,
 } from "./stock-alerts.ts";
 
@@ -233,4 +233,36 @@ test("el mensaje para WhatsApp dice la urgencia, el país, lo que hay y qué hac
   assert.match(msg, /^🔴 MUY URGENTE · Honduras\nGotas de magnesio\n200 u\. para 8 días/);
   assert.match(msg, /Lo venden 2 tiendas: DC, Valenza\./);
   assert.match(msg, /Qué hacer: pedir al laboratorio 1,580 u\.$/);
+});
+
+test("avisos: correo al pasar a muy urgente y repetición a las 24 horas sin respuesta", () => {
+  const now = Date.parse("2026-12-20T18:00:00+00:00");
+  const very = (p: Partial<StoredAlert>) => stored({ urgency: "very_urgent", ...p });
+  const list = [
+    very({ id: "nueva" }),
+    very({ id: "avisada-hace-poco", notified_at: "2026-12-20T10:00:00+00:00" }),
+    very({ id: "avisada-ayer", notified_at: "2026-12-19T17:00:00+00:00" }),
+    very({ id: "repetida-hace-poco", notified_at: "2026-12-18T17:00:00+00:00", reminded_at: "2026-12-20T09:00:00+00:00" }),
+    very({ id: "repetida-ayer", notified_at: "2026-12-17T17:00:00+00:00", reminded_at: "2026-12-19T17:30:00+00:00" }),
+    stored({ id: "solo-urgente" }),
+    very({ id: "ya-confirmada", status: "confirmed" }),
+  ];
+  const due = dueNotices(list, now);
+  assert.deepEqual(due.fresh.map((a) => a.id), ["nueva"]);
+  assert.deepEqual(due.remind.map((a) => a.id), ["avisada-ayer", "repetida-ayer"]);
+});
+
+test("el correo de las muy urgentes dice qué hacer, enlaza a Solicitudes y trae el texto para WhatsApp", () => {
+  const a = stockAlert(input(25, 200, { country: "HN", stores: 2, storeNames: ["DC", "Valenza <hn>"] }), 0, TODAY)!;
+  const mail = urgentAlertEmail([a], "new", "https://panel.example/", () => "Honduras");
+  assert.equal(mail.subject, "Inventario muy urgente · Gotas de magnesio (Honduras)");
+  assert.match(mail.html, /href="https:\/\/panel\.example\/requests"/);
+  assert.match(mail.html, /Qué hacer: pedir al laboratorio 1,580 u\./);
+  // los nombres de tiendas van escapados
+  assert.match(mail.html, /Valenza &lt;hn&gt;/);
+  assert.match(mail.text, /🔴 MUY URGENTE · Honduras/);
+  assert.match(mail.text, /Confirmar o descartar: https:\/\/panel\.example\/requests$/);
+  const again = urgentAlertEmail([a, a], "reminder", "https://panel.example");
+  assert.equal(again.subject, "Sigue sin respuesta · inventario muy urgente · 2 productos");
+  assert.match(again.html, /más de 24 horas abiertas/);
 });
