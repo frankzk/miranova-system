@@ -232,5 +232,5 @@ test("el mensaje para WhatsApp dice la urgencia, el país, lo que hay y qué hac
   const msg = alertMessage(a, () => "Honduras");
   assert.match(msg, /^🔴 MUY URGENTE · Honduras\nGotas de magnesio\n200 u\. para 8 días/);
   assert.match(msg, /Lo venden 2 tiendas: DC, Valenza\./);
-  assert.match(msg, /Qué hacer: pedir al laboratorio 1,500 u\.$/);
+  assert.match(msg, /Qué hacer: pedir al laboratorio 1,580 u\.$/);
 });

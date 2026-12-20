@@ -353,5 +353,5 @@ export function reconcileAlerts(
 /** El texto para el grupo interno de WhatsApp: qué falta y qué hacer, en pocas líneas. */
 export function alertMessage(a: StockAlert, countryName: (c: string) => string = (c) => c): string {
   const stores = a.stores > 0 ? `\nLo venden ${plural(a.stores, "tienda", "tiendas")}${a.storeNames.length ? `: ${a.storeNames.slice(0, 3).join(", ")}` : ""}.` : "";
-  return `${a.urgency === "very_urgent" ? "🔴 MUY URGENTE" : "🟠 URGENTE"} · ${countryName(a.country)}\n${a.name}\n${alertDetail(a)}.${stores}\nQué hacer: ${alertAction(a)}.`;
+  return `${a.urgency === "very_urgent" ? "🔴 MUY URGENTE" : "🟠 URGENTE"} · ${countryName(a.country)}\n${a.name}\n${alertDetail(a)}.${stores}\nQué hacer: ${alertAction(a).replace(/\.$/, "")}.`;
 }
