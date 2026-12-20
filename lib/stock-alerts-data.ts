@@ -366,8 +366,8 @@ export async function alertRecipients(): Promise<string[]> {
 
 /**
  * Manda el correo de las alertas muy urgentes que todavía no se avisaron y repite el de las que llevan 24 horas o
- * más abiertas sin respuesta. Cada alerta queda marcada, así que no se repite antes de tiempo. Devuelve cuántas
- * alertas se avisaron por primera vez y cuántas se repitieron.
+ * más abiertas sin respuesta. Cada alerta queda marcada cuando le llegó al menos a un destinatario, así que no se
+ * repite antes de tiempo. Devuelve cuántas alertas se avisaron por primera vez y cuántas se repitieron.
  */
 export async function notifyStockAlerts(
   recipients: () => Promise<string[]> = alertRecipients, now = Date.now(), send: typeof sendEmail = sendEmail,
@@ -384,11 +384,17 @@ export async function notifyStockAlerts(
   const out = { ...none };
   for (const [kind, list, column] of [["new", due.fresh, "notified_at"], ["reminder", due.remind, "reminded_at"]] as const) {
     if (!list.length) continue;
-    const res = await send({ to, ...urgentAlertEmail(list.map((a) => a.data).sort(byUrgency), kind, appUrl(), countryName) });
-    if (!res.ok) {
-      console.error("alertas de inventario: correo", kind, res.error);
-      continue;
+    // uno por destinatario: si el servicio de correo rechaza a uno (por ejemplo, Resend en modo de prueba solo deja
+    // enviar a su propia dirección), a los demás les llega igual
+    const mail = urgentAlertEmail(list.map((a) => a.data).sort(byUrgency), kind, appUrl(), countryName);
+    let delivered = 0;
+    for (const address of to) {
+      const res = await send({ to: [address], ...mail });
+      if (res.ok) delivered++;
+      else console.error("alertas de inventario: correo", kind, `(${to.indexOf(address) + 1} de ${to.length})`, res.error);
     }
+    // a nadie le llegó: se vuelve a intentar en la próxima sincronización
+    if (!delivered) continue;
     const { error } = await db().from("stock_alerts").update({ [column]: at }).in("id", list.map((a) => a.id));
     if (error) console.error("alertas de inventario: anotar el aviso enviado", error);
     if (kind === "new") out.fresh = list.length;
