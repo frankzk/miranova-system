@@ -2,6 +2,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { FixtureCtx, FixtureModule, Row } from "./types";
 
+const GT = "22222222-2222-4222-8222-222222222222";
+
 function inventoryStatus(args: Row, ctx: FixtureCtx) {
   const rows: Row[] = baseStatus(args, ctx);
   // para ver en local los estados de "Qué pedir": el que más sale, agotado; el segundo, con ~3 días
@@ -18,6 +20,29 @@ function inventoryStatus(args: Row, ctx: FixtureCtx) {
   };
   surge("Sovexa", [58, 81, 94], 40);
   surge("MINI FAN", [22, 35, 41], 448);
+  // alertas de inventario (lib/stock-alerts.ts), además del Sovexa de arriba (muy urgente, pedir al laboratorio):
+  // el cinturón de El Salvador vende 30 al día con 150 u., y Guatemala tiene 900 del mismo: sugiere el traslado
+  const belt = rows.find((x) => x.name.startsWith("Cinturón sin Hebilla"));
+  if (belt) {
+    belt.daily = [...Array(29).fill(30), 12];
+    belt.out14 = 402;
+    belt.stock = 150;
+    if (!args.p_account || args.p_account === GT) {
+      rows.push({
+        ...belt, account_id: GT, account_name: ctx.ACCOUNTS.find((a) => a.id === GT)?.name ?? "Drop Guatemala", external_id: "p-gt-belt", code: "ID-GT01B",
+        stock: 900, out14: 0, ret14: 0, out30: 0, ret30: 0, daily: Array(30).fill(0), pending_orders: 0, last_out_at: null,
+      });
+    }
+  }
+  // la crema con biotina vendía 40 al día y se agotó hace 5 días, con pedidos esperando
+  const cream = rows.find((x) => x.name.startsWith("Crema Tópica con Biotina"));
+  if (cream) {
+    cream.daily = [...Array(10).fill(6), ...Array(14).fill(40), 0, 0, 0, 0, 0, 0];
+    cream.out14 = 360;
+    cream.out30 = 620;
+    cream.stock = 0;
+    cream.pending_orders = 6;
+  }
   for (const r of rows) Object.assign(r, { public_stock: r.stock, exclusive: 0, exclusive_stores: [], exclusive_unknown: [] });
   // inventario privatizado: el tercero con más salida tiene unidades apartadas para dos tiendas y una más sin movimientos
   const t = top[2] ?? rows.find((r) => r !== top[0] && r !== top[1] && r.stock > 0);

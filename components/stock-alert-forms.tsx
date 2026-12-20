@@ -58,14 +58,18 @@ export function AlertSupplyForm({
   defaults: { lab: number; import: number };
 }) {
   const [state, run] = useActionState(action, null);
-  const [value, setValue] = useState<string>(known ? origin : "");
+  const saved = known ? origin : "";
+  // solo para el ejemplo de días: el selector no es controlado, porque al guardar el formulario vuelve a su valor
+  // inicial y uno controlado se quedaría mostrando otra cosa de la que se envía
+  const [value, setValue] = useState<string>(saved);
+  useEffect(() => setValue(saved), [saved]);
   return (
-    <form action={run} className="sa-form">
+    <form action={run} className="sa-form" key={`${saved}:${leadDays ?? ""}`}>
       <input type="hidden" name="account_id" value={accountId} />
       <input type="hidden" name="external_id" value={externalId} />
       <label className="sa-field">
         <span>Viene de</span>
-        <select className="input" name="origin" value={value} onChange={(e) => setValue(e.currentTarget.value)}>
+        <select className="input" name="origin" defaultValue={saved} onChange={(e) => setValue(e.currentTarget.value)}>
           <option value="">Sin marcar (se toma como laboratorio)</option>
           <option value="lab">Laboratorio · {defaults.lab} días</option>
           <option value="import">Importación · {defaults.import} días</option>
