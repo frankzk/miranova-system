@@ -27,9 +27,13 @@ function inventoryStatus(args: Row, ctx: FixtureCtx) {
     belt.daily = [...Array(29).fill(30), 12];
     belt.out14 = 402;
     belt.stock = 150;
-    if (!args.p_account || args.p_account === GT) {
+  }
+  // (la fila de Guatemala no está en el catálogo: se agrega aquí, también cuando se pide solo esa cuenta)
+  if (!args.p_account || args.p_account === GT) {
+    const like = belt ?? baseStatus({}, ctx).find((x) => x.name.startsWith("Cinturón sin Hebilla"));
+    if (like) {
       rows.push({
-        ...belt, account_id: GT, account_name: ctx.ACCOUNTS.find((a) => a.id === GT)?.name ?? "Drop Guatemala", external_id: "p-gt-belt", code: "ID-GT01B",
+        ...like, account_id: GT, account_name: ctx.ACCOUNTS.find((a) => a.id === GT)?.name ?? "Drop Guatemala", external_id: "p-gt-belt", code: "ID-GT01B",
         stock: 900, out14: 0, ret14: 0, out30: 0, ret30: 0, daily: Array(30).fill(0), pending_orders: 0, last_out_at: null,
       });
     }

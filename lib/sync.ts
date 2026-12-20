@@ -507,7 +507,8 @@ export async function syncAll(): Promise<Record<string, SyncResult>> {
   await notifyLateEntries(digestRecipients).catch((e) => console.error("entrada a Drop: aviso", e));
   // alertas de inventario (la etapa previa de Solicitudes): se abren las nuevas, se actualizan las abiertas y se
   // resuelven las que ya no hacen falta, con lo que quedó guardado de esta sincronización
-  await syncStockAlerts().catch((e) => console.error("alertas de inventario", e));
+  // (si la sincronización ya se pasó de su tiempo, quedan para la siguiente: en 10 minutos)
+  if (Date.now() < deadline) await syncStockAlerts().catch((e) => console.error("alertas de inventario", e));
   return out;
 }
 

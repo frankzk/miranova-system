@@ -45,7 +45,8 @@ export type Computed = { alerts: StockAlert[]; restocks: Map<string, Restock[]> 
 export async function computeStockAlerts(): Promise<Computed> {
   const accounts = await dropAccounts();
   const country = new Map(accounts.map((a) => [a.id, a.country.toUpperCase()]));
-  const rows = (await inventoryStatus()).filter((r) => country.has(r.account_id));
+  // por cuenta (la misma consulta que guarda Inventario de cada país), no todas de una vez
+  const rows = (await Promise.all(accounts.map((a) => inventoryStatus(a.id)))).flat();
   const hot = rows.filter(isHot);
   if (!hot.length) return { alerts: [], restocks: new Map() };
 
