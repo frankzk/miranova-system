@@ -185,6 +185,15 @@ CATALOG.push({
   raw: { sku: "MAYA.VERRA", warehouse: "BOXFUL" }, raw_sku: "MAYA.VERRA", raw_warehouse: "BOXFUL",
 });
 
+// Guatemala también tiene el cinturón, con otro nombre y el mismo SKU: sale en Cobertura como equivalencia por
+// confirmar y, una vez confirmada, la alerta de El Salvador sugiere el traslado (lib/coverage.ts)
+CATALOG.push({
+  id: "99999999-0000-4000-8000-000000000301", account_id: ACCOUNTS[1].id, external_id: "p-gt1", code: "ID-GT01B", name: "Cinturon sin hebilla (pack x5)", sku: "CINTURON.HEBILLA",
+  status: "Activo", price: 59, suggested_price: null, stock: 900, image_url: null, variants_count: 0, currency: "GTQ",
+  created_at_platform: new Date(Date.now() - 25 * DAY).toISOString(), updated_at: new Date().toISOString(),
+  raw: { sku: "CINTURON.HEBILLA", warehouse: "BOXFUL" }, raw_sku: "CINTURON.HEBILLA", raw_warehouse: "BOXFUL",
+});
+
 // un producto con variantes (color × talla), como las manda Drop en raw.variants
 CATALOG.push({
   id: "99999999-0000-4000-8000-000000000099", account_id: ACCOUNTS[0].id, external_id: "p-bra", code: "ID-V1H5N",

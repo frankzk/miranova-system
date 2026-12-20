@@ -15,7 +15,13 @@
 .cv-doubt-options { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .cv-link { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cv-link .btn { white-space: normal; text-align: left; height: auto; min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
-@media (max-width: 760px) {
+/* en teléfono cada fila es una tarjeta: cada dato lleva su nombre a la izquierda */
+@media (max-width: 640px) {
   .cv-name { min-width: 0; max-width: none; }
   .cv-same .cv-name { color: var(--ink); font-weight: 550; }
+  .cv-table.stack td[data-label] { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; text-align: right; font-size: var(--t-sm); }
+  .cv-table.stack td[data-label]::before { content: attr(data-label); color: var(--ink-3); text-align: left; margin-right: auto; }
+  .cv-table.stack td[data-label] .sub { flex: 1 0 100%; }
+  .cv-table.stack td[data-slot="status"] { text-align: right; }
+  .cv-action { max-width: 180px; margin-left: auto; }
 }

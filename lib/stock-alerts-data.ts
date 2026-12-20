@@ -10,6 +10,7 @@ import { incomingFor, nameKey, storesByProduct } from "./product-surge";
 import { recentOrders } from "./product-surge-data";
 import { listOrders } from "./production-data";
 import { listProducts } from "./queries";
+import { digestRecipients } from "./restock-digest-send";
 import { OPEN_STATUSES } from "./store-requests";
 import {
   alertAction, alertDetail, byUrgency, dueNotices, equivalenceKey, HUB, isStale, ORIGIN, peakPace, reconcileAlerts, STOCK_ALERT, stockAlerts, urgentAlertEmail,
@@ -353,13 +354,14 @@ export async function setProductSupply(accountId: string, externalId: string, or
 
 // ─── Avisos por correo de las muy urgentes ───
 
-/** A quién le llegan: a los dueños del panel (su usuario es su correo). */
+/** A quién le llegan: a los dueños del panel (su usuario es su correo); si ninguno lo tiene, a quienes reciben el resumen de la mañana. */
 export async function alertRecipients(): Promise<string[]> {
   const { data, error } = await db().from("app_users").select("username, is_owner, active");
   if (error) throw error;
-  return ((data ?? []) as { username: string; is_owner: boolean | null; active: boolean | null }[])
+  const owners = ((data ?? []) as { username: string; is_owner: boolean | null; active: boolean | null }[])
     .filter((u) => u.is_owner && u.active !== false && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.username))
     .map((u) => u.username.toLowerCase());
+  return owners.length ? owners : digestRecipients();
 }
 
 /**
