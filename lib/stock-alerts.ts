@@ -73,7 +73,15 @@ export type AlertInput = {
   stores: number;
   /** nombres de esas tiendas, de la que más pidió a la que menos */
   storeNames?: readonly string[];
+  /**
+   * Con qué producto de Guatemala se une, si alguien lo confirmó a mano: la clave de ese producto, o "" si se
+   * marcó que no tiene equivalente. Sin esto, se une por el nombre.
+   */
+  hubKey?: string | null;
 };
+
+/** La clave con la que un producto busca su equivalente en Guatemala. */
+export const hubKeyOf = (i: Pick<AlertInput, "hubKey"> & { row: { name: string } }) => i.hubKey ?? equivalenceKey(i.row.name);
 
 /** Lo que Guatemala tiene del mismo producto (su equivalente), para saber si puede mandar. */
 export type HubStock = {
@@ -241,7 +249,7 @@ export function stockAlerts(inputs: readonly AlertInput[], hub: ReadonlyMap<stri
   };
   const out: StockAlert[] = [];
   for (const i of [...inputs].sort((a, b) => cover(a) - cover(b))) {
-    const key = equivalenceKey(i.row.name);
+    const key = hubKeyOf(i);
     const a = stockAlert(i, fedByHub(i.country) ? (left.get(key) ?? 0) : 0, today);
     if (!a) continue;
     if (a.transfer > 0) left.set(key, Math.max(0, (left.get(key) ?? 0) - a.transfer));

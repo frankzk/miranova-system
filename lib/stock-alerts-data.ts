@@ -1,5 +1,6 @@
 import "server-only";
 import { countryByCode } from "./countries";
+import { coverage, equivalenceDoubts, type CatalogItem, type CoverageInput, type CoverageRow, type EquivalenceDoubt } from "./coverage";
 import { dropAccounts } from "./drop-entry-data";
 import { appUrl, sendEmail } from "./email";
 import { todayHN } from "./format";
@@ -8,13 +9,15 @@ import { demand, productKey, reorderPlan, type InventoryRow, type Restock } from
 import { incomingFor, nameKey, storesByProduct } from "./product-surge";
 import { recentOrders } from "./product-surge-data";
 import { listOrders } from "./production-data";
+import { listProducts } from "./queries";
 import { OPEN_STATUSES } from "./store-requests";
 import {
   alertAction, alertDetail, byUrgency, dueNotices, equivalenceKey, HUB, isStale, ORIGIN, peakPace, reconcileAlerts, STOCK_ALERT, stockAlerts, urgentAlertEmail,
   type AlertInput, type HubStock, type Origin, type StockAlert, type StoredAlert,
 } from "./stock-alerts";
 import { db } from "./supabase";
-import { pendingTransferLines } from "./transfers-data";
+import { listPoints, pendingTransferLines } from "./transfers-data";
+import { warehouseName } from "./warehouses";
 
 // Alertas de inventario (lib/stock-alerts.ts): leer lo que hace falta para calcularlas, guardarlas en cada
 // sincronización y confirmarlas o descartarlas desde Solicitudes.
@@ -37,26 +40,54 @@ async function manualOrigins(): Promise<Map<string, Origin>> {
 const isHot = (r: InventoryRow) =>
   demand(r) >= STOCK_ALERT.minPerDay || (r.stock <= 0 && r.pending_orders > 0 && peakPace(r.daily) >= STOCK_ALERT.minPerDay);
 
-export type Computed = { alerts: StockAlert[]; restocks: Map<string, Restock[]> };
+/** Un producto que no se mueve ni tiene existencia no dice nada en el reporte de cobertura. */
+const isAlive = (r: InventoryRow) => r.stock > 0 || r.out30 > 0 || r.pending_orders > 0;
+
+type LinkRow = { account_id: string; product_external_id: string; hub_external_id: string | null };
+
+/** Equivalencias confirmadas a mano: producto (clave `cuenta:producto`) → id del producto de Guatemala, o null si no tiene. */
+async function manualLinks(): Promise<Map<string, string | null>> {
+  const { data, error } = await db().from("product_links").select("account_id, product_external_id, hub_external_id");
+  if (error) {
+    if (missingTable(error)) return new Map();
+    throw error;
+  }
+  return new Map(((data ?? []) as LinkRow[]).map((r) => [productKey(r.account_id, r.product_external_id), r.hub_external_id]));
+}
+
+type Loaded = {
+  inputs: AlertInput[];
+  hub: Map<string, HubStock>;
+  restocks: Map<string, Restock[]>;
+  today: string;
+  /** país de cada cuenta de Drop */
+  country: Map<string, string>;
+  /** todas las filas de inventario de esas cuentas */
+  rows: InventoryRow[];
+  links: Map<string, string | null>;
+};
 
 /**
- * Las alertas de hoy con los datos del panel: la existencia y la venta de Drop, lo que viene en camino (pedidos,
- * importaciones, traslados que no estén viejos y órdenes de producción), las tiendas que vendieron cada producto
- * en 7 días y lo que Drop Guatemala tiene de lo mismo. Solo consulta de más si algún producto vende lo suficiente.
+ * Lo que hace falta para calcular: la existencia y la venta de Drop, lo que viene en camino (pedidos, importaciones,
+ * traslados que no estén viejos y órdenes de producción), las tiendas que vendieron cada producto en 7 días y lo que
+ * Drop Guatemala tiene de lo mismo. `all`: todos los productos con existencia o movimiento (para el reporte de
+ * cobertura); si no, solo los que venden lo suficiente para alertar.
  */
-export async function computeStockAlerts(): Promise<Computed> {
+async function load(all: boolean): Promise<Loaded> {
   const accounts = await dropAccounts();
   const country = new Map(accounts.map((a) => [a.id, a.country.toUpperCase()]));
+  const today = todayHN();
   // por cuenta (la misma consulta que guarda Inventario de cada país), no todas de una vez
   const rows = (await Promise.all(accounts.map((a) => inventoryStatus(a.id)))).flat();
   const hot = rows.filter(isHot);
-  if (!hot.length) return { alerts: [], restocks: new Map() };
+  const picked = all ? rows.filter(isAlive) : hot;
+  const empty: Loaded = { inputs: [], hub: new Map(), restocks: new Map(), today, country, rows, links: new Map() };
+  if (!picked.length) return empty;
 
-  const today = todayHN();
   const ids = [...new Set(hot.map((r) => r.account_id))].sort();
-  const [supply, transfers, orders, origins, labs] = await Promise.all([
-    inventorySupply(), pendingTransferLines(), recentOrders(ids, STOCK_ALERT.storeDays), manualOrigins(),
-    listOrders().catch((e) => (console.error("alertas de inventario: órdenes de producción", e), [])),
+  const [supply, transfers, orders, origins, labs, links] = await Promise.all([
+    inventorySupply(), pendingTransferLines(), ids.length ? recentOrders(ids, STOCK_ALERT.storeDays) : Promise.resolve([]), manualOrigins(),
+    listOrders().catch((e) => (console.error("alertas de inventario: órdenes de producción", e), [])), manualLinks(),
   ]);
   const fresh = transfers.filter((l) => !isStale(l.since, today));
   const stores = storesByProduct(orders);
@@ -90,7 +121,16 @@ export async function computeStockAlerts(): Promise<Computed> {
     return { key, plan, origin: origins.get(key) ?? history(r, plan.orders.some((o) => o.import)), manualLead: supply.leads.get(key) ?? null };
   };
 
-  const inputs: AlertInput[] = hot.map((r) => {
+  // el nombre de cada producto de Guatemala, para las equivalencias confirmadas a mano
+  const hubName = new Map(rows.filter((r) => country.get(r.account_id) === HUB).map((r) => [r.external_id, r.name]));
+  const hubKey = (key: string): string | null | undefined => {
+    if (!links.has(key)) return undefined;
+    const id = links.get(key);
+    // marcado sin equivalente, o el producto de Guatemala ya no existe: no se une con ninguno
+    return id && hubName.has(id) ? equivalenceKey(hubName.get(id)!) : "";
+  };
+
+  const inputs: AlertInput[] = picked.map((r) => {
     const c = country.get(r.account_id)!;
     const d = describe(r);
     restocks.set(d.key, r.restocks ?? []);
@@ -105,6 +145,7 @@ export async function computeStockAlerts(): Promise<Computed> {
       nextEta: etas[0] ?? null,
       origin: d.origin, manualLead: d.manualLead,
       stores: seen.length, storeNames: seen.slice(0, 4).map((s) => s.name),
+      hubKey: hubKey(d.key),
     };
   });
 
@@ -118,7 +159,46 @@ export async function computeStockAlerts(): Promise<Computed> {
     hub.set(key, { stock: (prev?.stock ?? 0) + Math.max(0, r.stock), rate: (prev?.rate ?? 0) + demand(r), origin: prev?.origin ?? d.origin, manualLead: prev?.manualLead ?? d.manualLead, name: r.name });
   }
 
-  return { alerts: stockAlerts(inputs, hub, today), restocks };
+  return { inputs, hub, restocks, today, country, rows, links };
+}
+
+export type Computed = { alerts: StockAlert[]; restocks: Map<string, Restock[]> };
+
+/** Las alertas de hoy con los datos del panel. Solo consulta de más si algún producto vende lo suficiente. */
+export async function computeStockAlerts(): Promise<Computed> {
+  const l = await load(false);
+  return { alerts: stockAlerts(l.inputs, l.hub, l.today), restocks: l.restocks };
+}
+
+export type CoverageReport = { rows: CoverageRow[]; doubts: EquivalenceDoubt[]; countries: string[] };
+
+/**
+ * El reporte de cobertura: cada producto de Drop con existencia o movimiento, en cada país, con su bodega; y las
+ * equivalencias dudosas entre Guatemala y los países que reciben de ella.
+ */
+export async function coverageReport(): Promise<CoverageReport> {
+  const [l, catalog, points] = await Promise.all([load(true), listProducts(), listPoints()]);
+  const product = new Map(catalog.map((p) => [productKey(p.account_id, p.external_id), p]));
+  const inputs: CoverageInput[] = l.inputs.map((i) => {
+    const p = product.get(productKey(i.row.account_id, i.row.external_id));
+    return { ...i, bodega: warehouseName(points, p?.warehouse ?? null, i.country), exclusive: Number((i.row as InventoryRow).exclusive ?? 0) };
+  });
+  // equivalencias: solo de productos vivos, contra el catálogo de Guatemala
+  const alive = new Set(l.rows.filter(isAlive).map((r) => productKey(r.account_id, r.external_id)));
+  const items: CatalogItem[] = catalog
+    .filter((p) => l.country.has(p.account_id) && alive.has(productKey(p.account_id, p.external_id)))
+    .map((p) => ({ account_id: p.account_id, external_id: p.external_id, name: p.name, sku: p.sku ?? null, country: l.country.get(p.account_id)! }));
+  const doubts = equivalenceDoubts(items.filter((p) => p.country !== HUB), items.filter((p) => p.country === HUB), new Set(l.links.keys()));
+  return { rows: coverage(inputs, l.hub, l.today), doubts, countries: [...new Set(l.country.values())] };
+}
+
+/** Guarda una equivalencia: el producto de Guatemala con el que se une, o null si no tiene equivalente. */
+export async function setProductLink(accountId: string, externalId: string, hubExternalId: string | null, userId: string): Promise<{ ok: true } | { error: string }> {
+  const { error } = await db().from("product_links").upsert(
+    { account_id: accountId, product_external_id: externalId, hub_external_id: hubExternalId, decided_by: userId, decided_at: new Date().toISOString() },
+    { onConflict: "account_id,product_external_id" },
+  );
+  return error ? { error: `No se pudo guardar: ${error.message}` } : { ok: true };
 }
 
 const COLS = "id, account_id, product_external_id, product_name, country, status, urgency, data, first_seen_at, last_seen_at, notified_at, reminded_at, request_id, closed_at, closed_by, dismiss_reason";
