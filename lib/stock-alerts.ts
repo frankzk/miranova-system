@@ -1,0 +1,252 @@
+// Alertas de inventario: la etapa previa de Solicitudes. Un producto que se vende fuerte y al que no le
+// alcanza la existencia (más lo que viene) mientras llega una reposición entra a Solicitudes como
+// "Alerta de inventario", con de dónde reponerlo y cuánto pedir.
+//
+// Reglas (acordadas con Miranova, dic 2026):
+//   · solo productos que venden 25 u./día o más en ese país (el mayor entre 7 y 14 días);
+//   · punto de alerta = venta diaria × (días de abastecimiento + 3 de colchón);
+//   · abastecimiento: laboratorio 15 días, importación 30, traslado desde Guatemala 5; por producto se
+//     puede fijar otro número;
+//   · lo que viene en camino cuenta como existencia;
+//   · Guatemala abastece a Honduras y El Salvador (entre ellos no): si a Guatemala le sobra el producto,
+//     la alerta pide el traslado; si no, producto nuevo. Costa Rica y Guatemala reciben del proveedor;
+//   · muy urgente si lo vendieron 2 tiendas o más en 7 días; urgente si fue una;
+//   · lo que se pide alcanza para 60 días de venta al llegar.
+// Puro (sin base de datos), para probarlo.
+
+import { addDays, daysBetween, demand, niceUp, perDay, perDay7, type InventoryRow } from "./inventory.ts";
+
+export const STOCK_ALERT = {
+  /** venta mínima por día para que un producto genere alerta */
+  minPerDay: 25,
+  /** días de abastecimiento según de dónde viene */
+  lead: { lab: 15, import: 30, transfer: 5 },
+  /** días de colchón que se suman al abastecimiento */
+  cushion: 3,
+  /** días de venta que debe cubrir lo que se pide, una vez que llega */
+  cover: 60,
+  /** días hacia atrás para contar las tiendas que lo venden */
+  storeDays: 7,
+  /** con estas tiendas o más, es muy urgente */
+  veryUrgentStores: 2,
+  /** una muy urgente sin respuesta se repite cada estas horas */
+  repeatHours: 24,
+};
+
+/** La bodega que reabastece a otros países y los países que reciben de ella. */
+export const HUB = "GT";
+export const HUB_FED: readonly string[] = ["HN", "SV"];
+export const fedByHub = (country: string) => HUB_FED.includes(country.toUpperCase());
+
+/** De dónde viene un producto nuevo: lo produce el laboratorio o se importa. */
+export type Origin = "lab" | "import";
+export const ORIGIN: Record<Origin, { label: string; verb: string }> = {
+  lab: { label: "Laboratorio", verb: "pedir al laboratorio" },
+  import: { label: "Importación", verb: "importar" },
+};
+
+export type Urgency = "very_urgent" | "urgent";
+export const URGENCY: Record<Urgency, { label: string; tone: string }> = {
+  very_urgent: { label: "Muy urgente", tone: "danger" },
+  urgent: { label: "Urgente", tone: "warning" },
+};
+
+/** Lo que el panel sabe de un producto de Drop en un país, para decidir si alerta. */
+export type AlertInput = {
+  row: Pick<InventoryRow, "account_id" | "account_name" | "external_id" | "name" | "stock" | "out14" | "ret14" | "daily"> & { code?: string | null };
+  country: string;
+  /** unidades que vienen en camino: pedidos, importaciones, traslados y órdenes de producción */
+  incoming: number;
+  /** de dónde viene (códigos), para mostrarlo */
+  refs?: readonly string[];
+  /** la llegada estimada más próxima de lo que viene, YYYY-MM-DD */
+  nextEta?: string | null;
+  /** por su historial: llegó por una orden de producción o por una importación */
+  origin?: Origin | null;
+  /** días de abastecimiento fijados a mano para este producto */
+  manualLead?: number | null;
+  /** tiendas distintas con al menos un pedido del producto en los últimos 7 días */
+  stores: number;
+  /** nombres de esas tiendas, de la que más pidió a la que menos */
+  storeNames?: readonly string[];
+};
+
+/** Lo que Guatemala tiene del mismo producto (su equivalente), para saber si puede mandar. */
+export type HubStock = {
+  stock: number;
+  /** venta diaria del producto en Guatemala (0 si no se vende ahí) */
+  rate: number;
+  origin?: Origin | null;
+  manualLead?: number | null;
+  name?: string;
+};
+
+export type StockAlert = {
+  account_id: string;
+  account_name: string;
+  external_id: string;
+  code: string | null;
+  name: string;
+  country: string;
+  urgency: Urgency;
+  /** venta diaria con la que se calcula y sus dos fuentes */
+  rate: number;
+  rate7: number;
+  rate14: number;
+  stock: number;
+  incoming: number;
+  refs: string[];
+  /** días que alcanza la existencia sola */
+  daysLeft: number;
+  stockoutOn: string;
+  stores: number;
+  storeNames: string[];
+  origin: Origin;
+  /** el origen sale del historial (o es el supuesto: laboratorio) */
+  originKnown: boolean;
+  /** días para traer producto nuevo y si se fijaron a mano */
+  newLead: number;
+  manualLead: boolean;
+  /** el punto de alerta que se cruzó (u.) y los días con que se calculó */
+  point: number;
+  pointDays: number;
+  /** unidades que Guatemala puede mandar de este producto (lo que le sobra) */
+  hubAvailable: number;
+  /** traslado sugerido desde Guatemala (0: no aplica o no hay) */
+  transfer: number;
+  /** producto nuevo sugerido (0: con el traslado alcanza) */
+  order: number;
+  /** lo que viene llega después de agotarse: días sin existencia */
+  gapDays: number | null;
+};
+
+const up10 = (n: number) => Math.ceil(n / 10) * 10;
+
+/** Días para traer producto nuevo: lo fijado a mano o, si no, según el origen (sin historial, laboratorio). */
+export const newLeadDays = (origin: Origin | null | undefined, manual: number | null | undefined): number =>
+  manual && manual > 0 ? manual : STOCK_ALERT.lead[origin ?? "lab"];
+
+/** Punto de alerta: lo que se vende mientras llega la reposición, más el colchón. */
+export const alertPoint = (rate: number, leadDays: number) => Math.ceil(rate * (leadDays + STOCK_ALERT.cushion));
+
+/**
+ * Cuánto pedir: que al llegar haya para 60 días de venta más el colchón, descontando lo que para entonces
+ * quede de lo que hay y de lo que viene. En el punto de alerta da justo 60 días de venta.
+ */
+export function toOrder(rate: number, position: number, leadDays: number): number {
+  const leftOnArrival = Math.max(0, position - rate * leadDays);
+  return Math.max(0, rate * (STOCK_ALERT.cover + STOCK_ALERT.cushion) - leftOnArrival);
+}
+
+/**
+ * Lo que a Guatemala le sobra de un producto: su existencia menos lo que necesita para su propia venta mientras
+ * le llega producto nuevo. Solo eso se ofrece para traslado: no se vacía Guatemala para cubrir a otro país.
+ */
+export function hubSurplus(h: HubStock | null | undefined): number {
+  if (!h) return 0;
+  const own = h.rate > 0 ? alertPoint(h.rate, newLeadDays(h.origin, h.manualLead)) : 0;
+  return Math.max(0, Math.floor(h.stock) - own);
+}
+
+export const alertUrgency = (stores: number): Urgency => (stores >= STOCK_ALERT.veryUrgentStores ? "very_urgent" : "urgent");
+
+/**
+ * La alerta de un producto en un país, o null si no corresponde. `available` es lo que Guatemala puede mandarle
+ * (0 para los países que no reciben de Guatemala).
+ */
+export function stockAlert(input: AlertInput, available: number, today: string): StockAlert | null {
+  const { row } = input;
+  const rate = demand(row);
+  if (rate < STOCK_ALERT.minPerDay) return null;
+
+  const country = input.country.toUpperCase();
+  const stock = Math.max(0, row.stock);
+  const incoming = Math.max(0, input.incoming);
+  const position = stock + incoming;
+  const hub = fedByHub(country) ? Math.max(0, Math.floor(available)) : 0;
+  const newLead = newLeadDays(input.origin, input.manualLead);
+
+  // Traslado: Guatemala tiene y lo propio no alcanza para los días que tarda en llegar
+  const transferPoint = alertPoint(rate, STOCK_ALERT.lead.transfer);
+  const needsTransfer = hub > 0 && position <= transferPoint;
+  const transfer = needsTransfer ? Math.min(hub, up10(toOrder(rate, position, STOCK_ALERT.lead.transfer))) : 0;
+
+  // Producto nuevo: ni con lo que Guatemala puede mandar alcanza mientras llega
+  const newPoint = alertPoint(rate, newLead);
+  const reach = position + hub;
+  const needsNew = reach <= newPoint;
+  const order = needsNew ? niceUp(toOrder(rate, reach, newLead)) : 0;
+
+  // Lo que viene llega después de agotarse
+  const daysLeft = stock / rate;
+  const stockoutOn = addDays(today, Math.floor(daysLeft));
+  const gapDays = incoming > 0 && input.nextEta && input.nextEta > stockoutOn ? daysBetween(stockoutOn, input.nextEta) : null;
+
+  if (!needsTransfer && !needsNew && gapDays === null) return null;
+
+  const byTransfer = needsTransfer && !needsNew;
+  return {
+    account_id: row.account_id, account_name: row.account_name, external_id: row.external_id, code: row.code ?? null, name: row.name, country,
+    urgency: alertUrgency(input.stores),
+    rate, rate7: perDay7(row), rate14: perDay(row),
+    stock, incoming, refs: [...(input.refs ?? [])],
+    daysLeft, stockoutOn,
+    stores: input.stores, storeNames: [...(input.storeNames ?? [])],
+    origin: input.origin ?? "lab", originKnown: Boolean(input.origin),
+    newLead, manualLead: Boolean(input.manualLead && input.manualLead > 0),
+    point: byTransfer ? transferPoint : newPoint,
+    pointDays: (byTransfer ? STOCK_ALERT.lead.transfer : newLead) + STOCK_ALERT.cushion,
+    hubAvailable: hub, transfer, order, gapDays,
+  };
+}
+
+/** Clave para unir el mismo producto entre países: el nombre sin tildes, mayúsculas ni signos. */
+export const equivalenceKey = (name: string) =>
+  name.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * Todas las alertas de hoy. `hub` es lo que Guatemala tiene de cada producto, por su clave de equivalencia.
+ * Lo que a Guatemala le sobra se reparte una sola vez: primero al país al que menos días le quedan.
+ */
+export function stockAlerts(inputs: readonly AlertInput[], hub: ReadonlyMap<string, HubStock>, today: string): StockAlert[] {
+  const left = new Map<string, number>();
+  for (const [k, h] of hub) left.set(k, hubSurplus(h));
+  const cover = (i: AlertInput) => {
+    const r = demand(i.row);
+    return r > 0 ? (Math.max(0, i.row.stock) + Math.max(0, i.incoming)) / r : Infinity;
+  };
+  const out: StockAlert[] = [];
+  for (const i of [...inputs].sort((a, b) => cover(a) - cover(b))) {
+    const key = equivalenceKey(i.row.name);
+    const a = stockAlert(i, fedByHub(i.country) ? (left.get(key) ?? 0) : 0, today);
+    if (!a) continue;
+    if (a.transfer > 0) left.set(key, Math.max(0, (left.get(key) ?? 0) - a.transfer));
+    out.push(a);
+  }
+  return out.sort(byUrgency);
+}
+
+/** Muy urgentes primero; dentro de cada grupo, al que menos días le quedan contando lo que viene. */
+export function byUrgency(a: StockAlert, b: StockAlert): number {
+  const u = (x: StockAlert) => (x.urgency === "very_urgent" ? 0 : 1);
+  return u(a) - u(b) || (a.stock + a.incoming) / a.rate - (b.stock + b.incoming) / b.rate || b.rate - a.rate;
+}
+
+const int = (n: number) => Math.round(n).toLocaleString("en-US");
+const plural = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`;
+
+/** Qué hacer, en una frase: el traslado, el pedido, o apurar lo que viene. */
+export function alertAction(a: StockAlert): string {
+  const parts: string[] = [];
+  if (a.transfer > 0) parts.push(`armar traslado de ${int(a.transfer)} u. desde Guatemala`);
+  if (a.order > 0) parts.push(`${ORIGIN[a.origin].verb} ${int(a.order)} u.`);
+  if (!parts.length && a.gapDays !== null) return `apurar lo que viene: llega ${plural(a.gapDays, "día", "días")} después de agotarse`;
+  return parts.join(" y ");
+}
+
+/** Por qué salió, en una línea: lo que hay, lo que viene y a qué ritmo se vende. */
+export function alertDetail(a: StockAlert): string {
+  const days = a.daysLeft < 1 ? "menos de 1 día" : plural(Math.floor(a.daysLeft), "día", "días");
+  const coming = a.incoming > 0 ? ` · vienen ${int(a.incoming)} u.` : "";
+  return `${int(a.stock)} u. para ${days} · ${int(a.rate)} u./día${coming} · punto de alerta ${int(a.point)} u. (${plural(a.pointDays, "día", "días")})`;
+}
