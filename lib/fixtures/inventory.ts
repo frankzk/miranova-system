@@ -75,4 +75,5 @@ stock_movements.push(
 );
 
 // pedidos de reposición ("Ya lo pedí") y tiempos fijados a mano: empiezan vacíos y se llenan desde el panel
-export const fixtures: FixtureModule = { rpc: { inventory_status: inventoryStatus }, tables: { restock_orders: [], product_lead_times: [], stock_movements } };
+// las alertas de inventario (lib/stock-alerts.ts) se calculan al abrir Solicitudes: empiezan vacías
+export const fixtures: FixtureModule = { rpc: { inventory_status: inventoryStatus }, tables: { restock_orders: [], product_lead_times: [], stock_movements, stock_alerts: [], product_origins: [] } };
