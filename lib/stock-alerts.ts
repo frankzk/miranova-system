@@ -16,7 +16,7 @@
 //   · lo que se pide alcanza para 60 días de venta al llegar.
 // Puro (sin base de datos), para probarlo.
 
-import { addDays, daysBetween, demand, niceUp, perDay, perDay7, type InventoryRow } from "./inventory.ts";
+import { addDays, daysBetween, demand, niceUp, perDay, perDay7, productKey, type InventoryRow, type Restock } from "./inventory.ts";
 
 export const STOCK_ALERT = {
   /** venta mínima por día para que un producto genere alerta */
@@ -274,4 +274,84 @@ export function alertDetail(a: StockAlert): string {
   const coming = a.incoming > 0 ? ` · vienen ${int(a.incoming)} u.` : "";
   const have = a.soldOut ? `Agotado, ${plural(a.pendingOrders, "pedido esperando", "pedidos esperando")} · vendía ${int(a.rate)} u./día` : `${int(a.stock)} u. para ${days} · ${int(a.rate)} u./día`;
   return `${have}${coming} · punto de alerta ${int(a.point)} u. (${plural(a.pointDays, "día", "días")})`;
+}
+
+// ─── Las alertas guardadas (tabla stock_alerts) ───
+
+export type AlertStatus = "open" | "confirmed" | "dismissed" | "resolved";
+
+/** Una alerta como queda guardada: la foto del cálculo y qué se hizo con ella. */
+export type StoredAlert = {
+  id: string;
+  account_id: string;
+  product_external_id: string;
+  product_name: string;
+  country: string;
+  status: AlertStatus;
+  urgency: Urgency;
+  data: StockAlert;
+  first_seen_at: string;
+  last_seen_at: string;
+  notified_at: string | null;
+  reminded_at: string | null;
+  /** la solicitud que nació al confirmarla */
+  request_id: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  dismiss_reason: string | null;
+};
+
+/** Una entrada de al menos estas unidades cuenta como "recibió inventario" (los ajustes chicos de stock, no). */
+export const MIN_RESTOCK = 20;
+
+export type AlertSync = {
+  /** alertas nuevas */
+  open: StockAlert[];
+  /** las que siguen abiertas, con los números de hoy */
+  update: { id: string; alert: StockAlert }[];
+  /** las abiertas que ya no hacen falta (entró inventario o bajó la venta) */
+  resolve: string[];
+};
+
+/**
+ * Qué hacer con las alertas calculadas hoy frente a las guardadas. Un producto no vuelve a alertar mientras su
+ * solicitud siga abierta (ya se está atendiendo) ni, si se descartó, hasta que reciba inventario y se quede corto
+ * otra vez.
+ */
+export function reconcileAlerts(
+  computed: readonly StockAlert[],
+  stored: readonly StoredAlert[],
+  ctx: { restocks: (key: string) => readonly Restock[]; openRequests: ReadonlySet<string> },
+): AlertSync {
+  // la más reciente de cada producto (las resueltas no cuentan)
+  const latest = new Map<string, StoredAlert>();
+  for (const a of [...stored].filter((x) => x.status !== "resolved").sort((x, y) => Date.parse(y.first_seen_at) - Date.parse(x.first_seen_at))) {
+    const key = productKey(a.account_id, a.product_external_id);
+    // una abierta siempre manda sobre una cerrada del mismo producto
+    if (!latest.has(key) || (a.status === "open" && latest.get(key)!.status !== "open")) latest.set(key, a);
+  }
+  const out: AlertSync = { open: [], update: [], resolve: [] };
+  const seen = new Set<string>();
+  for (const alert of computed) {
+    const key = productKey(alert.account_id, alert.external_id);
+    seen.add(key);
+    const prev = latest.get(key);
+    if (prev?.status === "open") {
+      out.update.push({ id: prev.id, alert });
+    } else if (prev?.status === "confirmed" && prev.request_id && ctx.openRequests.has(prev.request_id)) {
+      continue;
+    } else if (prev?.status === "dismissed" && !ctx.restocks(key).some((r) => r.units >= MIN_RESTOCK && Date.parse(r.at) > Date.parse(prev.closed_at ?? prev.last_seen_at))) {
+      continue;
+    } else {
+      out.open.push(alert);
+    }
+  }
+  for (const [key, a] of latest) if (a.status === "open" && !seen.has(key)) out.resolve.push(a.id);
+  return out;
+}
+
+/** El texto para el grupo interno de WhatsApp: qué falta y qué hacer, en pocas líneas. */
+export function alertMessage(a: StockAlert, countryName: (c: string) => string = (c) => c): string {
+  const stores = a.stores > 0 ? `\nLo venden ${plural(a.stores, "tienda", "tiendas")}${a.storeNames.length ? `: ${a.storeNames.slice(0, 3).join(", ")}` : ""}.` : "";
+  return `${a.urgency === "very_urgent" ? "🔴 MUY URGENTE" : "🟠 URGENTE"} · ${countryName(a.country)}\n${a.name}\n${alertDetail(a)}.${stores}\nQué hacer: ${alertAction(a)}.`;
 }

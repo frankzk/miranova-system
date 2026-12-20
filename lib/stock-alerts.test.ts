@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  alertAction, alertDetail, alertPoint, alertUrgency, equivalenceKey, hubSurplus, isStale, newLeadDays, peakPace, stockAlert, stockAlerts, toOrder,
-  type AlertInput, type HubStock,
+  alertAction, alertDetail, alertMessage, alertPoint, alertUrgency, equivalenceKey, hubSurplus, isStale, newLeadDays, peakPace, reconcileAlerts, stockAlert, stockAlerts, toOrder,
+  type AlertInput, type HubStock, type StoredAlert,
 } from "./stock-alerts.ts";
 
 const TODAY = "2026-12-20";
@@ -190,4 +190,47 @@ test("un traslado con más de 15 días sin llegada ya no cuenta como en camino",
   assert.equal(isStale("2026-12-05", TODAY), false);
   assert.equal(isStale("2026-12-16", TODAY), false);
   assert.equal(isStale(null, TODAY), false);
+});
+
+const stored = (p: Partial<StoredAlert>): StoredAlert => ({
+  id: "s1", account_id: "hn", product_external_id: "p1", product_name: "Gotas de magnesio", country: "HN", status: "open", urgency: "urgent",
+  data: stockAlert(input(25, 100, { country: "CR" }), 0, TODAY)!, first_seen_at: "2026-12-18T10:00:00+00:00", last_seen_at: "2026-12-18T10:00:00+00:00",
+  notified_at: null, reminded_at: null, request_id: null, closed_at: null, closed_by: null, dismiss_reason: null, ...p,
+});
+const NONE = { restocks: () => [], openRequests: new Set<string>() };
+
+test("guardar: una alerta nueva se abre, una abierta se actualiza y la que ya no hace falta se resuelve", () => {
+  const today = [stockAlert(input(25, 100, { country: "CR" }), 0, TODAY)!];
+  assert.deepEqual(reconcileAlerts(today, [], NONE), { open: today, update: [], resolve: [] });
+  assert.deepEqual(reconcileAlerts(today, [stored({})], NONE), { open: [], update: [{ id: "s1", alert: today[0] }], resolve: [] });
+  assert.deepEqual(reconcileAlerts([], [stored({})], NONE), { open: [], update: [], resolve: ["s1"] });
+});
+
+test("guardar: confirmada no vuelve a salir mientras su solicitud siga abierta", () => {
+  const today = [stockAlert(input(25, 100, { country: "CR" }), 0, TODAY)!];
+  const done = stored({ status: "confirmed", request_id: "r1", closed_at: "2026-12-19T10:00:00+00:00" });
+  assert.equal(reconcileAlerts(today, [done], { ...NONE, openRequests: new Set(["r1"]) }).open.length, 0);
+  // la solicitud ya terminó (o se borró) y el producto sigue corto: vuelve a alertar
+  assert.equal(reconcileAlerts(today, [done], NONE).open.length, 1);
+});
+
+test("guardar: descartada no vuelve hasta que el producto reciba inventario", () => {
+  const today = [stockAlert(input(25, 100, { country: "CR" }), 0, TODAY)!];
+  const gone = stored({ status: "dismissed", closed_at: "2026-12-19T10:00:00+00:00", dismiss_reason: "Ya no se repone" });
+  assert.equal(reconcileAlerts(today, [gone], NONE).open.length, 0);
+  // un ajuste chico de stock no cuenta; una entrada de mercadería posterior sí
+  const small = { ...NONE, restocks: () => [{ at: "2026-12-19T15:00:00+00:00", units: 3, reason: "MANUAL" }] };
+  assert.equal(reconcileAlerts(today, [gone], small).open.length, 0);
+  const before = { ...NONE, restocks: () => [{ at: "2026-12-10T15:00:00+00:00", units: 500, reason: "STOCK_REQUEST" }] };
+  assert.equal(reconcileAlerts(today, [gone], before).open.length, 0);
+  const after = { ...NONE, restocks: () => [{ at: "2026-12-19T15:00:00+00:00", units: 500, reason: "STOCK_REQUEST" }] };
+  assert.equal(reconcileAlerts(today, [gone], after).open.length, 1);
+});
+
+test("el mensaje para WhatsApp dice la urgencia, el país, lo que hay y qué hacer", () => {
+  const a = stockAlert(input(25, 200, { country: "HN", stores: 2, storeNames: ["DC", "Valenza"] }), 0, TODAY)!;
+  const msg = alertMessage(a, () => "Honduras");
+  assert.match(msg, /^🔴 MUY URGENTE · Honduras\nGotas de magnesio\n200 u\. para 8 días/);
+  assert.match(msg, /Lo venden 2 tiendas: DC, Valenza\./);
+  assert.match(msg, /Qué hacer: pedir al laboratorio 1,500 u\.$/);
 });
