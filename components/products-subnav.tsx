@@ -7,6 +7,7 @@ const ITEMS = [
   { href: "/products", label: "Catálogo" },
   { href: "/products/performance", label: "Rendimiento" },
   { href: "/products/inventory", label: "Inventario" },
+  { href: "/products/coverage", label: "Cobertura" },
   { href: "/products/matrix", label: "Tienda × producto" },
   { href: "/products/competencia", label: "Competencia" },
 ];

@@ -2,8 +2,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { FixtureCtx, FixtureModule, Row } from "./types";
 
-const GT = "22222222-2222-4222-8222-222222222222";
-
 function inventoryStatus(args: Row, ctx: FixtureCtx) {
   const rows: Row[] = baseStatus(args, ctx);
   // para ver en local los estados de "Qué pedir": el que más sale, agotado; el segundo, con ~3 días
@@ -21,22 +19,13 @@ function inventoryStatus(args: Row, ctx: FixtureCtx) {
   surge("Sovexa", [58, 81, 94], 40);
   surge("MINI FAN", [22, 35, 41], 448);
   // alertas de inventario (lib/stock-alerts.ts), además del Sovexa de arriba (muy urgente, pedir al laboratorio):
-  // el cinturón de El Salvador vende 30 al día con 150 u., y Guatemala tiene 900 del mismo: sugiere el traslado
+  // el cinturón de El Salvador vende 30 al día con 150 u.; Guatemala tiene 900 del mismo con otro nombre (ver
+  // lib/dev-fixtures.ts): al confirmar la equivalencia en Cobertura, la alerta sugiere el traslado
   const belt = rows.find((x) => x.name.startsWith("Cinturón sin Hebilla"));
   if (belt) {
     belt.daily = [...Array(29).fill(30), 12];
     belt.out14 = 402;
     belt.stock = 150;
-  }
-  // (la fila de Guatemala no está en el catálogo: se agrega aquí, también cuando se pide solo esa cuenta)
-  if (!args.p_account || args.p_account === GT) {
-    const like = belt ?? baseStatus({}, ctx).find((x) => x.name.startsWith("Cinturón sin Hebilla"));
-    if (like) {
-      rows.push({
-        ...like, account_id: GT, account_name: ctx.ACCOUNTS.find((a) => a.id === GT)?.name ?? "Drop Guatemala", external_id: "p-gt-belt", code: "ID-GT01B",
-        stock: 900, out14: 0, ret14: 0, out30: 0, ret30: 0, daily: Array(30).fill(0), pending_orders: 0, last_out_at: null,
-      });
-    }
   }
   // la crema con biotina vendía 40 al día y se agotó hace 5 días, con pedidos esperando
   const cream = rows.find((x) => x.name.startsWith("Crema Tópica con Biotina"));
@@ -105,4 +94,4 @@ stock_movements.push(
 
 // pedidos de reposición ("Ya lo pedí") y tiempos fijados a mano: empiezan vacíos y se llenan desde el panel
 // las alertas de inventario (lib/stock-alerts.ts) se calculan al abrir Solicitudes: empiezan vacías
-export const fixtures: FixtureModule = { rpc: { inventory_status: inventoryStatus }, tables: { restock_orders: [], product_lead_times: [], stock_movements, stock_alerts: [], product_origins: [] } };
+export const fixtures: FixtureModule = { rpc: { inventory_status: inventoryStatus }, tables: { restock_orders: [], product_lead_times: [], stock_movements, stock_alerts: [], product_origins: [], product_links: [] } };

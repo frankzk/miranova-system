@@ -73,7 +73,15 @@ export type AlertInput = {
   stores: number;
   /** nombres de esas tiendas, de la que más pidió a la que menos */
   storeNames?: readonly string[];
+  /**
+   * Con qué producto de Guatemala se une, si alguien lo confirmó a mano: la clave de ese producto, o "" si se
+   * marcó que no tiene equivalente. Sin esto, se une por el nombre.
+   */
+  hubKey?: string | null;
 };
+
+/** La clave con la que un producto busca su equivalente en Guatemala. */
+export const hubKeyOf = (i: Pick<AlertInput, "hubKey"> & { row: { name: string } }) => i.hubKey ?? equivalenceKey(i.row.name);
 
 /** Lo que Guatemala tiene del mismo producto (su equivalente), para saber si puede mandar. */
 export type HubStock = {
@@ -241,7 +249,7 @@ export function stockAlerts(inputs: readonly AlertInput[], hub: ReadonlyMap<stri
   };
   const out: StockAlert[] = [];
   for (const i of [...inputs].sort((a, b) => cover(a) - cover(b))) {
-    const key = equivalenceKey(i.row.name);
+    const key = hubKeyOf(i);
     const a = stockAlert(i, fedByHub(i.country) ? (left.get(key) ?? 0) : 0, today);
     if (!a) continue;
     if (a.transfer > 0) left.set(key, Math.max(0, (left.get(key) ?? 0) - a.transfer));
@@ -354,4 +362,66 @@ export function reconcileAlerts(
 export function alertMessage(a: StockAlert, countryName: (c: string) => string = (c) => c): string {
   const stores = a.stores > 0 ? `\nLo venden ${plural(a.stores, "tienda", "tiendas")}${a.storeNames.length ? `: ${a.storeNames.slice(0, 3).join(", ")}` : ""}.` : "";
   return `${a.urgency === "very_urgent" ? "🔴 MUY URGENTE" : "🟠 URGENTE"} · ${countryName(a.country)}\n${a.name}\n${alertDetail(a)}.${stores}\nQué hacer: ${alertAction(a).replace(/\.$/, "")}.`;
+}
+
+// ─── Avisos de las muy urgentes ───
+
+const HOUR = 3_600_000;
+
+/**
+ * A cuáles alertas abiertas les toca correo: las muy urgentes que todavía no se avisaron (nuevas) y las que se
+ * avisaron hace 24 horas o más y siguen sin que nadie las confirme o las descarte (repetición).
+ */
+export function dueNotices(open: readonly StoredAlert[], now: number): { fresh: StoredAlert[]; remind: StoredAlert[] } {
+  const very = open.filter((a) => a.status === "open" && a.urgency === "very_urgent");
+  return {
+    fresh: very.filter((a) => !a.notified_at),
+    remind: very.filter((a) => a.notified_at && now - Date.parse(a.reminded_at ?? a.notified_at) >= STOCK_ALERT.repeatHours * HOUR),
+  };
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * El correo de las muy urgentes: una línea por producto con lo que hay, quién lo vende y qué hacer, el enlace a
+ * Solicitudes y, al final, el mismo texto listo para pegar en el grupo de WhatsApp.
+ */
+export function urgentAlertEmail(
+  alerts: readonly StockAlert[], kind: "new" | "reminder", link: string, countryName: (c: string) => string = (c) => c,
+): { subject: string; html: string; text: string } {
+  const url = `${link.replace(/\/$/, "")}/requests`;
+  const one = alerts[0];
+  const what = alerts.length === 1 ? `${one.name} (${countryName(one.country)})` : `${alerts.length} productos`;
+  const subject = kind === "new" ? `Inventario muy urgente · ${what}` : `Sigue sin respuesta · inventario muy urgente · ${what}`;
+  const lead = kind === "new"
+    ? `${alerts.length === 1 ? "Un producto que venden varias tiendas se está quedando" : "Estos productos que venden varias tiendas se están quedando"} sin existencia antes de que llegue una reposición.`
+    : `${alerts.length === 1 ? "Esta alerta lleva" : "Estas alertas llevan"} más de ${STOCK_ALERT.repeatHours} horas abiertas y nadie las confirmó ni las descartó.`;
+  const stores = (a: StockAlert) => (a.stores > 0 ? `Lo venden ${plural(a.stores, "tienda", "tiendas")}${a.storeNames.length ? `: ${a.storeNames.slice(0, 3).join(", ")}` : ""}.` : "");
+  const html = `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#f6f8fa;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0a2540">
+<div style="max-width:640px;margin:0 auto;padding:24px 16px">
+<p style="margin:0 0 4px;font-size:13px;color:#5f6b7a">Miranova · Solicitudes · Alertas de inventario</p>
+<h1 style="margin:0 0 6px;font-size:22px;line-height:1.3">${kind === "new" ? "Inventario muy urgente" : "Alertas muy urgentes sin respuesta"}</h1>
+<p style="margin:0 0 20px;font-size:14px;color:#425466">${esc(lead)}</p>
+<div style="background:#ffffff;border:1px solid #e3e8ee;border-radius:10px;margin:0 0 16px;overflow:hidden">
+${alerts.map((a, i) => `<div style="padding:12px 16px;${i ? "border-top:1px solid #eef1f4;" : ""}">
+<p style="margin:0;font-size:12px;font-weight:600;color:#cd3d64">${esc(countryName(a.country))}</p>
+<p style="margin:2px 0 0;font-size:14px;font-weight:600">${esc(a.name)}</p>
+<p style="margin:2px 0 0;font-size:14px;color:#0a2540"><strong>Qué hacer: ${esc(alertAction(a))}</strong></p>
+<p style="margin:2px 0 0;font-size:13px;color:#5f6b7a">${esc(alertDetail(a))}. ${esc(stores(a))}</p>
+</div>`).join("\n")}
+</div>
+<p style="margin:20px 0 8px"><a href="${esc(url)}" style="display:inline-block;background:#635bff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 16px;border-radius:8px">Confirmar o descartar en Solicitudes</a></p>
+<p style="margin:20px 0 6px;font-size:13px;font-weight:600;color:#425466">Para pegar en el grupo de WhatsApp</p>
+<pre style="margin:0;padding:12px 14px;background:#ffffff;border:1px solid #e3e8ee;border-radius:10px;font-family:inherit;font-size:13px;line-height:1.45;white-space:pre-wrap;color:#0a2540">${esc(alerts.map((a) => alertMessage(a, countryName)).join("\n\n"))}</pre>
+<p style="margin:16px 0 0;font-size:12px;color:#8792a2">Este aviso llega cuando una alerta pasa a muy urgente y se repite cada ${STOCK_ALERT.repeatHours} horas mientras nadie la confirme o la descarte.</p>
+</div></body></html>`;
+  const text = [
+    kind === "new" ? "Inventario muy urgente" : "Alertas muy urgentes sin respuesta",
+    lead,
+    "",
+    ...alerts.map((a) => alertMessage(a, countryName)),
+    "",
+    `Confirmar o descartar: ${url}`,
+  ].join("\n");
+  return { subject, html, text };
 }

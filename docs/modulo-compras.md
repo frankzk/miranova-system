@@ -762,6 +762,20 @@ Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts
   (`/imports/labs?producto=…&cantidad=…&pais=…#nueva`). Una confirmada no vuelve a salir mientras su solicitud siga
   abierta. Descartar pide un motivo; no vuelve hasta que el producto reciba una entrada de 20 u. o más.
 - **Permiso.** `requests`: quien usa Solicitudes confirma y descarta.
+- **Avisos.** Cuando una alerta pasa a muy urgente les llega un correo a los dueños del panel (su usuario es su
+  correo; si ninguno lo tiene, a quienes reciben el resumen de la mañana), con qué hacer, el enlace a Solicitudes y el
+  texto para pegar en el grupo de WhatsApp. Si a las 24 horas sigue abierta, se repite (`notified_at`, `reminded_at`).
+- **Inventario.** El botón «Ya lo pedí» pasó a «Pedir»: lleva a la alerta abierta del producto o, si no tiene, abre
+  una solicitud nueva ya llena (`/requests?producto=…&cantidad=…&pais=…#nueva`). Los pedidos anotados antes con
+  «Ya lo pedí» siguen contando como en camino.
+- **Cobertura** (`/products/coverage`, lógica en `lib/coverage.ts`). Una fila por producto de Drop con existencia o
+  movimiento, por país y bodega: existencia, privatizadas, venta diaria, días que alcanza, lo que viene, punto de
+  alerta y estado (alerta muy urgente o urgente, agotado, bajo el punto, al día, sin venta). Por defecto muestra lo que
+  falta. Excel con los mismos filtros en `/api/export/coverage`.
+- **Equivalencias.** Dos productos de países distintos son el mismo si se llaman igual (sin tildes, mayúsculas ni
+  signos). Los de Honduras y El Salvador que se parecen a uno de Guatemala sin llamarse igual (mismo SKU, o la mitad
+  o más de las palabras del nombre) salen en Cobertura para confirmarlos una vez: «es el mismo que…» o «no es el
+  mismo». Queda en `product_links` y las alertas lo usan para saber si Guatemala puede mandar ese producto.
 
 ## 7. Integraciones
 
