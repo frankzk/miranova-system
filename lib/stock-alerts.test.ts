@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  alertAction, alertDetail, alertPoint, alertUrgency, equivalenceKey, hubSurplus, newLeadDays, stockAlert, stockAlerts, toOrder,
+  alertAction, alertDetail, alertPoint, alertUrgency, equivalenceKey, hubSurplus, isStale, newLeadDays, peakPace, stockAlert, stockAlerts, toOrder,
   type AlertInput, type HubStock,
 } from "./stock-alerts.ts";
 
@@ -166,4 +166,28 @@ test("equivalencia entre países: el mismo nombre sin tildes, mayúsculas ni sig
 test("el detalle dice lo que hay, a qué ritmo se vende y el punto que se cruzó", () => {
   const a = stockAlert(input(25, 200, { country: "CR", incoming: 100 }), 0, TODAY)!;
   assert.equal(alertDetail(a), "200 u. para 8 días · 25 u./día · vienen 100 u. · punto de alerta 450 u. (18 días)");
+});
+
+test("un producto agotado con pedidos esperando alerta con el ritmo de antes de agotarse", () => {
+  // vendía 40 al día; se agotó hace 5 días y el promedio bajó a menos de 25
+  const i = input(0, 0, { country: "CR" });
+  i.row = { ...i.row, out14: 320, pending_orders: 12, daily: [...Array(16).fill(0), ...Array(8).fill(40), 0, 0, 0, 0, 0, 0] };
+  assert.equal(Math.round(peakPace(i.row.daily)), 40);
+  const a = stockAlert(i, 0, TODAY)!;
+  assert.ok(a.soldOut);
+  assert.equal(Math.round(a.rate), 40);
+  assert.match(alertDetail(a), /^Agotado, 12 pedidos esperando · vendía 40 u\.\/día/);
+  // sin pedidos esperando, o si nunca llegó a 25 al día, no alerta
+  assert.equal(stockAlert({ ...i, row: { ...i.row, pending_orders: 0 } }, 0, TODAY), null);
+  const slow = input(0, 0, { country: "CR" });
+  slow.row = { ...slow.row, out14: 100, pending_orders: 3, daily: [...Array(20).fill(10), ...Array(10).fill(0)] };
+  assert.equal(stockAlert(slow, 0, TODAY), null);
+});
+
+test("un traslado con más de 15 días sin llegada ya no cuenta como en camino", () => {
+  assert.equal(isStale("2026-11-03", TODAY), true);
+  assert.equal(isStale("2026-12-04T10:00:00+00:00", TODAY), true);
+  assert.equal(isStale("2026-12-05", TODAY), false);
+  assert.equal(isStale("2026-12-16", TODAY), false);
+  assert.equal(isStale(null, TODAY), false);
 });

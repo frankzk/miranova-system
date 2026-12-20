@@ -7,7 +7,9 @@
 //   · punto de alerta = venta diaria × (días de abastecimiento + 3 de colchón);
 //   · abastecimiento: laboratorio 15 días, importación 30, traslado desde Guatemala 5; por producto se
 //     puede fijar otro número;
-//   · lo que viene en camino cuenta como existencia;
+//   · lo que viene en camino cuenta como existencia, salvo los traslados que llevan más de 15 días sin llegada
+//     registrada (casi siempre ya llegaron y nadie los cerró: contarlos esconde la alerta);
+//   · un producto agotado con pedidos esperando alerta con el ritmo que traía antes de agotarse;
 //   · Guatemala abastece a Honduras y El Salvador (entre ellos no): si a Guatemala le sobra el producto,
 //     la alerta pide el traslado; si no, producto nuevo. Costa Rica y Guatemala reciben del proveedor;
 //   · muy urgente si lo vendieron 2 tiendas o más en 7 días; urgente si fue una;
@@ -31,6 +33,8 @@ export const STOCK_ALERT = {
   veryUrgentStores: 2,
   /** una muy urgente sin respuesta se repite cada estas horas */
   repeatHours: 24,
+  /** un traslado sin llegada registrada después de estos días ya no cuenta como "en camino" */
+  staleDays: 15,
 };
 
 /** La bodega que reabastece a otros países y los países que reciben de ella. */
@@ -53,7 +57,7 @@ export const URGENCY: Record<Urgency, { label: string; tone: string }> = {
 
 /** Lo que el panel sabe de un producto de Drop en un país, para decidir si alerta. */
 export type AlertInput = {
-  row: Pick<InventoryRow, "account_id" | "account_name" | "external_id" | "name" | "stock" | "out14" | "ret14" | "daily"> & { code?: string | null };
+  row: Pick<InventoryRow, "account_id" | "account_name" | "external_id" | "name" | "stock" | "out14" | "ret14" | "daily"> & { code?: string | null; pending_orders?: number };
   country: string;
   /** unidades que vienen en camino: pedidos, importaciones, traslados y órdenes de producción */
   incoming: number;
@@ -93,6 +97,9 @@ export type StockAlert = {
   rate: number;
   rate7: number;
   rate14: number;
+  /** agotado con pedidos esperando: se calcula con el ritmo que traía antes de agotarse */
+  soldOut: boolean;
+  pendingOrders: number;
   stock: number;
   incoming: number;
   refs: string[];
@@ -148,6 +155,21 @@ export function hubSurplus(h: HubStock | null | undefined): number {
   return Math.max(0, Math.floor(h.stock) - own);
 }
 
+/**
+ * El ritmo que traía un producto antes de agotarse: la mejor semana de los últimos 30 días (sin hoy). Un producto
+ * sin existencia deja de vender y su promedio baja justo cuando más urge reponerlo.
+ */
+export function peakPace(daily: readonly number[] | null | undefined): number {
+  const d = (daily ?? []).slice(0, -1);
+  let best = 0;
+  for (let i = 0; i + 7 <= d.length; i++) best = Math.max(best, d.slice(i, i + 7).reduce((t, v) => t + v, 0) / 7);
+  return Math.max(0, best);
+}
+
+/** Un traslado que salió (o se empezó a preparar) hace más de 15 días y sigue sin llegada: ya no cuenta como en camino. */
+export const isStale = (since: string | null | undefined, today: string): boolean =>
+  Boolean(since) && daysBetween(since!.slice(0, 10), today) > STOCK_ALERT.staleDays;
+
 export const alertUrgency = (stores: number): Urgency => (stores >= STOCK_ALERT.veryUrgentStores ? "very_urgent" : "urgent");
 
 /**
@@ -156,11 +178,13 @@ export const alertUrgency = (stores: number): Urgency => (stores >= STOCK_ALERT.
  */
 export function stockAlert(input: AlertInput, available: number, today: string): StockAlert | null {
   const { row } = input;
-  const rate = demand(row);
+  const stock = Math.max(0, row.stock);
+  const pendingOrders = Math.max(0, row.pending_orders ?? 0);
+  const soldOut = stock <= 0 && pendingOrders > 0;
+  const rate = soldOut ? Math.max(demand(row), peakPace(row.daily)) : demand(row);
   if (rate < STOCK_ALERT.minPerDay) return null;
 
   const country = input.country.toUpperCase();
-  const stock = Math.max(0, row.stock);
   const incoming = Math.max(0, input.incoming);
   const position = stock + incoming;
   const hub = fedByHub(country) ? Math.max(0, Math.floor(available)) : 0;
@@ -188,7 +212,7 @@ export function stockAlert(input: AlertInput, available: number, today: string):
   return {
     account_id: row.account_id, account_name: row.account_name, external_id: row.external_id, code: row.code ?? null, name: row.name, country,
     urgency: alertUrgency(input.stores),
-    rate, rate7: perDay7(row), rate14: perDay(row),
+    rate, rate7: perDay7(row), rate14: perDay(row), soldOut, pendingOrders,
     stock, incoming, refs: [...(input.refs ?? [])],
     daysLeft, stockoutOn,
     stores: input.stores, storeNames: [...(input.storeNames ?? [])],
@@ -248,5 +272,6 @@ export function alertAction(a: StockAlert): string {
 export function alertDetail(a: StockAlert): string {
   const days = a.daysLeft < 1 ? "menos de 1 día" : plural(Math.floor(a.daysLeft), "día", "días");
   const coming = a.incoming > 0 ? ` · vienen ${int(a.incoming)} u.` : "";
-  return `${int(a.stock)} u. para ${days} · ${int(a.rate)} u./día${coming} · punto de alerta ${int(a.point)} u. (${plural(a.pointDays, "día", "días")})`;
+  const have = a.soldOut ? `Agotado, ${plural(a.pendingOrders, "pedido esperando", "pedidos esperando")} · vendía ${int(a.rate)} u./día` : `${int(a.stock)} u. para ${days} · ${int(a.rate)} u./día`;
+  return `${have}${coming} · punto de alerta ${int(a.point)} u. (${plural(a.pointDays, "día", "días")})`;
 }
