@@ -84,6 +84,16 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
     return s ? `/requests?${s}` : "/requests";
   };
   const exportHref = `/api/export/requests?${query({ v: f.view.id })}`;
+  // llega desde Inventario ("Pedir en Solicitudes"): la solicitud nueva se abre con el producto, la cantidad y el país
+  const preProduct = typeof sp.producto === "string" ? sp.producto.trim().slice(0, 160) : "";
+  const preQty = Number(typeof sp.cantidad === "string" ? sp.cantidad : "");
+  const preCountry = typeof sp.pais === "string" && codes.includes(sp.pais.toUpperCase()) ? sp.pais.toUpperCase() : null;
+  const prefill = preProduct
+    ? {
+        store_name: "Miranova · Reposición", countries: preCountry ? [preCountry] : [],
+        items: [{ product: preProduct, quantity: Number.isSafeInteger(preQty) && preQty > 0 ? preQty : 0, ...(preCountry && preQty > 0 ? { country_quantities: { [preCountry]: preQty } } : {}) }],
+      }
+    : undefined;
   const form = (v?: Parameters<typeof RequestForm>[0]["v"]) => (
     <RequestForm action={saveRequest} v={v} countries={countries} stores={options.stores} prospects={options.prospects} products={options.products} today={today} />
   );
@@ -106,8 +116,8 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                 <IconDownload /> Descargar Excel
               </a>
             )}
-            <SideSheet trigger={<><IconPlus /> Nueva solicitud</>} triggerClass="btn btn-primary" title="Nueva solicitud" sub="Qué pide la tienda o el cliente potencial, cuánto y para qué países">
-              {form()}
+            <SideSheet key={prefill ? `${preProduct}:${preQty}:${preCountry}` : "nueva"} hash="nueva" trigger={<><IconPlus /> Nueva solicitud</>} triggerClass="btn btn-primary" title="Nueva solicitud" sub="Qué pide la tienda o el cliente potencial, cuánto y para qué países">
+              {form(prefill)}
             </SideSheet>
           </>
         }

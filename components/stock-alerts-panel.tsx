@@ -38,7 +38,7 @@ export function StockAlertsPanel({ alerts, countryName }: { alerts: StoredAlert[
   if (!alerts.length) return null;
   const very = alerts.filter((x) => x.urgency === "very_urgent").length;
   return (
-    <section className="panel sa-panel" aria-labelledby="sa-h">
+    <section className="panel sa-panel" id="alertas" aria-labelledby="sa-h">
       <div className="panel-head">
         <h2 id="sa-h">Alertas de inventario</h2>
         <span className="aside">

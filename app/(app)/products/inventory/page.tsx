@@ -3,14 +3,14 @@ import { AccountChips } from "@/components/account-chips";
 import { Drawer, DrawerClose } from "@/components/client";
 import { IconBox } from "@/components/icons";
 import { ProductsSubnav } from "@/components/products-subnav";
-import { CancelRestockForm, LeadTimeForm, RestockOrderForm, SendDigestForm } from "@/components/restock-forms";
+import { CancelRestockForm, LeadTimeForm, SendDigestForm } from "@/components/restock-forms";
 import { PageHead } from "@/components/ui";
 import { listAccounts } from "@/lib/accounts";
 import { requirePermission } from "@/lib/auth";
 import { storeProfiles } from "@/lib/contacts";
 import { fmtInt, fmtShort, todayHN } from "@/lib/format";
 import {
-  addDays, dayLabel, exclusiveByStore, exclusiveCover, INVENTORY_RULES, shortDate, LEAD_SOURCE, LEVEL_ORDER, productKey, REORDER, REORDER_LEVEL,
+  dayLabel, exclusiveByStore, exclusiveCover, INVENTORY_RULES, shortDate, LEAD_SOURCE, LEVEL_ORDER, productKey, REORDER, REORDER_LEVEL,
   reorderPlan, returnRate, urgency, type InventoryRow, type ReorderLevel, type ReorderPlan,
 } from "@/lib/inventory";
 import { inventoryStatus, inventorySupply } from "@/lib/inventory-data";
@@ -18,7 +18,8 @@ import { baseText, isSurge, runsOutText, surgePace, type SurgePace } from "@/lib
 import { can, importsAccess } from "@/lib/permissions";
 import { getScope } from "@/lib/scope";
 import { storeHref } from "@/lib/store-links";
-import { cancelRestockOrder, placeRestockOrder, saveLeadTime, sendDigestNow } from "./actions";
+import { listOpenAlerts } from "@/lib/stock-alerts-data";
+import { cancelRestockOrder, saveLeadTime, sendDigestNow } from "./actions";
 import "./inventory.css";
 
 export const metadata = { title: "Inventario" };
@@ -60,11 +61,15 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     return (Array.isArray(v) ? v[0] : v) ?? "";
   };
   const scope = await getScope(accounts);
-  const [all, supply, profiles] = await Promise.all([
+  const [all, supply, profiles, alerts] = await Promise.all([
     inventoryStatus(scope.account),
     inventorySupply(scope.account),
     storeProfiles().catch((e) => (console.error("inventario: tiendas", e), [])),
+    // alertas de inventario abiertas en Solicitudes: el producto que tiene una se pide desde allá
+    listOpenAlerts().catch((e) => (console.error("inventario: alertas", e), [])),
   ]);
+  const alerted = new Set(alerts.map((a) => `${a.account_id}:${a.product_external_id}`));
+  const countryOf = new Map(accounts.map((a) => [a.id, a.country]));
   const today = todayHN();
   const canStores = can(user, "stores");
   // nombre de cada tienda: el que manda Drop en el movimiento o, si no viene, el de sus pedidos
@@ -139,7 +144,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           <span className="label">En camino</span>
           <span className="value">{fmtInt(coming.length)}</span>
           <span className="foot">
-            {coming.length === 0 ? "Marca “Ya lo pedí” al pedir" : <>{u(comingUnits)}{late > 0 && <> · {late} {late === 1 ? "atrasado" : "atrasados"}</>}</>}
+            {coming.length === 0 ? "Lo pedido en Compras y Solicitudes" : <>{u(comingUnits)}{late > 0 && <> · {late} {late === 1 ? "atrasado" : "atrasados"}</>}</>}
           </span>
         </div>
       </section>
@@ -164,7 +169,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                       {p.inTransit > 0 && <> · vienen {u(p.inTransit)}</>}
                       {showAccount && <> · {r.account_name}</>}
                     </span>
-                    <Link className="btn btn-sm btn-primary" href={href({ p: keyOf(r) })} scroll={false}>Ya lo pedí</Link>
+                    <Link className="btn btn-sm btn-primary" href={href({ p: keyOf(r) })} scroll={false}>Pedir</Link>
                   </div>
                 </li>
               );
@@ -293,7 +298,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                         <td className="num strong">{p.needsOrder && p.qty > 0 ? u(p.qty) : <span className="subtle">—</span>}</td>
                         <td className="r">
                           <Link className={`btn btn-sm${p.needsOrder ? " btn-primary" : ""}`} href={href({ p: keyOf(r) })} scroll={false}>
-                            {p.needsOrder ? "Ya lo pedí" : "Ver"}
+                            {p.needsOrder ? "Pedir" : "Ver"}
                           </Link>
                         </td>
                       </tr>
@@ -317,6 +322,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       {sel && (
         <ProductDrawer
           r={sel} p={planOf(sel)} hot={surgeOf(sel)} today={today} closeHref={closeHref} canImports={importsAccess(user) !== null}
+          canRequest={can(user, "requests")} hasAlert={alerted.has(`${sel.account_id}:${sel.external_id}`)} country={countryOf.get(sel.account_id) ?? ""}
           storeName={(id, name) => nameOf(sel.account_id, id, name)} storeLink={canStores ? (id) => storeHref(sel.account_id, id) : null}
         />
       )}
@@ -324,7 +330,12 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   );
 }
 
-function ProductDrawer({ r, p, hot, today, closeHref, canImports, storeName, storeLink }: {
+function ProductDrawer({ r, p, hot, today, closeHref, canImports, canRequest, hasAlert, country, storeName, storeLink }: {
+  /** puede usar Solicitudes: ahí se pide la reposición */
+  canRequest: boolean;
+  /** el producto tiene una alerta de inventario abierta en Solicitudes */
+  hasAlert: boolean;
+  country: string;
   r: InventoryRow;
   p: ReorderPlan;
   hot: SurgePace | null;
@@ -428,11 +439,20 @@ function ProductDrawer({ r, p, hot, today, closeHref, canImports, storeName, sto
         )}
 
         <div className="section">
-          <h3>Ya lo pedí</h3>
-          <RestockOrderForm
-            action={placeRestockOrder} accountId={r.account_id} productId={r.external_id}
-            suggested={p.qty} eta={addDays(today, p.lead)} today={today} closeHref={closeHref}
-          />
+          <h3>Pedir reposición</h3>
+          {hasAlert ? (
+            <>
+              <p className="muted">Este producto tiene una alerta de inventario abierta en Solicitudes: confírmala allá para que pase a solicitud.</p>
+              {canRequest && <p><Link className="btn btn-primary btn-sm" href="/requests#alertas">Ver la alerta en Solicitudes</Link></p>}
+            </>
+          ) : (
+            <>
+              <p className="muted">La reposición se pide desde Solicitudes, para que todo quede en un solo lugar. Lo que ya anotaste aquí se sigue contando como en camino.</p>
+              {canRequest
+                ? <p><Link className="btn btn-primary btn-sm" href={`/requests?${new URLSearchParams({ producto: r.name, ...(p.qty > 0 ? { cantidad: String(p.qty) } : {}), ...(country ? { pais: country } : {}) })}#nueva`}>Pedir en Solicitudes{p.qty > 0 ? ` · ${u(p.qty)}` : ""}</Link></p>
+                : <p className="sub">Quien lleva Solicitudes registra el pedido.</p>}
+            </>
+          )}
         </div>
 
         {p.open.length > 0 && (
@@ -500,7 +520,7 @@ function Card({ r, p, hot, today, showAccount, open }: { r: InventoryRow; p: Reo
         <div><dt>Pedir</dt><dd>{p.needsOrder && p.qty > 0 ? u(p.qty) : "—"}</dd></div>
       </dl>
       <Link className={`btn btn-sm inv-card-btn${p.needsOrder ? " btn-primary" : ""}`} href={open} scroll={false}>
-        {p.needsOrder ? "Ya lo pedí" : "Ver detalle"}
+        {p.needsOrder ? "Pedir" : "Ver detalle"}
       </Link>
     </li>
   );
