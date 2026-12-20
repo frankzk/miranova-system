@@ -66,6 +66,8 @@ export type IncomingLine = {
   product_external_id: string | null;
   name: string;
   qty: number;
+  /** desde cuándo va (salió o, si todavía se prepara, se creó): para no contar los que nadie cerró */
+  since?: string | null;
 };
 
 const normName = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -90,7 +92,8 @@ export type SurgeStore = { name: string; orders: number };
 /** Pedidos recientes con sus productos (para ver qué tiendas empujan cada producto). */
 export type RecentOrder = { account_id: string; dropshipper: string | null; items: { product_external_id: string | null; product_name: string | null }[] };
 
-const nameKey = (accountId: string, name: string) => `${accountId}:name:${normName(name)}`;
+/** Clave por nombre de `storesByProduct`, para los pedidos que no traen el id del producto. */
+export const nameKey = (accountId: string, name: string) => `${accountId}:name:${normName(name)}`;
 
 /**
  * Pedidos por tienda de cada producto (clave cuenta:producto y, por si el pedido no trae el id, cuenta:nombre),

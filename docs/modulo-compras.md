@@ -734,6 +734,35 @@ Cuando una bodega cuenta lo que recibió (la llegada de un traslado o, en la bod
 - **Aviso de las 2 horas** (`DROP_ENTRY_HOURS`): recibido hace más de 2 horas, sin marcar y sin entrada vista (y de hace menos de 30 días). Sale en Inicio (`drop_entry_late`), en el correo de la mañana y en un correo aparte que se manda una sola vez por recepción (`drop_entry_notices`) a los destinatarios del resumen. Incluye las importaciones en estado "Recibido" que todavía no pasan a "Ingresado en Drop".
 - **Sincronización**: los productos de recepciones que esperan su entrada se revisan primero y en cada corrida (`entryProductsToWatch`), para ver la entrada a los pocos minutos.
 
+### 6.20 Alertas de inventario (la etapa previa de Solicitudes)
+
+Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts-data.ts`, pantalla en
+`components/stock-alerts-panel.tsx` (se dibuja arriba de `/requests`). Tablas `stock_alerts` y `product_origins`.
+
+- **Qué productos alertan.** Solo los de las cuentas de Drop que venden 25 u./día o más en ese país. La venta diaria es
+  la más alta entre el promedio de 7 días y el de 14. Un producto agotado con pedidos esperando se mide con la mejor
+  semana de sus últimos 30 días, porque sin existencia deja de vender.
+- **Punto de alerta.** Venta diaria × (días de abastecimiento + 3 de colchón). Días: laboratorio 15, importación 30,
+  traslado desde Guatemala 5. El origen se marca a mano en la alerta o sale del historial (vino en una importación o
+  hay una orden de producción con ese nombre); sin dato, laboratorio. Los días se pueden fijar por producto
+  (`product_lead_times`).
+- **Lo que viene en camino cuenta como existencia:** pedidos "Ya lo pedí", importaciones, órdenes de producción (su
+  reparto al país, en la proporción que falta recibir) y traslados. Un traslado con más de 15 días sin llegada
+  registrada no cuenta: casi siempre ya llegó y nadie lo cerró.
+- **De dónde se repone.** Guatemala abastece a Honduras y El Salvador (entre ellos no). Si a Drop Guatemala le sobra el
+  mismo producto (mismo nombre), la alerta sugiere el traslado y usa 5 + 3 días; "le sobra" es su existencia menos lo
+  que necesita para su propia venta. Lo que sobra se reparte una vez, primero al país con menos días. Costa Rica y
+  Guatemala reciben del proveedor. Hoy el panel solo conoce lo que está en Drop Guatemala, no lo que espera en bodega.
+- **Urgencia.** Muy urgente si lo vendieron 2 tiendas o más en los últimos 7 días; urgente si fue una o ninguna.
+- **Cuánto pedir.** Lo necesario para que al llegar haya 60 días de venta más el colchón, descontando lo que para
+  entonces quede.
+- **Ciclo.** Cada sincronización abre las alertas nuevas, actualiza las abiertas y resuelve las que ya no hacen falta.
+  Confirmar crea una solicitud a nombre de «Miranova · Reposición» con el reparto al país (así aparece en Traslados →
+  Por enviar) y ofrece el atajo: armar el traslado o crear la orden de producción ya llena
+  (`/imports/labs?producto=…&cantidad=…&pais=…#nueva`). Una confirmada no vuelve a salir mientras su solicitud siga
+  abierta. Descartar pide un motivo; no vuelve hasta que el producto reciba una entrada de 20 u. o más.
+- **Permiso.** `requests`: quien usa Solicitudes confirma y descarta.
+
 ## 7. Integraciones
 
 ### 7.1 Paqueteras

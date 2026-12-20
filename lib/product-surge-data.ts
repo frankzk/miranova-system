@@ -13,9 +13,9 @@ const STORE_DAYS = 3;
 const PAGE = 1000;
 
 /** Pedidos de los últimos días de unas cuentas, con sus productos (solo datos de Drop: se guarda hasta la próxima sincronización). */
-async function recentOrdersQuery(accountIds: string[]): Promise<RecentOrder[]> {
+async function recentOrdersQuery(accountIds: string[], days: number = STORE_DAYS): Promise<RecentOrder[]> {
   if (!accountIds.length) return [];
-  const since = new Date(Date.now() - STORE_DAYS * DAY).toISOString();
+  const since = new Date(Date.now() - days * DAY).toISOString();
   const out: RecentOrder[] = [];
   for (let start = 0; start < 20 * PAGE; start += PAGE) {
     const { data, error } = await db()
@@ -33,7 +33,8 @@ async function recentOrdersQuery(accountIds: string[]): Promise<RecentOrder[]> {
   }
   return out;
 }
-const recentOrders = synced("surge_recent_orders", recentOrdersQuery);
+/** Con caché hasta la próxima sincronización. `days`: cuántos días hacia atrás (3 para los saltos, 7 para las alertas de inventario). */
+export const recentOrders = synced("surge_recent_orders", recentOrdersQuery);
 
 /**
  * Productos que se dispararon en los últimos días (de una cuenta o de todas), con lo que viene en camino y

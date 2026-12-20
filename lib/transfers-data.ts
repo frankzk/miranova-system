@@ -121,12 +121,12 @@ export async function listLateTransfers(today: string): Promise<LateTransfer[]> 
  * bodega no registró su llegada. Para contar lo que viene en camino (lib/product-surge.ts).
  */
 export async function pendingTransferLines(): Promise<IncomingLine[]> {
-  const t = await db().from("transfers").select("id, code, dest_country").in("status", ["preparing", "transit"]);
+  const t = await db().from("transfers").select("id, code, dest_country, shipped_at, created_at").in("status", ["preparing", "transit"]);
   if (t.error) {
     if (missingTable(t.error)) return [];
     throw t.error;
   }
-  const transfers = (t.data ?? []) as { id: string; code: string; dest_country: string }[];
+  const transfers = (t.data ?? []) as { id: string; code: string; dest_country: string; shipped_at?: string | null; created_at?: string | null }[];
   if (!transfers.length) return [];
   const ids = transfers.map((x) => x.id);
   const [items, arrivals, points] = await Promise.all([
@@ -150,6 +150,7 @@ export async function pendingTransferLines(): Promise<IncomingLine[]> {
       product_external_id: i.product_external_id,
       name: i.name,
       qty: Number(i.qty),
+      since: byId.get(i.transfer_id)!.shipped_at ?? byId.get(i.transfer_id)!.created_at ?? null,
     }));
 }
 

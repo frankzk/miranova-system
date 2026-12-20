@@ -2,6 +2,7 @@ import Link from "next/link";
 import { IconDownload, IconPlus, IconSearch } from "@/components/icons";
 import { DeleteRequestForm, LinkDropProduct, RequestForm, RequestStatusSelect } from "@/components/request-forms";
 import { SideSheet } from "@/components/side-sheet";
+import { ConfirmedAlert, StockAlertsPanel } from "@/components/stock-alerts-panel";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
@@ -13,6 +14,8 @@ import {
   requestProductIndex, requestType, type RequestProduct,
 } from "@/lib/store-requests";
 import { listRequestProducts, listRequests, requestCountries, requestFormOptions } from "@/lib/store-requests-data";
+import type { StoredAlert } from "@/lib/stock-alerts";
+import { confirmedAlert, listOpenAlerts } from "@/lib/stock-alerts-data";
 import { deleteRequest, saveRequest, setRequestStatus } from "./actions";
 import "../imports/imports.css";
 import "./requests.css";
@@ -48,11 +51,15 @@ const day = (ymd: string, today: string) =>
 
 
 export default async function RequestsPage({ searchParams }: { searchParams: Promise<SP> }) {
-  const [user, all, countries, sp, newProducts] = await Promise.all([
+  const [user, all, countries, sp, newProducts, alerts] = await Promise.all([
     requirePermission("requests"), listRequests(), requestCountries(), searchParams,
     // productos nuevos (lo que piden y no está en Drop): si no se pueden leer, la página se ve igual
     listRequestProducts().catch((e) => (console.error("solicitudes: productos nuevos", e), [] as RequestProduct[])),
+    // alertas de inventario (la etapa previa): si no se pueden leer, la página se ve igual
+    listOpenAlerts().catch((e) => (console.error("solicitudes: alertas de inventario", e), [] as StoredAlert[])),
   ]);
+  // recién confirmada: se muestra qué sigue (armar el traslado o crear la orden)
+  const justConfirmed = typeof sp.confirmada === "string" ? await confirmedAlert(sp.confirmada).catch(() => null) : null;
   const options = await requestFormOptions(all, newProducts);
   const created = requestProductIndex(newProducts);
   const f = parseRequestFilters(sp);
@@ -88,6 +95,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
         sub={<>
           {fmtInt(open.length)} {open.length === 1 ? "abierta" : "abiertas"}
           {open.length > 0 && <> · {fmtInt(open.reduce((t, r) => t + r.quantity, 0))} unidades pedidas</>}
+          {alerts.length > 0 && <> · <span className="im-alert-text">{alerts.length} {alerts.length === 1 ? "alerta de inventario" : "alertas de inventario"}</span></>}
           {overdue > 0 && <> · <span className="im-alert-text">{overdue} con la fecha de llegada vencida</span></>}
           {" "}· lo que piden las tiendas y los clientes potenciales, para decidir qué traer
         </>}
@@ -104,6 +112,9 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
           </>
         }
       />
+
+      {justConfirmed && <ConfirmedAlert alert={justConfirmed} countryName={countryName} canOrder={can(user, "imports")} />}
+      <StockAlertsPanel alerts={alerts} countryName={countryName} />
 
       <nav className="tabs" aria-label="Solicitudes">
         {REQUEST_VIEWS.map((v) => (

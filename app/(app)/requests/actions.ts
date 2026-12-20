@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { authorizeAction } from "@/lib/auth";
 import { todayIn } from "@/lib/format";
 import {
@@ -10,6 +11,7 @@ import {
   cleanProductName, cleanRequest, isRequestPhotoPath, isRequestStatus, MAX_REQUEST_PHOTO_BYTES, norm, REQUEST_PHOTO_TYPES, requestPhotoProblem, requestPhotoType, requestPhotoUrl, requestStatus,
   type DropProductRef, type RequestProduct,
 } from "@/lib/store-requests";
+import { confirmAlert, dismissAlert, setProductSupply, syncStockAlerts } from "@/lib/stock-alerts-data";
 import { db } from "@/lib/supabase";
 
 // Solicitudes de tiendas y clientes potenciales: crear, editar, cambiar de estado y borrar; y los
@@ -246,4 +248,52 @@ export async function linkRequestProduct(id: string, target: { account_id: strin
   if (!data?.length) return { ok: false, msg: PRODUCT_GONE };
   revalidatePath("/requests");
   return { ok: true, msg };
+}
+
+// ─── Alertas de inventario (la etapa previa: lib/stock-alerts.ts) ───
+
+const ALERT_GONE = "Esa alerta ya no existe.";
+
+/** Confirmar una alerta: pasa a ser una solicitud a nombre de Miranova, con la cantidad sugerida o la que se escriba. */
+export async function confirmStockAlert(_prev: RequestFormState, form: FormData): Promise<RequestFormState> {
+  const auth = await authorizeAction("requests");
+  if (!auth.ok) return auth;
+  const id = field(form, "id");
+  if (!UUID.test(id)) return fail(ALERT_GONE);
+  const units = Number(field(form, "units").replace(/[,\s]/g, ""));
+  const r = await confirmAlert(id, units, auth.user.id, auth.user.name ?? "");
+  if ("error" in r) return fail(r.error);
+  revalidatePath("/requests");
+  revalidatePath("/imports/transfers");
+  // la página muestra qué sigue: armar el traslado o crear la orden, ya llenos
+  redirect(`/requests?confirmada=${id}`);
+}
+
+/** Descartar una alerta con su motivo: no vuelve hasta que el producto reciba inventario. */
+export async function dismissStockAlert(_prev: RequestFormState, form: FormData): Promise<RequestFormState> {
+  const auth = await authorizeAction("requests");
+  if (!auth.ok) return auth;
+  const id = field(form, "id");
+  if (!UUID.test(id)) return fail(ALERT_GONE);
+  const r = await dismissAlert(id, field(form, "reason"), auth.user.id);
+  if ("error" in r) return fail(r.error);
+  revalidatePath("/requests");
+  return { ok: true, msg: `Alerta de ${r.name} descartada.` };
+}
+
+/** De dónde viene el producto y cuántos días tarda: se guarda y la alerta se recalcula con eso. */
+export async function saveAlertSupply(_prev: RequestFormState, form: FormData): Promise<RequestFormState> {
+  const auth = await authorizeAction("requests");
+  if (!auth.ok) return auth;
+  const account = field(form, "account_id");
+  const product = field(form, "external_id").slice(0, 120);
+  if (!UUID.test(account) || !product) return fail(ALERT_GONE);
+  const origin = field(form, "origin");
+  if (origin && origin !== "lab" && origin !== "import") return fail("Origen no válido.");
+  const days = field(form, "lead_days");
+  const r = await setProductSupply(account, product, origin ? (origin as "lab" | "import") : null, days ? Number(days) : null, auth.user.id);
+  if ("error" in r) return fail(r.error);
+  await syncStockAlerts().catch((e) => console.error("alertas de inventario: recalcular", e));
+  revalidatePath("/requests");
+  return { ok: true, msg: "Guardado: la alerta ya usa esos datos." };
 }
