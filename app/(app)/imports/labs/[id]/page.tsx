@@ -14,11 +14,11 @@ import { fmtInt, todayIn } from "@/lib/format";
 import { LAB_DESTINATIONS, labStatus } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
-import { countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, progressText, receptionText, replaceNotice } from "@/lib/production";
+import { accountCountry, countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, progressText, receptionText, replaceNotice } from "@/lib/production";
 import { docsOf, getOrder, sentForOrder } from "@/lib/production-data";
 import { needsEntry } from "@/lib/drop-entry";
 import { orderEntries, type EntryRow } from "@/lib/drop-entry-data";
-import { dayLabel } from "@/lib/transfers";
+import { dayLabel, HUB_COUNTRY } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import { removeDelivery, removeSpec, setDeliveryStocked } from "../../../produccion/actions";
 import { saveLabPurchase } from "../actions";
@@ -52,6 +52,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const byCountry = countryAllocation(order.distribution);
   // la cortesía que llega a la bodega de Guatemala se reparte sola: al destino con más unidades (o por igual si empatan)
   const gift = courtesySplit(order.distribution, hubCourtesy(order.deliveries));
+  const giftAway = Object.keys(gift).some((account) => accountCountry(account) !== HUB_COUNTRY);
   const giftDirect = p.courtesy_dispatched > 0 ? order.deliveries.filter((d) => d.transfer_id && d.courtesy_qty > 0) : [];
   const notice = replaceNotice(order, order.deliveries, p);
   // lo que la bodega de Guatemala recibió frente a las entradas de Drop; si falla, la página se ve igual sin ese detalle
@@ -155,7 +156,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 <p className="pr-countries">Por país: {byCountry.map((c) => `${countryByCode(c.country)?.name ?? c.country} ${fmtInt(c.qty)}`).join(" · ")}</p>
                 <p className="sub pr-gift">
                   {Object.keys(gift).length > 0
-                    ? "La cortesía se reparte sola: va al destino con más unidades solicitadas y, si hay empate, por partes iguales. Ya cuenta en «Por enviar»."
+                    ? `La cortesía se reparte sola: va al destino con más unidades solicitadas y, si hay empate, por partes iguales.${giftAway ? " Lo que le toca a otro país ya cuenta en «Por enviar»." : " Como le toca a Guatemala, se queda en su bodega."}`
                     : "Si el laboratorio registra cortesía al entregar, se reparte sola: al destino con más unidades solicitadas y, si hay empate, por partes iguales."}
                   {giftDirect.length > 0 && ` La de una entrega directa (${giftDirect.map((d) => `${fmtInt(d.courtesy_qty)} u. en la entrega ${d.number}`).join(", ")}) se queda en la bodega a la que llegó.`}
                 </p>

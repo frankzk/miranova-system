@@ -167,44 +167,78 @@ export function flowEvidence(requests: readonly StoreRequest[], shipments: reado
 const n = (v: number) => v.toLocaleString("en-US");
 const list = (items: string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join("; ")} y ${items.at(-1)}`);
 
-/**
- * Lo que falta para poder poner una solicitud en ese estado (null: se puede). "Solicitado por el cliente",
- * "En espera" y "Descartada" no piden nada.
- */
-export function statusBlock(status: RequestStatus, e: RequestEvidence, countryName: (c: string) => string = (c) => c): string | null {
+/** Lo que le falta a una solicitud para un estado, antes de decirlo con palabras. */
+type Missing =
+  | { kind: "order" | "hub" | "allocate" | "empty" | "hub_only" }
+  | { kind: "send"; legs: FlowLeg[] }
+  | { kind: "arrival" | "entry"; legs: FlowLeg[]; waiting: string[] };
+
+function missingFor(status: RequestStatus, e: RequestEvidence): Missing | null {
   if (status === "pending" || status === "dropped" || status === "on_hold") return null;
-  if (status === "lab_requested") {
-    return e.ordered.length ? null : "Todavía no hay una orden de producción ni una importación con este producto. Créala en Compras y el estado cambia solo.";
-  }
-  if (status === "gt_received") {
-    return e.hub_received ? null : "La bodega de Guatemala todavía no registra que recibió este producto (de una entrega del laboratorio o de una importación).";
-  }
+  if (status === "lab_requested") return e.ordered.length ? null : { kind: "order" };
+  if (status === "gt_received") return e.hub_received ? null : { kind: "hub" };
   const away = e.legs.filter((l) => l.country !== HUB);
-  if (!e.legs.length) return e.unallocated > 0 ? "Primero reparte las unidades por país («Editar reparto»)." : "La solicitud no tiene unidades para ningún país.";
-  if (status === "in_progress" && !away.length) {
-    return "Esta solicitud es solo para Guatemala: no pasa por traslado. Cuando la bodega de Guatemala la reciba pasa a «Recibido y verificado en destino».";
-  }
+  if (!e.legs.length) return { kind: e.unallocated > 0 ? "allocate" : "empty" };
+  if (status === "in_progress" && !away.length) return { kind: "hub_only" };
   const unsent = away.filter((l) => l.shipped < l.allocated);
-  if (unsent.length) {
-    const what = list(unsent.map((l) => `${n(l.allocated - l.shipped)} u. de ${l.product} a ${countryName(l.country)}${l.preparing.length ? ` (${l.preparing.join(", ")} está armado pero no ha salido)` : ""}`));
-    return `Falta enviar ${what}. El traslado lo arma quien despacha y solo sale con su manifiesto, la foto de la carga y el costo con comprobante.`;
-  }
+  if (unsent.length) return { kind: "send", legs: unsent };
   if (status === "in_progress") return null;
   const notArrived = e.legs.filter((l) => l.arrived < l.allocated);
-  if (notArrived.length) {
-    const waiting = [...new Set(notArrived.flatMap((l) => l.waiting_arrival))];
-    if (waiting.length) return `Falta que la bodega registre su llegada (su conteo con foto): ${list(waiting)}.`;
-    return `Falta que la bodega de ${list([...new Set(notArrived.map((l) => countryName(l.country)))])} reciba y cuente ${list(notArrived.map((l) => `${n(l.allocated - l.arrived)} u. de ${l.product}`))}.`;
-  }
+  if (notArrived.length) return { kind: "arrival", legs: notArrived, waiting: [...new Set(notArrived.flatMap((l) => l.waiting_arrival))] };
   if (status === "dest_verified") return null;
   const notEntered = e.legs.filter((l) => l.entered < l.allocated);
-  if (notEntered.length) {
-    const waiting = [...new Set(notEntered.flatMap((l) => l.waiting_entry))];
-    return waiting.length
-      ? `Falta ingresar en Drop lo que ya contó la bodega: ${list(waiting)}. Se marca solo cuando Drop registra la entrada.`
-      : `Falta ingresar en Drop ${list(notEntered.map((l) => `${n(l.allocated - l.entered)} u. de ${l.product} (${countryName(l.country)})`))}.`;
-  }
+  if (notEntered.length) return { kind: "entry", legs: notEntered, waiting: [...new Set(notEntered.flatMap((l) => l.waiting_entry))] };
   return null;
+}
+
+/**
+ * Lo que falta para poder poner una solicitud en ese estado (null: se puede), dicho completo. "Solicitado por el
+ * cliente", "En espera" y "Descartada" no piden nada.
+ */
+export function statusBlock(status: RequestStatus, e: RequestEvidence, countryName: (c: string) => string = (c) => c): string | null {
+  const m = missingFor(status, e);
+  if (!m) return null;
+  switch (m.kind) {
+    case "order": return "Todavía no hay una orden de producción ni una importación con este producto. Créala en Compras y el estado cambia solo.";
+    case "hub": return "La bodega de Guatemala todavía no registra que recibió este producto (de una entrega del laboratorio o de una importación).";
+    case "allocate": return "Primero reparte las unidades por país («Editar reparto»).";
+    case "empty": return "La solicitud no tiene unidades para ningún país.";
+    case "hub_only": return "Esta solicitud es solo para Guatemala: no pasa por traslado. Cuando la bodega de Guatemala la reciba pasa a «Recibido y verificado en destino».";
+    case "send": {
+      const what = list(m.legs.map((l) => `${n(l.allocated - l.shipped)} u. de ${l.product} a ${countryName(l.country)}${l.preparing.length ? ` (${l.preparing.join(", ")} está armado pero no ha salido)` : ""}`));
+      return `Falta enviar ${what}. El traslado lo arma quien despacha y solo sale con su manifiesto, la foto de la carga y el costo con comprobante.`;
+    }
+    case "arrival":
+      if (m.waiting.length) return `Falta que la bodega registre su llegada (su conteo con foto): ${list(m.waiting)}.`;
+      return `Falta que la bodega de ${list([...new Set(m.legs.map((l) => countryName(l.country)))])} reciba y cuente ${list(m.legs.map((l) => `${n(l.allocated - l.arrived)} u. de ${l.product}`))}.`;
+    case "entry":
+      return m.waiting.length
+        ? `Falta ingresar en Drop lo que ya contó la bodega: ${list(m.waiting)}. Se marca solo cuando Drop registra la entrada.`
+        : `Falta ingresar en Drop ${list(m.legs.map((l) => `${n(l.allocated - l.entered)} u. de ${l.product} (${countryName(l.country)})`))}.`;
+  }
+}
+
+/** Lo mismo en corto, para verlo debajo del estado en la lista. */
+function briefBlock(m: Missing, countryName: (c: string) => string): string {
+  const byCountry = (legs: FlowLeg[], left: (l: FlowLeg) => number) => {
+    const sum = new Map<string, number>();
+    for (const l of legs) sum.set(l.country, (sum.get(l.country) ?? 0) + left(l));
+    return list([...sum.entries()].map(([c, units]) => `${n(units)} u. a ${countryName(c)}`));
+  };
+  const codes = (labels: string[]) => list(labels.map((x) => x.split(" → ")[0]).filter((x, i, all) => all.indexOf(x) === i));
+  switch (m.kind) {
+    case "order": return "Falta la orden de producción o la importación.";
+    case "hub": return "Falta que la bodega de Guatemala lo reciba.";
+    case "allocate": return "Falta repartir las unidades por país («Editar reparto»).";
+    case "empty": return "Sin unidades para ningún país.";
+    case "hub_only": return "Solo para Guatemala: no pasa por traslado.";
+    case "send": {
+      const armed = [...new Set(m.legs.flatMap((l) => l.preparing))];
+      return `Falta enviar ${byCountry(m.legs, (l) => l.allocated - l.shipped)}.${armed.length ? ` ${list(armed)} ya ${armed.length === 1 ? "está armado" : "están armados"}, sin salir.` : ""}`;
+    }
+    case "arrival": return m.waiting.length ? `En camino: falta la llegada de ${codes(m.waiting)}.` : `Falta que lo reciba la bodega de ${list([...new Set(m.legs.map((l) => countryName(l.country)))])}.`;
+    case "entry": return m.waiting.length ? `Falta ingresar en Drop lo de ${codes(m.waiting)}.` : "Falta ingresarlo en Drop.";
+  }
 }
 
 /** El estado más avanzado del recorrido que la prueba sostiene (como mínimo, "Solicitado por el cliente"). */
@@ -223,16 +257,19 @@ export function autoStatus(r: Pick<StoreRequest, "status">, e: RequestEvidence):
   return rank(target) > rank(r.status) ? target : null;
 }
 
-/** Qué falta para el siguiente paso, para verlo debajo del estado (null: nada que decir). */
+/** Qué falta para el siguiente paso, en corto, para verlo debajo del estado (null: nada que decir). */
 export function nextStep(r: Pick<StoreRequest, "status">, e: RequestEvidence, countryName: (c: string) => string = (c) => c): string | null {
   const at = rank(r.status);
   if (at < 0 || r.status === "done") return null;
-  if (e.unallocated > 0 && !e.legs.length) return "Falta repartir las unidades por país («Editar reparto»).";
+  if (e.unallocated > 0 && !e.legs.length) return briefBlock({ kind: "allocate" }, countryName);
+  // si ya hay un traslado armado o enviado, lo que importa decir es eso, no la orden
+  const moving = e.legs.some((l) => l.preparing.length > 0 || l.shipped > 0);
   for (const s of FLOW.slice(at + 1)) {
     // lo de solo Guatemala no pasa por "En tránsito"
     if (s === "in_progress" && e.legs.length > 0 && e.legs.every((l) => l.country === HUB)) continue;
-    const block = statusBlock(s, e, countryName);
-    if (block) return block;
+    if (moving && (s === "lab_requested" || s === "gt_received")) continue;
+    const m = missingFor(s, e);
+    if (m) return briefBlock(m, countryName);
   }
   return null;
 }

@@ -67,5 +67,5 @@ export function EntryLines({ reception: r, check, now }: { reception: EntryRecep
  */
 export function DropApprovalNote({ reception: r }: { reception: EntryReception }) {
   if (!needsEntry(r) || !needsDropApproval(r)) return null;
-  return <p className="de-call"><b>Llama a Drop.</b> {DROP_APPROVAL_NOTE}. Lo aprueba quien recibe en {r.place}.</p>;
+  return <p className="de-call"><b>No olvides la llamada.</b> {DROP_APPROVAL_NOTE}. Lo aprueba quien recibe en {r.place}.</p>;
 }

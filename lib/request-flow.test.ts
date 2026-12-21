@@ -49,14 +49,17 @@ test("avanza con lo que pasa: orden, recepción en Guatemala, traslado enviado, 
   e = of(r, [received, ship({ ...hn, stage: "preparing" }), ship({ ...sv, stage: "preparing" })]);
   assert.equal(reachable(e), "gt_received");
   assert.match(statusBlock("in_progress", e, name)!, /a Honduras \(TR-2026-020 está armado pero no ha salido\)/);
+  // sin orden registrada pero con el traslado armado: lo que se dice es lo del traslado
+  assert.equal(nextStep(r, of(r, [ship({ ...hn, stage: "preparing" })]), name), "Falta enviar 250 u. a Honduras y 250 u. a El Salvador. TR-2026-020 ya está armado, sin salir.");
   // salió solo el de El Salvador: no basta
   e = of(r, [received, ship({ ...hn, stage: "preparing" }), ship(sv)]);
   assert.equal(reachable(e), "gt_received");
-  assert.match(nextStep(r, e, name)!, /^Falta enviar 250 u\. de Cinturón sin hebilla a Honduras/);
+  assert.equal(nextStep(r, e, name), "Falta enviar 250 u. a Honduras. TR-2026-020 ya está armado, sin salir.");
   // salieron los dos
   e = of(r, [received, ship(hn), ship(sv)]);
   assert.equal(reachable(e), "in_progress");
   assert.equal(autoStatus(r, e), "in_progress");
+  assert.equal(nextStep(req({ status: "in_progress" }), e, name), "En camino: falta la llegada de TR-2026-020 y TR-2026-021.");
   assert.equal(statusBlock("dest_verified", e, name), "Falta que la bodega registre su llegada (su conteo con foto): TR-2026-020 → Miranova · San Pedro Sula y TR-2026-021 → Bodega Alex El Salvador.");
   // llegó uno; el otro sigue en camino
   e = of(r, [received, ship({ ...hn, stage: "arrived" }), ship(sv)]);
@@ -103,7 +106,9 @@ test("solo para Guatemala: no pasa por traslado; sin reparto: primero hay que re
   assert.equal(reachable(of(gt, [hub("transit")])), "lab_requested");
   assert.equal(reachable(of(gt, [hub("arrived")])), "dest_verified");
   assert.equal(reachable(of(gt, [hub("entered")])), "done");
-  assert.equal(nextStep(gt, of(gt, [hub("arrived")]), name), "Falta ingresar en Drop lo que ya contó la bodega: OP-2026-002 · entrega 1 → Drop Guatemala. Se marca solo cuando Drop registra la entrada.");
+  assert.equal(nextStep(gt, of(gt, [hub("arrived")]), name), "Falta ingresar en Drop lo de OP-2026-002 · entrega 1.");
+  assert.equal(statusBlock("done", of(gt, [hub("arrived")]), name), "Falta ingresar en Drop lo que ya contó la bodega: OP-2026-002 · entrega 1 → Drop Guatemala. Se marca solo cuando Drop registra la entrada.");
+  assert.equal(nextStep(gt, of(gt, []), name), "Falta la orden de producción o la importación.");
   // varios países y sin repartir
   const loose = req({ items: [{ product: "Hepatex", quantity: 50 }] });
   assert.equal(statusBlock("done", of(loose, [])), "Primero reparte las unidades por país («Editar reparto»).");
