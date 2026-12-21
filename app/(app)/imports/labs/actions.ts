@@ -7,11 +7,12 @@ import { todayIn } from "@/lib/format";
 import { cleanLabPurchase, isLabStatus, LAB_DESTINATIONS, labStatus, type LabFields } from "@/lib/lab-purchases";
 import { can } from "@/lib/permissions";
 import { defaultLabPoint, nextOrderCode } from "@/lib/production";
+import { advanceRequestsQuietly } from "@/lib/request-flow-data";
 import { db } from "@/lib/supabase";
 import { listPoints, removeTransferFiles } from "@/lib/transfers-data";
 
 // Compras › Laboratorios: crear, editar, cambiar de estado y borrar la orden de producción. Lo que pasa después
-// (ficha técnica, viabilidad, entregas y su recepción) está en app/(app)/produccion/actions.ts.
+// (ficha técnica, entregas y su recepción) está en app/(app)/produccion/actions.ts.
 
 export type LabFormState = { ok: boolean; msg: string } | null;
 
@@ -45,6 +46,7 @@ export async function saveLabPurchase(_prev: LabFormState, form: FormData): Prom
       unit_price_gtq: field(form, "unit_price_gtq"),
       fx_gtq_per_usd: field(form, "fx_gtq_per_usd"),
       notes: field(form, "notes"),
+      promised_at: field(form, "promised_at"),
     },
     todayIn(),
     money,
@@ -53,7 +55,9 @@ export async function saveLabPurchase(_prev: LabFormState, form: FormData): Prom
   const row = money ? c.row : withoutMoney(c.row);
   const now = new Date().toISOString();
   if (id) {
-    const { data, error } = await db().from("lab_purchases").update({ ...row, updated_at: now }).eq("id", id).select("id");
+    // la cortesía no se edita aquí: la lleva la orden según lo que registra el laboratorio en sus entregas
+    const { qty_courtesy: _courtesy, ...edited } = row;
+    const { data, error } = await db().from("lab_purchases").update({ ...edited, updated_at: now }).eq("id", id).select("id");
     if (error) return fail(`No se pudo guardar: ${error.message}`);
     if (!data?.length) return fail(GONE);
   } else {
@@ -65,13 +69,15 @@ export async function saveLabPurchase(_prev: LabFormState, form: FormData): Prom
     for (let attempt = 0; attempt < 3 && !created; attempt++) {
       const { data: codes } = await db().from("lab_purchases").select("code");
       const code = nextOrderCode(year, ((codes ?? []) as { code: string | null }[]).map((x) => x.code));
-      const { data, error } = await db().from("lab_purchases").insert({ ...row, code, lab_point_id: lab?.id ?? null, viability: "pending", created_by: auth.user.id, created_at: now, updated_at: now }).select("id").single();
+      const { data, error } = await db().from("lab_purchases").insert({ ...row, qty_courtesy: 0, code, lab_point_id: lab?.id ?? null, created_by: auth.user.id, created_at: now, updated_at: now }).select("id").single();
       if (!error && data) created = (data as { id: string }).id;
       else if (error && !/duplicate|unique/i.test(error.message)) return fail(`No se pudo guardar: ${error.message}`);
       else last = error?.message ?? "";
     }
     if (!created) return fail(`No se pudo guardar${last ? `: ${last}` : ""}. Inténtalo de nuevo.`);
     await db().from("lab_events").insert({ purchase_id: created, note: "Orden creada", by_user: auth.user.id, at: now });
+    // las solicitudes de ese producto pasan solas a "Solicitado al laboratorio"
+    await advanceRequestsQuietly();
     revalidatePath("/imports/labs");
     // a su página: ahí se sube la ficha técnica, que es lo que hace falta para que el laboratorio la vea
     redirect(`/imports/labs/${created}`);

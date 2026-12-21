@@ -79,7 +79,7 @@ Solo los conceptos que existen en el código.
 | **Reparto (prorrateo)** | Cómo se divide un costo entre líneas: por valor, por unidades, por peso o todo a un producto. |
 | **Recepción** | Lo que la bodega contó al llegar: recibidas, dañadas y nota por línea. |
 | **Unidades buenas** | Recibidas − dañadas (si se contó); si no se contó, las pedidas. |
-| **Aviso a la bodega / reportada** | Marca de que ya se avisó a la bodega del país (Boxful) que viene la importación. Se arma un mensaje para WhatsApp. |
+| **Aviso a la bodega / reportada** | Marca de que ya se avisó a la bodega del país (la de Drop) que viene la importación. Se arma un mensaje para WhatsApp. |
 | **Ingresado en Drop** | Estado `in_drop`: la mercadería ya está en el inventario de Drop. Puede ponerse a mano o automáticamente. |
 | **Entrada de mercadería** | Movimiento de stock de Drop con razón `STOCK_REQUEST`, `INITIAL_STOCK` o `MANUAL` y unidades > 0. Sirve para detectar la llegada. |
 | **Seguimiento automático** | Consulta periódica a la paquetera (DHL/FedEx/UPS) o a 17TRACK. Guarda `track_*` en la importación. |
@@ -672,7 +672,7 @@ Tabla de países reconocidos: `lib/track-place.ts:12-28` (incluye PERU → PE).
 
 - Producto obligatorio (≤ 160); laboratorio ≤ 120; notas ≤ 2000.
 - Cantidades enteras (se acepta "1,500"); máximo 10 000 000; solicitada > 0; cortesía ≥ 0; cajas opcional.
-- Reparto: 8 cuentas fijas (`LAB_DESTINATIONS`: Miranova GT, Miranova HN, Mireva HN, Miranova SV, Miranova CR, Mireva CR, Dropi GT, Dropi CR); **lo repartido no puede superar solicitada + cortesía**. Lo que falta repartir se muestra.
+- Reparto: 8 cuentas fijas (`LAB_DESTINATIONS`: Miranova GT, Miranova HN, Mireva HN, Miranova SV, Miranova CR, Mireva CR, Dropi GT, Dropi CR); **lo repartido no puede superar lo solicitado** (la cortesía se reparte sola: ver 6.22). Lo que falta repartir se muestra.
 - Fechas: solicitud vacía = hoy; no puede ser futura; traslado ≥ solicitud; llegada ≥ traslado (o ≥ solicitud). Si el estado es "Llegó a bodega" sin fecha, se toma hoy (o la de solicitud si fuera posterior).
 - Con Dinero: precio unitario (acepta prefijo "Q" y comas) y tipo de cambio > 0. Sin Dinero no se leen y, al editar, **no se tocan** los guardados.
 
@@ -757,7 +757,7 @@ Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts
 - **Cuánto pedir.** Lo necesario para que al llegar haya 60 días de venta más el colchón, descontando lo que para
   entonces quede.
 - **Ciclo.** Cada sincronización abre las alertas nuevas, actualiza las abiertas y resuelve las que ya no hacen falta.
-  Confirmar crea una solicitud a nombre de «Miranova · Reposición» con el reparto al país (así aparece en Traslados →
+  Confirmar crea una solicitud a nombre de «Miranova» con el reparto al país (así aparece en Traslados →
   Por enviar) y ofrece el atajo: armar el traslado o crear la orden de producción ya llena
   (`/imports/labs?producto=…&cantidad=…&pais=…#nueva`). Una confirmada no vuelve a salir mientras su solicitud siga
   abierta. Descartar pide un motivo; no vuelve hasta que el producto reciba una entrada de 20 u. o más.
@@ -776,6 +776,47 @@ Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts
   signos). Los de Honduras y El Salvador que se parecen a uno de Guatemala sin llamarse igual (mismo SKU, o la mitad
   o más de las palabras del nombre) salen en Cobertura para confirmarlos una vez: «es el mismo que…» o «no es el
   mismo». Queda en `product_links` y las alertas lo usan para saber si Guatemala puede mandar ese producto.
+
+### 6.21 Solicitudes: el estado pide su prueba (y avanza solo)
+
+Lógica en `lib/request-flow.ts` (pura, con pruebas) y datos en `lib/request-flow-data.ts`.
+
+- **Qué pide cada estado.** «Solicitado al laboratorio»: que exista una orden de producción o una importación con ese
+  producto. «Recibido en Drop Guatemala»: que la bodega de Guatemala haya registrado la recepción. «En tránsito a país de
+  destino»: que haya salido el traslado con todo lo repartido a otros países (un traslado solo sale con manifiesto, foto
+  de la carga, costo con comprobante y fecha estimada). «Recibido y verificado en destino»: el conteo de la bodega.
+  «Ingresado a inventario Drop»: la entrada en Drop (detectada o marcada a mano). Lo que recibe una bodega que no
+  abastece a Drop termina con su conteo.
+- **De dónde sale la prueba.** Lo que se armó desde «Por enviar» lleva la clave de su solicitud (`req:<id>:<producto>:<país>`)
+  y es suyo. Lo demás (traslados armados desde la fila del laboratorio, entregas del laboratorio, importaciones) se
+  reparte por nombre de producto y país, de la solicitud más vieja a la más nueva, sin contar dos veces la misma
+  unidad ni usar lo que se movió antes de que existiera la solicitud.
+- **Avance automático.** Con esa prueba la solicitud avanza sola (nunca hacia atrás): al crear la orden, al enviar el
+  traslado, al registrar la llegada, al marcar la entrada a Drop y en cada sincronización.
+- **Cambio a mano.** Hacia adelante, solo si la prueba lo sostiene; si no, se dice qué falta. Volver atrás, descartar
+  o poner en espera siempre se puede. Solo un dueño puede poner un estado sin su prueba, escribiendo el motivo, que
+  queda en las notas.
+- **En espera.** Estado `on_hold` con motivo (`hold_reason`: proveedor, envase, requerimiento, testeo u otro) y nota
+  (`hold_note`). No cuenta como abierta: no vence ni aparece en «Por enviar».
+
+### 6.22 Ajustes de la revisión de diciembre
+
+- **Sin viabilidad.** Si el laboratorio puede producir algo se conversa por WhatsApp. La columna `viability` queda en
+  la tabla pero ya no se usa. La entrega prometida se anota en el formulario de la orden.
+- **Cortesía.** No la pide Miranova: la registra el laboratorio en cada entrega. La que llega a la bodega de Guatemala
+  se reparte sola (`courtesySplit`): toda al destino con más unidades solicitadas y, si hay empate, por partes
+  iguales. Cuenta en «Por enviar» y en la entrada a Drop de Guatemala. La de una entrega directa se queda donde llegó.
+  El reparto por cuenta es sobre lo solicitado.
+- **Reposición.** Lo que faltó o llegó dañado sale como aviso en la orden del laboratorio, con el detalle por entrega,
+  y Compras puede copiarlo para WhatsApp (`replaceNotice`).
+- **Unidades de un traslado.** Quien despacha no las cambia: sale completo lo repartido. Solo Compras las cambia.
+- **Tiempos de traslado.** El Salvador, 1 a 3 días calendario; Honduras (San Pedro Sula), 3 a 7 (`TRANSIT_DAYS`). Con
+  eso se propone la llegada estimada y se da por demorado el traslado que salió sin ella; a los demás países, 7 días.
+- **Aprobación en Drop.** En Honduras y Guatemala la bodega es de Drop: después de ingresar el inventario hay que
+  llamar para que lo aprueben (`DROP_APPROVAL_COUNTRIES`). Sale en Entrada a Drop, en el aviso de las 2 horas y en el
+  comprobante de quien recibe.
+- **Nombres.** Las bodegas de Drop se llaman «Bodega Drop <país>». «Boxful» queda solo para la plataforma de
+  liquidaciones de Mireva.
 
 ## 7. Integraciones
 

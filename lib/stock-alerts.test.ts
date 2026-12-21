@@ -88,7 +88,7 @@ test("Honduras con producto en Guatemala: sugiere el traslado y usa 5 + 3 días"
   assert.equal(a.order, 0);
   // al llegar quedan 75; hacen falta 1,575 para 63 días
   assert.equal(a.transfer, 1500);
-  assert.equal(alertAction(a), "armar traslado de 1,500 u. desde Guatemala");
+  assert.equal(alertAction(a), "trasladar 1,500 u. desde Guatemala");
 });
 
 test("Honduras sin producto en Guatemala: pide producto nuevo con 15 + 3 días", () => {
@@ -102,7 +102,7 @@ test("Guatemala alcanza solo en parte: traslada lo que hay y pide el resto", () 
   const a = stockAlert(input(25, 100), 150, TODAY)!;
   assert.equal(a.transfer, 150);
   assert.ok(a.order > 0);
-  assert.equal(alertAction(a), `armar traslado de 150 u. desde Guatemala y pedir al laboratorio ${a.order.toLocaleString("en-US")} u.`);
+  assert.equal(alertAction(a), `trasladar 150 u. desde Guatemala y pedir al laboratorio ${a.order.toLocaleString("en-US")} u.`);
 });
 
 test("Costa Rica y Guatemala no reciben traslado aunque Guatemala tenga", () => {

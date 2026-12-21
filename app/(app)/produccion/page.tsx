@@ -54,7 +54,9 @@ export default async function ProductionPage() {
                     <li key={o.id} className="bd-card">
                       <div className="bd-card-top">
                         <span className="bd-code">{o.code ?? "Orden"}</span>
-                        {o.viability === "yes" ? <span className="pill" data-tone="info">{p.dispatched ? "En entregas" : "Confirmada"}</span> : <span className="pill" data-tone="warning">Por confirmar</span>}
+                        {p.to_replace > 0
+                          ? <span className="pill" data-tone="danger">{fmtInt(p.to_replace)} por reponer</span>
+                          : <span className="pill" data-tone={p.dispatched ? "info" : "warning"}>{p.dispatched ? "En entregas" : "Por producir"}</span>}
                       </div>
                       <p className="bd-route"><b>{o.product}</b></p>
                       <dl className="bd-facts">

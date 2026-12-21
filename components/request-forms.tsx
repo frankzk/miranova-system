@@ -8,6 +8,7 @@ import {
   CLIENT_KINDS, cleanProductName, MAX_ITEMS, norm, requestAllocation, ORIGIN_SUGGESTIONS, REQUEST_STATUSES, REQUEST_TYPES, requestPhotoProblem, requestStatus, type ClientKind,
   type DropProductRef, type ProspectSuggestion, type RequestItem, type RequestProduct, type RequestStatus, type RequestType, type StoreSuggestion,
 } from "@/lib/store-requests";
+import { HOLD_REASONS } from "@/lib/request-flow";
 import { useSheet } from "./side-sheet";
 import { StickyForm } from "./sticky-form";
 import { SubmitButton } from "./submit-button";
@@ -419,21 +420,13 @@ export function RequestForm({
           <span>Fecha de llegada <span className="hint">opcional</span></span>
           <input className="input" type="date" name="arrival_at" defaultValue={v.arrival_at ?? ""} />
         </label>
-        {v.id && (
-          <label className="field">
-            <span>Estado</span>
-            <select className="select" name="status" defaultValue={v.status ?? "pending"}>
-              {REQUEST_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-            </select>
-          </label>
-        )}
         <label className="field wide">
           <span>Notas <span className="hint">opcional</span></span>
           <textarea className="input" name="notes" rows={3} defaultValue={v.notes ?? ""} maxLength={2000} placeholder="Para cuándo lo necesita, precio que espera, presentación…" />
         </label>
       </div>
       <datalist id={`${uid}-stores`}>
-        {stores.map((s) => <option key={s.name} value={s.name}>{s.owner ?? undefined}</option>)}
+        {stores.map((s) => <option key={s.name} value={s.name}>{s.owner ?? s.note ?? undefined}</option>)}
       </datalist>
       <datalist id={`${uid}-prospects`}>
         {prospects.map((p) => <option key={p.name} value={p.name}>{p.contact ?? undefined}</option>)}
@@ -450,32 +443,80 @@ export function RequestForm({
   );
 }
 
-/** Estado desde la lista: se guarda al elegirlo. */
-export function RequestStatusSelect({ action, id, status }: { action: Action; id: string; status: RequestStatus }) {
+type StatusState = { ok: boolean; msg: string; force?: boolean } | null;
+type StatusAction = (prev: StatusState, form: FormData) => Promise<StatusState>;
+
+/**
+ * Estado desde la lista. Se guarda al elegirlo, pero cada paso del recorrido pide lo que de verdad pasó (la
+ * orden, el traslado enviado con sus documentos, la llegada contada, la entrada a Drop): si falta algo, no
+ * cambia y dice qué falta. "En espera" pide su motivo antes de guardar. Un dueño puede ponerlo de todos modos
+ * escribiendo por qué.
+ */
+export function RequestStatusSelect({ action, id, status }: { action: StatusAction; id: string; status: RequestStatus }) {
   const [state, run, pending] = useActionState(action, null);
   const [value, setValue] = useState<RequestStatus>(status);
+  // el estado que se intentó poner (para ponerlo de todos modos) y si se está escribiendo el motivo de espera
+  const [target, setTarget] = useState<RequestStatus | null>(null);
+  const [holding, setHolding] = useState(false);
   // si no se pudo guardar, vuelve a mostrar el estado que tiene
   useEffect(() => {
-    if (state && !state.ok) setValue(status);
+    if (state && !state.ok) {
+      setValue(status);
+      setHolding(false);
+    }
   }, [state, status]);
+  const blocked = state && !state.ok ? state : null;
   // los nombres son largos: se ve una caja que puede ocupar dos líneas y encima va el selector real, invisible
   return (
-    <form action={run} className="rq-status">
-      <input type="hidden" name="id" value={id} />
-      <span className="rq-status-box" data-status={value} data-busy={pending || undefined}>
-        <span className="rq-status-text" aria-hidden="true">{requestStatus(value).label}</span>
-        <select
-          className="rq-status-native" name="status" value={value} disabled={pending} aria-label="Estado de la solicitud"
-          onChange={(e) => {
-            setValue(e.currentTarget.value as RequestStatus);
-            e.currentTarget.form?.requestSubmit();
-          }}
-        >
-          {REQUEST_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-        </select>
-      </span>
-      {state && !state.ok && <p className="im-msg" data-ok="false" role="alert">{state.msg}</p>}
-    </form>
+    <div className="rq-status">
+      <form action={run} className="rq-status-form">
+        <input type="hidden" name="id" value={id} />
+        <span className="rq-status-box" data-status={value} data-busy={pending || undefined}>
+          <span className="rq-status-text" aria-hidden="true">{requestStatus(value).label}</span>
+          <select
+            className="rq-status-native" name="status" value={value} disabled={pending} aria-label="Estado de la solicitud"
+            onChange={(e) => {
+              const next = e.currentTarget.value as RequestStatus;
+              setValue(next);
+              setTarget(next);
+              // "En espera" pide primero su motivo
+              if (next === "on_hold") return setHolding(true);
+              setHolding(false);
+              e.currentTarget.form?.requestSubmit();
+            }}
+          >
+            {REQUEST_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </span>
+        {holding && value === "on_hold" && (
+          <div className="rq-hold">
+            <select className="select" name="hold_reason" required defaultValue="" aria-label="Por qué queda en espera">
+              <option value="" disabled>Por qué queda en espera…</option>
+              {HOLD_REASONS.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
+            </select>
+            <input className="input" name="hold_note" maxLength={300} placeholder="Nota: qué se espera y de quién" aria-label="Nota de la espera" />
+            <div className="rq-hold-actions">
+              <SubmitButton className="btn btn-primary btn-sm" pending="Guardando…">Poner en espera</SubmitButton>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setHolding(false); setValue(status); }}>Cancelar</button>
+            </div>
+          </div>
+        )}
+      </form>
+      {blocked && <p className="im-msg rq-block" data-ok="false" role="alert">{blocked.msg}</p>}
+      {blocked?.force && target && target !== "on_hold" && (
+        <details className="rq-force">
+          <summary>Ponerlo de todos modos</summary>
+          <form action={run}>
+            <input type="hidden" name="id" value={id} />
+            <input type="hidden" name="status" value={target} />
+            <input type="hidden" name="force" value="1" />
+            <input className="input" name="force_reason" required minLength={5} maxLength={200} placeholder="Por qué se pone sin lo que falta" aria-label="Motivo" />
+            <SubmitButton className="btn btn-sm" pending="Guardando…">Poner «{requestStatus(target).label}»</SubmitButton>
+          </form>
+          <p className="sub">Solo los dueños pueden hacerlo. El motivo queda anotado en las notas de la solicitud.</p>
+        </details>
+      )}
+    </div>
   );
 }
 

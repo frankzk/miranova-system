@@ -5,7 +5,7 @@ import type { StoreRequest } from "./store-requests.ts";
 import {
   byDestination, cleanArrival, cleanHeader, cleanLine, cleanPoint, compareSize, dayLabel, defaultDest, delayAction, delayText, dueDate, lateDays, lateTransfers, lineLabel, productVariants, variantGrid, defaultOrigin, destinationsFor, isLate, labName, labSource, nextTransferCode,
   pendingFromOrigins, pendingToSend, pointCode, publicPendingFrom, requestSource, routeSummary, sentBySource, shipBlock, shipChecklist, shipReady, shortage, statusAfterArrivals, totals,
-  transferDocLabel,
+  maxTransitDays, transferDocLabel, transitText,
   type TransferFull, type TransferItem, type TransferPoint,
 } from "./transfers.ts";
 
@@ -43,7 +43,7 @@ test("rutas: destinos del país por clase y orígenes propuestos", () => {
   assert.equal(defaultDest(POINTS, "SV", "import")?.code, "boxful_sv");
   assert.equal(defaultOrigin(POINTS, "import", "HN")?.code, "boxful_gt");
   assert.equal(defaultOrigin(POINTS, "maquila", "HN")?.code, "moi_gt");
-  // a El Salvador todo sale de Boxful Guatemala, también lo maquilado
+  // a El Salvador todo sale de Bodega Drop Guatemala, también lo maquilado
   assert.equal(defaultOrigin(POINTS, "maquila", "SV")?.code, "boxful_gt");
 });
 
@@ -130,6 +130,9 @@ test("por enviar: repartos a otros países menos lo enviado; Guatemala no cuenta
   // lo de Laboratorios va a la bodega de su cuenta
   const labs = pendingToSend({ requests: [], labs: [lab({})], points: POINTS, sent: new Map(), settled: new Set() });
   assert.deepEqual(labs.map((r) => [r.country, r.dest_id, r.pending]), [["HN", "miranova_sps", 300], ["SV", "alex_sv", 200]]);
+  // la cortesía que se le repartió a una cuenta se suma a lo que falta enviarle
+  const gift = pendingToSend({ requests: [], labs: [lab({})], points: POINTS, sent: new Map(), settled: new Set(), courtesy: new Map([["l1", { miranova_sv: 40 }]]) });
+  assert.deepEqual(gift.map((r) => [r.country, r.allocated, r.pending]), [["HN", 300, 300], ["SV", 240, 240]]);
   // cada fila dice de qué laboratorio y para qué cuenta (no se ven repetidas)
   assert.deepEqual(labs.map((r) => r.from), ["Laboratorio Maya · para Miranova HN", "Laboratorio Maya · para Miranova SV"]);
   assert.equal(labName("Laboratorios Maya"), "Laboratorios Maya");
@@ -202,7 +205,7 @@ test("línea con variante", () => {
   assert.equal(lineLabel({ name: "Brasier", variant: null }), "Brasier");
 });
 
-test("demoras: por la fecha estimada o, sin ella, a los 7 días de salir", () => {
+test("demoras: por la fecha estimada o, sin ella, por lo que suele tardar a ese país (7 días si no se sabe)", () => {
   // con fecha estimada: demorado desde el día siguiente
   const withEta = transfer({ eta: "2026-11-18", shipped_at: "2026-11-11" });
   assert.equal(dueDate(withEta), "2026-11-18");
@@ -213,6 +216,14 @@ test("demoras: por la fecha estimada o, sin ella, a los 7 días de salir", () =>
   assert.equal(dueDate(noEta), "2026-12-19");
   assert.equal(isLate(noEta, "2026-12-19"), false);
   assert.equal(lateDays(noEta, "2026-12-20"), 1);
+  // …salvo donde hay un tiempo acordado: a El Salvador, 1 a 3 días; a Honduras, 3 a 7
+  const toSv = transfer({ eta: null, shipped_at: "2026-12-12", dest_country: "SV" });
+  assert.equal(dueDate(toSv), "2026-12-15");
+  assert.equal(isLate(toSv, "2026-12-15"), false);
+  assert.equal(lateDays(toSv, "2026-12-17"), 2);
+  assert.equal(dueDate(transfer({ eta: null, shipped_at: "2026-12-12", dest_country: "HN" })), "2026-12-19");
+  assert.deepEqual([maxTransitDays("SV"), maxTransitDays("HN"), maxTransitDays("CR"), maxTransitDays(null)], [3, 7, 7, 7]);
+  assert.deepEqual([transitText("SV"), transitText("HN"), transitText("CR")], ["1 a 3 días calendario", "3 a 7 días calendario", null]);
   // sin fechas, preparando, llegado o cancelado: no hay demora que medir
   assert.equal(lateDays(transfer({ eta: null, shipped_at: null }), "2027-01-01"), 0);
   assert.equal(lateDays(transfer({ status: "preparing", eta: "2026-11-01" }), "2026-12-01"), 0);
@@ -233,7 +244,8 @@ test("traslados demorados: del más atrasado al menos, con las bodegas sin llega
   ];
   const late = lateTransfers(ts, POINTS, "2026-12-18");
   assert.deepEqual(late.map((l) => [l.code, l.days, l.traveling, l.units, l.missing]), [
-    ["TR-2026-004", 38, 45, 2800, ["alex_sv"]],
+    // a El Salvador sin fecha estimada: debía llegar a los 3 días de salir (6 nov)
+    ["TR-2026-004", 42, 45, 2800, ["alex_sv"]],
     ["TR-2026-002", 30, 37, 100, ["miranova_sps"]],
   ]);
   assert.equal(late[1].origin, "boxful_gt");
@@ -272,7 +284,7 @@ test("candado de envío: productos, manifiesto, foto de la carga, costo con comp
 
 test("por enviar de quien despacha: solo lo que sale de su bodega y sin el nombre de la tienda", () => {
   const rows = pendingToSend({ requests: [req({})], labs: [lab({})], points: POINTS, sent: new Map(), settled: new Set() });
-  // de Boxful Guatemala sale lo importado y, a El Salvador, también lo maquilado (se junta ahí)
+  // de Bodega Drop Guatemala sale lo importado y, a El Salvador, también lo maquilado (se junta ahí)
   const boxful = pendingFromOrigins(rows, POINTS, ["boxful_gt"]);
   assert.deepEqual(boxful.map((r) => [r.country, r.kind, r.product]), [
     ["HN", "import", "Cinturón sin hebilla"],

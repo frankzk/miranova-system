@@ -9,7 +9,8 @@ import { appUrl, sendEmail } from "./email";
 import { goodUnits as importGood } from "./imports";
 import { stockEntries } from "./inventory-data";
 import type { Restock } from "./inventory";
-import type { Distribution } from "./lab-purchases";
+import { parseDistribution, type Distribution } from "./lab-purchases";
+import { courtesySplit } from "./production";
 import { db } from "./supabase";
 import { isReceivingPoint, type Transfer, type TransferArrival, type TransferItem, type TransferPoint } from "./transfers";
 import { listPoints, toItem } from "./transfers-data";
@@ -128,7 +129,7 @@ async function transferReceptions(ctx: Ctx, s: Scope): Promise<Found[]> {
 
 type DeliveryRow = {
   id: string; purchase_id: string; number: number; dest_point_id: string; dispatched_at: string; transfer_id: string | null;
-  received_at: string | null; received_qty: number | null; damaged_qty: number | null; courtesy_received: number | null; received_logged_at: string | null;
+  received_at: string | null; received_qty: number | null; damaged_qty: number | null; courtesy_qty?: number | null; courtesy_received: number | null; received_logged_at: string | null;
   stocked_at: string | null; drop_seen_at?: string | null; drop_units?: number | null;
 };
 
@@ -160,14 +161,19 @@ async function labReceptions(ctx: Ctx, s: Scope): Promise<Found[]> {
   for (const order of (p.data ?? []) as { id: string; code: string | null; product: string; distribution: Distribution | null; status: string }[]) {
     if (order.status === "cancelled") continue;
     const earlier = new Map<string, number[]>();
-    for (const del of deliveries.filter((x) => x.purchase_id === order.id).sort((x, y) => Number(x.number) - Number(y.number))) {
+    const mine = deliveries.filter((x) => x.purchase_id === order.id);
+    // la cortesía que llega a esta bodega se reparte sola (al destino con más unidades): la parte de Guatemala también entra aquí
+    const hubGift = mine.filter((x) => !x.transfer_id).reduce((t, x) => t + Number((x.received_at && x.received_qty !== null && x.received_qty !== undefined ? x.courtesy_received : x.courtesy_qty) ?? 0), 0);
+    const gift = courtesySplit(parseDistribution(order.distribution), hubGift);
+    for (const del of mine.sort((x, y) => Number(x.number) - Number(y.number))) {
       // las que van directo a otro país se reciben como traslado
       if (del.transfer_id || !del.received_at || del.received_qty === null || del.received_qty === undefined) continue;
       const point = ctx.points.get(del.dest_point_id);
       if (!point) continue;
       const account = dropAccountFor(point, ctx.accounts);
       const good = Math.max(0, Number(del.received_qty) - Number(del.damaged_qty ?? 0)) + Number(del.courtesy_received ?? 0);
-      const allocated = Number((order.distribution ?? {})[`miranova_${point.country.toLowerCase()}` as keyof Distribution] ?? 0);
+      const account_key = `miranova_${point.country.toLowerCase()}` as keyof Distribution;
+      const allocated = Number((order.distribution ?? {})[account_key] ?? 0) + Number(gift[account_key] ?? 0);
       const before = earlier.get(point.id) ?? [];
       const units = account ? hubEntryUnits(allocated, before, good) : 0;
       earlier.set(point.id, [...before, units]);

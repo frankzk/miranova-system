@@ -3,9 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { authorizeAction } from "@/lib/auth";
+import { countryByCode } from "@/lib/countries";
 import { todayIn } from "@/lib/format";
+import { cleanHold, FLOW, statusBlock } from "@/lib/request-flow";
+import { requestsEvidence } from "@/lib/request-flow-data";
 import {
-  removePhotos, requestCountries, searchDropCatalog, signedPhotoUpload, storedPhoto,
+  listRequests, removePhotos, requestCountries, searchDropCatalog, signedPhotoUpload, storedPhoto,
 } from "@/lib/store-requests-data";
 import {
   cleanProductName, cleanRequest, isRequestPhotoPath, isRequestStatus, MAX_REQUEST_PHOTO_BYTES, norm, REQUEST_PHOTO_TYPES, requestPhotoProblem, requestPhotoType, requestPhotoUrl, requestStatus,
@@ -17,7 +20,8 @@ import { db } from "@/lib/supabase";
 // Solicitudes de tiendas y clientes potenciales: crear, editar, cambiar de estado y borrar; y los
 // productos nuevos (lo que piden y todavía no está en Drop): crearlos con su foto y vincularlos.
 
-export type RequestFormState = { ok: boolean; msg: string } | null;
+/** `force`: el estado no se pudo poner porque falta algo, pero quien lo intentó puede ponerlo igual con un motivo. */
+export type RequestFormState = { ok: boolean; msg: string; force?: boolean } | null;
 type Result<T = object> = ({ ok: true } & T) | { ok: false; msg: string };
 
 const field = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -45,7 +49,8 @@ function itemsFrom(form: FormData) {
 
 /**
  * Nueva o editada: tienda o cliente potencial (con su contacto), tipo de solicitud, países, productos
- * con su cantidad, fechas, origen y notas (al editar, también el estado).
+ * con su cantidad, fechas, origen y notas. El estado no se cambia aquí: va por setRequestStatus, que revisa lo
+ * que pide cada paso.
  */
 export async function saveRequest(_prev: RequestFormState, form: FormData): Promise<RequestFormState> {
   const auth = await authorizeAction("requests");
@@ -72,15 +77,13 @@ export async function saveRequest(_prev: RequestFormState, form: FormData): Prom
     todayIn(),
   );
   if (!c.ok) return fail(c.msg);
-  const status = field(form, "status");
-  if (status && !isRequestStatus(status)) return fail("Estado no válido.");
   const now = new Date().toISOString();
   const { items, ...row } = c.row;
   const lines = (requestId: string) => items.map((it, position) => ({ request_id: requestId, position, product: it.product, quantity: it.quantity, country_quantities: it.country_quantities ?? {} }));
   if (id) {
     const { data, error } = await db()
       .from("store_requests")
-      .update({ ...row, ...(status ? { status } : {}), updated_at: now })
+      .update({ ...row, updated_at: now })
       .eq("id", id)
       .select("id");
     if (error) return fail(`No se pudo guardar: ${error.message}`);
@@ -111,7 +114,14 @@ export async function saveRequest(_prev: RequestFormState, form: FormData): Prom
   return { ok: true, msg: id ? "Guardado." : `Solicitud de ${c.row.store_name} guardada${n > 1 ? ` (${n} productos)` : ""}.` };
 }
 
-/** Cambio rápido de estado desde la lista. */
+/**
+ * Cambio de estado desde la lista. Cada estado del recorrido pide lo que de verdad pasó (lib/request-flow.ts):
+ * la orden de producción o la importación, la recepción en Guatemala, el traslado enviado (que solo sale con su
+ * manifiesto, la foto de la carga y el costo con comprobante), la llegada contada por la bodega y la entrada a
+ * Drop. Sin eso no se cambia y se dice qué falta. "En espera" pide su motivo. Volver a un estado anterior,
+ * descartar o poner en espera siempre se puede. Solo un dueño puede poner un estado sin lo que falta, y tiene
+ * que escribir por qué: queda anotado en las notas de la solicitud.
+ */
 export async function setRequestStatus(_prev: RequestFormState, form: FormData): Promise<RequestFormState> {
   const auth = await authorizeAction("requests");
   if (!auth.ok) return auth;
@@ -119,10 +129,33 @@ export async function setRequestStatus(_prev: RequestFormState, form: FormData):
   const status = field(form, "status");
   if (!UUID.test(id)) return fail(GONE);
   if (!isRequestStatus(status)) return fail("Estado no válido.");
-  const { data, error } = await db().from("store_requests").update({ status, updated_at: new Date().toISOString() }).eq("id", id).select("id");
+  const all = await listRequests();
+  const current = all.find((r) => r.id === id);
+  if (!current) return fail(GONE);
+  const patch: Record<string, string | null> = { status, hold_reason: null, hold_note: null, updated_at: new Date().toISOString() };
+  if (status === "on_hold") {
+    const hold = cleanHold({ reason: field(form, "hold_reason"), note: field(form, "hold_note") });
+    if (!hold.ok) return fail(hold.msg);
+    patch.hold_reason = hold.reason;
+    patch.hold_note = hold.note;
+  } else if (FLOW.indexOf(status) > Math.max(0, FLOW.indexOf(current.status))) {
+    // hacia adelante en el recorrido: con la prueba de lo que pasó (la solicitud cuenta como abierta para revisarla)
+    const evidence = (await requestsEvidence(all.map((r) => (r.id === id ? { ...r, status: "pending" as const } : r)))).get(id);
+    const block = evidence ? statusBlock(status, evidence, (c) => countryByCode(c)?.name ?? c) : "No se pudo revisar qué falta. Inténtalo de nuevo.";
+    if (block) {
+      const owner = auth.user.is_owner;
+      if (!(owner && field(form, "force") === "1")) return { ok: false, msg: block, force: owner };
+      const reason = field(form, "force_reason").replace(/\s+/g, " ").slice(0, 200);
+      if (reason.length < 5) return { ok: false, msg: "Escribe por qué se pone sin lo que falta.", force: true };
+      const today = new Intl.DateTimeFormat("es-HN", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Tegucigalpa" }).format(new Date()).replace(/\./g, "");
+      patch.notes = [current.notes, `[${today} · ${auth.user.name ?? "Dueño"}] Estado puesto a mano en «${requestStatus(status).label}»: ${reason}`].filter(Boolean).join("\n").slice(0, 2000);
+    }
+  }
+  const { data, error } = await db().from("store_requests").update(patch).eq("id", id).select("id");
   if (error) return fail(`No se pudo cambiar: ${error.message}`);
   if (!data?.length) return fail(GONE);
   revalidatePath("/requests");
+  revalidatePath("/imports/transfers");
   return { ok: true, msg: requestStatus(status).label };
 }
 

@@ -1,4 +1,4 @@
-// Sección de envíos: lo que ve y hace quien despacha desde una bodega de origen (un externo: Elsa, en Boxful
+// Sección de envíos: lo que ve y hace quien despacha desde una bodega de origen (un externo: Elsa, en Bodega Drop
 // Guatemala). Arma traslados con lo que Miranova ya repartió a cada país, les sube manifiesto, foto de la carga
 // y costo con comprobante, y los marca como enviados. Solo lo que sale de su bodega: sin tiendas, sin precios
 // y sin el historial interno. Sin base de datos ni Next: sirve en servidor, cliente y pruebas.

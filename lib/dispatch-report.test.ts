@@ -7,8 +7,8 @@ import type { WarehousePoint } from "./warehouses.ts";
 const NOW = Date.parse("2026-12-09T14:05:00Z");
 const POINTS: WarehousePoint[] = [
   { name: "Bodega de Alex", country: "SV", active: true, drop_warehouse: "vendor" },
-  { name: "Boxful El Salvador", country: "SV", active: true, drop_warehouse: "boxful" },
-  { name: "Boxful Guatemala", country: "GT", active: true, drop_warehouse: "boxful" },
+  { name: "Bodega Drop El Salvador", country: "SV", active: true, drop_warehouse: "boxful" },
+  { name: "Bodega Drop Guatemala", country: "GT", active: true, drop_warehouse: "boxful" },
   { name: "Miranova · San Pedro Sula", country: "HN", active: true, drop_warehouse: null },
 ];
 const order = (o: Partial<DispatchOrder>): DispatchOrder => ({
@@ -18,9 +18,9 @@ const order = (o: Partial<DispatchOrder>): DispatchOrder => ({
 
 test("nombre de la bodega", () => {
   assert.equal(bodegaName(POINTS, "vendor", "SV"), "Bodega de Alex");
-  assert.equal(bodegaName(POINTS, "boxful", "GT"), "Boxful Guatemala");
+  assert.equal(bodegaName(POINTS, "boxful", "GT"), "Bodega Drop Guatemala");
   // sin bodega marcada en ese país: el genérico con el país
-  assert.equal(bodegaName(POINTS, "boxful", "HN"), "Boxful Honduras");
+  assert.equal(bodegaName(POINTS, "boxful", "HN"), "Bodega Drop Honduras");
   assert.equal(bodegaName(POINTS, "vendor", "HN"), "Bodega propia Honduras");
   // inactiva no cuenta
   assert.equal(bodegaName([{ ...POINTS[0], active: false }], "vendor", "SV"), "Bodega propia El Salvador");
@@ -46,7 +46,7 @@ test("un reporte por bodega, con las conocidas aunque no tengan órdenes", () =>
   ];
   const r = buildDispatchReport(orders, { countries: ["HN", "GT", "SV", "CR"], points: POINTS, now: NOW });
   assert.deepEqual(r.map((g) => [g.name, g.lines.length]), [
-    ["Bodega de Alex", 4], ["Boxful Costa Rica", 0], ["Boxful El Salvador", 0], ["Boxful Guatemala", 0], ["Boxful Honduras", 1],
+    ["Bodega de Alex", 4], ["Bodega Drop Costa Rica", 0], ["Bodega Drop El Salvador", 0], ["Bodega Drop Guatemala", 0], ["Bodega Drop Honduras", 1],
   ]);
   const alex = r[0];
   assert.equal(alex.key, "SV-vendor");
@@ -79,8 +79,8 @@ test("mensaje para el grupo", () => {
       "1796796702408 | 2026-12-09 | sin guía\n1796490823895 | 2026-12-05 | FD47580409",
   );
   assert.equal(
-    dispatchMessage("Boxful Costa Rica", [], "mié 9 dic, 8:05 a. m."),
-    "*Órdenes por despachar — Boxful Costa Rica*\nmié 9 dic, 8:05 a. m.\nNo hay órdenes por despachar.",
+    dispatchMessage("Bodega Drop Costa Rica", [], "mié 9 dic, 8:05 a. m."),
+    "*Órdenes por despachar — Bodega Drop Costa Rica*\nmié 9 dic, 8:05 a. m.\nNo hay órdenes por despachar.",
   );
   assert.match(dispatchMessage("X", [lines[1]], "c"), /c · 1 orden\n/);
 });

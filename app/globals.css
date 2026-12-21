@@ -619,7 +619,9 @@ a.metric:hover .foot .go { color: var(--accent); transform: translateX(2px); }
 .table .sub.late { color: var(--danger); font-weight: 550; }
 
 .table-wrap { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-surface); box-shadow: var(--shadow-sm); overflow: hidden; }
-.table-scroll { overflow-x: auto; }
+/* position: relative para que lo que va oculto para lectores de pantalla (sr-only, que es absoluto) quede dentro del recuadro
+   que se desplaza y no ensanche toda la página cuando la tabla es más ancha que la pantalla */
+.table-scroll { overflow-x: auto; position: relative; }
 table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--t-sm); }
 .table th {
   text-align: left; font-weight: 550; font-size: var(--t-xs); color: var(--ink-3);

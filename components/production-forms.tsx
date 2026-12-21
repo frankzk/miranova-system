@@ -2,16 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { registerDelivery, removeEvidencePhoto, saveLabReception, saveSpec, setViability, startLabUpload } from "@/app/(app)/produccion/actions";
+import { registerDelivery, removeEvidencePhoto, saveLabReception, saveSpec, startLabUpload } from "@/app/(app)/produccion/actions";
 import { putSigned } from "@/lib/client-upload";
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
-import { MAX_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT, VIABILITY, type DeliveryDest, type Viability } from "@/lib/production";
+import { MAX_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT, type DeliveryDest } from "@/lib/production";
 import { IconCheck, IconUpload } from "./icons";
 import { PhotoPicker } from "./photo-picker";
 import { useSheet } from "./side-sheet";
 import { SubmitButton } from "./submit-button";
 
-// Formularios de las órdenes de producción: la ficha técnica y la viabilidad (Compras), la entrega del
+// Formularios de las órdenes de producción: la ficha técnica (Compras), la entrega del
 // laboratorio con lote, cajas y fotos, y la recepción de la bodega de Guatemala con su conteo y su evidencia.
 // Pensados para llenarse con el celular en el laboratorio o en la bodega, y también en computadora.
 
@@ -39,7 +39,7 @@ async function uploadSpec(orderId: string, file: File): Promise<{ ok: true; path
   }
 }
 
-// ─── Compras: ficha técnica y viabilidad ───
+// ─── Compras: ficha técnica ───
 
 /** Subir la ficha técnica de una orden (PDF, foto o Excel). Se guarda al elegir el archivo. */
 export function SpecUpload({ orderId, first }: { orderId: string; first: boolean }) {
@@ -75,42 +75,6 @@ export function SpecUpload({ orderId, first }: { orderId: string; first: boolean
   );
 }
 
-/** Lo que respondió el laboratorio: si puede producirla, para cuándo la promete y cualquier nota. */
-export function ViabilityForm({ orderId, viability, promisedAt, note, minDate }: { orderId: string; viability: Viability; promisedAt: string | null; note: string | null; minDate: string }) {
-  const [state, run] = useActionState(setViability, null);
-  const [v, setV] = useState<Viability>(viability);
-  const sheet = useSheet();
-  useEffect(() => {
-    if (state?.ok) sheet?.close();
-  }, [state, sheet]);
-  return (
-    <form action={run} className="im-form">
-      <input type="hidden" name="id" value={orderId} />
-      <fieldset className="pr-choice">
-        <legend>Qué respondió el laboratorio</legend>
-        {VIABILITY.map((o) => (
-          <label key={o.id} data-on={v === o.id || undefined}>
-            <input type="radio" name="viability" value={o.id} checked={v === o.id} onChange={() => setV(o.id)} />
-            <span>{o.id === "pending" ? "Todavía no responde" : o.id === "yes" ? "Sí puede producirla" : "No puede producirla"}</span>
-          </label>
-        ))}
-      </fieldset>
-      {v === "yes" && (
-        <label className="field">
-          <span>Para cuándo la promete <span className="hint">opcional</span></span>
-          <input className="input" type="date" name="promised_at" defaultValue={promisedAt ?? ""} min={minDate} />
-        </label>
-      )}
-      <label className="field">
-        <span>Nota <span className="hint">opcional</span></span>
-        <input className="input" name="note" maxLength={500} defaultValue={note ?? ""} placeholder={v === "no" ? "Por qué no puede" : "Condiciones, mínimos, lo que dijo…"} />
-      </label>
-      <Msg state={state} />
-      <SubmitButton className="btn btn-primary" pending="Guardando…">Guardar respuesta</SubmitButton>
-    </form>
-  );
-}
-
 // ─── Entrega del laboratorio ───
 
 /**
@@ -135,7 +99,7 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
   const extra = num(courtesy) ?? 0;
   const problem =
     units === null || units < 1 ? "Escribe cuántas unidades van."
-    : units > pending ? `Solo faltan ${fmt(pending)} por entregar. Si van unidades de regalo, ponlas en cortesía.`
+    : units > pending ? `Solo faltan ${fmt(pending)} por entregar. Si salieron unidades de más, ponlas en cortesía.`
     : chosen?.direct && chosen.left !== null && units > chosen.left ? `A ${chosen.name} solo le faltan ${fmt(chosen.left)} unidades.`
     : !chosen ? "Elige a dónde va."
     : photos < 0 ? "Espera a que terminen de subir las fotos."
@@ -154,7 +118,7 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
             <input className="input pr-num" name="qty" inputMode="numeric" pattern="[0-9][0-9,]*" required autoComplete="off" value={qty} onChange={(e) => setQty(e.target.value)} />
           </label>
           <label className="field">
-            <span>Cortesía <span className="hint">de regalo, opcional</span></span>
+            <span>Cortesía <span className="hint">de regalo, si salieron de más</span></span>
             <input className="input pr-num" name="courtesy_qty" inputMode="numeric" pattern="[0-9][0-9,]*" autoComplete="off" placeholder="0" value={courtesy} onChange={(e) => setCourtesy(e.target.value)} />
           </label>
           <label className="field">

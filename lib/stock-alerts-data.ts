@@ -11,7 +11,7 @@ import { recentOrders } from "./product-surge-data";
 import { listOrders } from "./production-data";
 import { listProducts } from "./queries";
 import { digestRecipients } from "./restock-digest-send";
-import { OPEN_STATUSES } from "./store-requests";
+import { OPEN_STATUSES, OWN_STORE } from "./store-requests";
 import {
   alertAction, alertDetail, byUrgency, dueNotices, equivalenceKey, HUB, isStale, ORIGIN, peakPace, reconcileAlerts, STOCK_ALERT, stockAlerts, urgentAlertEmail,
   type AlertInput, type HubStock, type Origin, type StockAlert, type StoredAlert,
@@ -93,7 +93,7 @@ async function load(all: boolean): Promise<Loaded> {
   const fresh = transfers.filter((l) => !isStale(l.since, today));
   const stores = storesByProduct(orders);
   // las compras de antes (sin entregas registradas) que ya llegaron no deben nada
-  const openLabs = labs.filter((o) => o.status !== "cancelled" && o.status !== "arrived" && o.viability !== "no" && !o.progress.complete);
+  const openLabs = labs.filter((o) => o.status !== "cancelled" && o.status !== "arrived" && !o.progress.complete);
 
   /** Lo que una orden de producción todavía debe a un país: su reparto, en la proporción que falta por recibir. */
   const labIncoming = (name: string, c: string) => {
@@ -295,7 +295,7 @@ export async function confirmAlert(id: string, units: number, userId: string, us
   const { data, error } = await db()
     .from("store_requests")
     .insert({
-      client_kind: "store", request_type: "product", store_name: "Miranova · Reposición", owner_name: userName || null, contact_phone: null, contact_email: null,
+      client_kind: "store", request_type: "product", store_name: OWN_STORE, owner_name: userName || null, contact_phone: null, contact_email: null,
       countries: [a.country], product: a.name, quantity: units,
       notes: `Alerta de inventario: ${alertDetail(a)}. Sugerido: ${alertAction(a)}.${how ? ` Vía: ${how}.` : ""}`.slice(0, 1000),
       requested_at: today, arrival_at: null, origin_country: a.transfer > 0 && a.order === 0 ? "Guatemala" : null,

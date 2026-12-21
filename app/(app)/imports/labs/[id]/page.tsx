@@ -3,8 +3,9 @@ import { notFound } from "next/navigation";
 import { IconDownload, IconPlus } from "@/components/icons";
 import { RemoveButton } from "@/components/import-forms";
 import { LabForm } from "@/components/lab-forms";
-import { DeliveryForm, SpecUpload, ViabilityForm } from "@/components/production-forms";
-import { EntryLines, EntryPill } from "@/components/drop-entry-state";
+import { DeliveryForm, SpecUpload } from "@/components/production-forms";
+import { CopyText } from "@/components/copy-text";
+import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
@@ -13,11 +14,11 @@ import { fmtInt, todayIn } from "@/lib/format";
 import { LAB_DESTINATIONS, labStatus } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
-import { countryAllocation, deliveryDestinations, progressText, receptionText, viabilityInfo } from "@/lib/production";
+import { accountCountry, countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, progressText, receptionText, replaceNotice } from "@/lib/production";
 import { docsOf, getOrder, sentForOrder } from "@/lib/production-data";
 import { needsEntry } from "@/lib/drop-entry";
 import { orderEntries, type EntryRow } from "@/lib/drop-entry-data";
-import { dayLabel } from "@/lib/transfers";
+import { dayLabel, HUB_COUNTRY } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import { removeDelivery, removeSpec, setDeliveryStocked } from "../../../produccion/actions";
 import { saveLabPurchase } from "../actions";
@@ -31,7 +32,7 @@ export const metadata = { title: "Orden de producción" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const when = (iso: string) => new Date(iso).toLocaleString("es-HN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Tegucigalpa" });
 
-/** Una orden de producción para Compras: ficha técnica, respuesta del laboratorio, entregas y lo que falta. */
+/** Una orden de producción para Compras: ficha técnica, reparto (con la cortesía), entregas y lo que falta. */
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const [user, { id }] = await Promise.all([requirePermission("imports"), params]);
   if (!UUID.test(id)) notFound();
@@ -41,15 +42,19 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const today = todayIn();
   const p = order.progress;
   const st = labStatus(order.status);
-  const via = viabilityInfo(order.viability);
   const lab = points.find((x) => x.id === order.lab_point_id);
   const pointName = (pid: string) => points.find((x) => x.id === pid)?.name ?? "Bodega borrada";
   const specs = docsOf(order, "spec");
   const cancelled = order.status === "cancelled";
-  const canDeliver = !cancelled && order.has_spec && order.viability !== "no" && p.pending > 0;
+  const canDeliver = !cancelled && order.has_spec && p.pending > 0;
   const dests = canDeliver ? deliveryDestinations(order, points, await sentForOrder(order.id)) : [];
   const parts = LAB_DESTINATIONS.filter((d) => (order.distribution[d.id] ?? 0) > 0);
   const byCountry = countryAllocation(order.distribution);
+  // la cortesía que llega a la bodega de Guatemala se reparte sola: al destino con más unidades (o por igual si empatan)
+  const gift = courtesySplit(order.distribution, hubCourtesy(order.deliveries));
+  const giftAway = Object.keys(gift).some((account) => accountCountry(account) !== HUB_COUNTRY);
+  const giftDirect = p.courtesy_dispatched > 0 ? order.deliveries.filter((d) => d.transfer_id && d.courtesy_qty > 0) : [];
+  const notice = replaceNotice(order, order.deliveries, p);
   // lo que la bodega de Guatemala recibió frente a las entradas de Drop; si falla, la página se ve igual sin ese detalle
   const entries: Map<string, EntryRow> = order.deliveries.some((d) => d.reception && !d.transfer_id)
     ? await orderEntries(order.id).catch((e) => (console.error("orden: entrada a Drop", e), new Map<string, EntryRow>()))
@@ -62,8 +67,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       <PageHead
         title={<>{order.code && <span className="pr-code">{order.code}</span>} {order.product}</>}
         sub={<>
-          <span className="pill" data-tone={st.tone}>{st.label}</span>{" "}
-          <span className="pill" data-tone={via.tone}>{via.label}</span>
+          <span className="pill" data-tone={st.tone}>{st.label}</span>
           {" "}· {lab?.name ?? order.lab_name ?? "Laboratorio sin indicar"} · solicitada el {dayLabel(order.requested_at)}
           {order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}</>}
         </>}
@@ -73,12 +77,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               <DeliveryForm orderId={order.id} pending={p.pending} dests={dests} />
             </SideSheet>
           )}
-          {!cancelled && (
-            <SideSheet trigger="Anotar viabilidad" title="Respuesta del laboratorio" sub="Si puede producirla y para cuándo">
-              <ViabilityForm orderId={order.id} viability={order.viability ?? "pending"} promisedAt={order.promised_at ?? null} note={order.viability_note ?? null} minDate={order.requested_at} />
-            </SideSheet>
-          )}
-          <SideSheet trigger="Editar" title={order.product} sub="Producto, cantidades, reparto y estado">
+          <SideSheet trigger="Editar" title={order.product} sub="Producto, cantidad, reparto, entrega prometida y estado">
             <LabForm action={saveLabPurchase} v={order} today={today} money={money} defaultFx={fx} labs={[]} products={[]} />
           </SideSheet>
         </>}
@@ -89,9 +88,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <span><b>Falta la ficha técnica.</b> Mientras no la subas, el laboratorio no ve esta orden ni puede registrar entregas.</span>
         </div>
       )}
-      {order.viability === "no" && (
-        <div className="banner" data-tone="danger" role="status">
-          <span><b>El laboratorio dijo que no puede producirla.</b>{order.viability_note && <> {order.viability_note}</>} Ya no cuenta en “Por enviar”.</span>
+      {notice && (
+        <div className="banner" data-tone="warning" role="status">
+          <span>
+            <b>Hay {fmtInt(p.to_replace)} {p.to_replace === 1 ? "unidad" : "unidades"} por reponer.</b> El laboratorio ya lo ve como aviso en su orden; si quieres, mándaselo también por WhatsApp.
+          </span>
+          <CopyText text={notice} label="Copiar aviso para WhatsApp" />
         </div>
       )}
 
@@ -99,7 +101,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         <div className="metric">
           <span className="label">Solicitadas</span>
           <span className="value">{fmtInt(p.requested)} u.</span>
-          <span className="foot">{order.qty_courtesy > 0 ? `+ ${fmtInt(order.qty_courtesy)} de cortesía ofrecidas` : "Sin cortesía ofrecida"}</span>
+          <span className="foot">{p.courtesy_dispatched > 0 ? `+ ${fmtInt(p.courtesy_dispatched)} de cortesía que registró el laboratorio` : "La cortesía la registra el laboratorio al entregar"}</span>
         </div>
         <div className="metric">
           <span className="label">Recibidas buenas</span>
@@ -149,12 +151,17 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             {parts.length === 0 ? <p className="muted">Sin repartir todavía: edita la orden para repartir las unidades.</p> : (
               <>
                 <ul className="lab-parts pr-parts">
-                  {parts.map((d) => <li key={d.id}><span>{d.label}</span> <b>{fmtInt(order.distribution[d.id] ?? 0)}</b></li>)}
+                  {parts.map((d) => <li key={d.id}><span>{d.label}</span> <b>{fmtInt(order.distribution[d.id] ?? 0)}</b>{gift[d.id] ? <span className="sub"> + {fmtInt(gift[d.id]!)} de cortesía</span> : null}</li>)}
                 </ul>
                 <p className="pr-countries">Por país: {byCountry.map((c) => `${countryByCode(c.country)?.name ?? c.country} ${fmtInt(c.qty)}`).join(" · ")}</p>
+                <p className="sub pr-gift">
+                  {Object.keys(gift).length > 0
+                    ? `La cortesía se reparte sola: va al destino con más unidades solicitadas y, si hay empate, por partes iguales.${giftAway ? " Lo que le toca a otro país ya cuenta en «Por enviar»." : " Como le toca a Guatemala, se queda en su bodega."}`
+                    : "Si el laboratorio registra cortesía al entregar, se reparte sola: al destino con más unidades solicitadas y, si hay empate, por partes iguales."}
+                  {giftDirect.length > 0 && ` La de una entrega directa (${giftDirect.map((d) => `${fmtInt(d.courtesy_qty)} u. en la entrega ${d.number}`).join(", ")}) se queda en la bodega a la que llegó.`}
+                </p>
               </>
             )}
-            {order.viability_note && order.viability !== "no" && <p className="tr-notes"><b>Respuesta del laboratorio:</b> {order.viability_note}</p>}
             {order.notes && <p className="tr-notes"><b>Notas:</b> {order.notes}</p>}
           </div>
         </section>
@@ -166,7 +173,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <span className="aside">{order.deliveries.length ? `${order.deliveries.length} ${order.deliveries.length === 1 ? "entrega" : "entregas"} · ${fmtInt(p.dispatched)} u. despachadas` : "El laboratorio puede entregar por partes"}</span>
         </div>
         {order.deliveries.length === 0 ? (
-          <p className="panel-body muted">{order.has_spec ? "Todavía no hay entregas. El laboratorio las registra desde su usuario, con lote, cajas y fotos; también puedes registrarlas tú." : "Sube la ficha técnica para que el laboratorio pueda empezar."}</p>
+          <p className="panel-body muted">{order.has_spec ? "Todavía no hay entregas. El laboratorio las registra desde su usuario, con lote, cajas, fotos y la cortesía si la hay; también puedes registrarlas tú." : "Sube la ficha técnica para que el laboratorio pueda empezar."}</p>
         ) : (
           <ul className="pr-deliveries">
             {order.deliveries.map((d) => {
@@ -239,6 +246,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     needsEntry(entry.reception) ? (
                       <div className="pr-entry">
                         <EntryLines reception={entry.reception} check={entry.check} now={now} />
+                        <DropApprovalNote reception={entry.reception} />
                         <p className="sub">De lo recibido entra a {entry.reception.account} solo lo repartido a ese país; lo demás sigue viaje y entra a Drop allá.</p>
                       </div>
                     ) : (

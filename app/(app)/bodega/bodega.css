@@ -119,3 +119,6 @@
   .bd-receipt-head, .bd-receipt-facts { padding-left: 14px; padding-right: 14px; }
   .bd-receipt-result, .bd-receipt-comment, .bd-receipt-foot { padding-left: 14px; padding-right: 14px; }
 }
+
+/* el paso de aprobar en Drop el inventario que ingresó Miranova (bodegas de Drop: Honduras y Guatemala) */
+.bd-call { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--r); background: var(--warning-bg); color: var(--warning); font-size: var(--t-sm); }

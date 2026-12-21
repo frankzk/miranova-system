@@ -12,7 +12,7 @@ type Action = (prev: State, form: FormData) => Promise<State>;
 export type LabValues = {
   id?: string; product?: string; lab_name?: string | null; status?: LabStatus; requested_at?: string; shipped_at?: string | null;
   arrived_at?: string | null; boxes?: number | null; qty_requested?: number; qty_courtesy?: number; distribution?: Distribution;
-  unit_price_gtq?: number | null; fx_gtq_per_usd?: number | null; notes?: string | null;
+  unit_price_gtq?: number | null; fx_gtq_per_usd?: number | null; notes?: string | null; promised_at?: string | null;
 };
 
 function Msg({ state }: { state: State }) {
@@ -31,8 +31,9 @@ const dec = (s: string) => {
 const fmt = (n: number, d = 0) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 /**
- * Compra a laboratorio: producto, estado, fechas, cajas, cantidades, reparto por cuenta y (con
- * permiso de Dinero) precio en quetzales y tipo de cambio. Los totales se calculan al escribir.
+ * Compra a laboratorio: producto, estado, fechas, cajas, cantidad solicitada, reparto por cuenta y (con
+ * permiso de Dinero) precio en quetzales y tipo de cambio. Los totales se calculan al escribir. La cortesía no
+ * se pide aquí: la registra el laboratorio al entregar y se reparte sola al destino con más unidades.
  */
 export function LabForm({
   action, v = {}, today, money, defaultFx, labs, products,
@@ -51,7 +52,6 @@ export function LabForm({
   const uid = useId();
   const str = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
   const [qty, setQty] = useState(str(v.qty_requested));
-  const [courtesy, setCourtesy] = useState(str(v.qty_courtesy ?? 0));
   const [dist, setDist] = useState<Record<string, string>>(Object.fromEntries(LAB_DESTINATIONS.map((d) => [d.id, str(v.distribution?.[d.id])])));
   const [price, setPrice] = useState(str(v.unit_price_gtq));
   const [fx, setFx] = useState(str(v.fx_gtq_per_usd ?? (v.id ? null : defaultFx)));
@@ -62,7 +62,7 @@ export function LabForm({
 
   const t = labTotals({
     qty_requested: int(qty),
-    qty_courtesy: int(courtesy),
+    qty_courtesy: v.qty_courtesy ?? 0,
     distribution: Object.fromEntries(Object.entries(dist).map(([k, s]) => [k, int(s)])),
     unit_price_gtq: dec(price),
     fx_gtq_per_usd: dec(fx),
@@ -99,6 +99,10 @@ export function LabForm({
           <input className="input" type="date" name="arrived_at" defaultValue={v.arrived_at ?? ""} />
         </label>
         <label className="field">
+          <span>Entrega prometida <span className="hint">opcional</span></span>
+          <input className="input" type="date" name="promised_at" defaultValue={v.promised_at ?? ""} />
+        </label>
+        <label className="field">
           <span>Nro. de cajas <span className="hint">opcional</span></span>
           <input className="input" name="boxes" defaultValue={str(v.boxes)} inputMode="numeric" pattern="[0-9][0-9,]*" placeholder="20" />
         </label>
@@ -106,14 +110,14 @@ export function LabForm({
           <span>Cantidad solicitada</span>
           <input className="input" name="qty_requested" value={qty} onChange={(e) => setQty(e.currentTarget.value)} inputMode="numeric" pattern="[0-9][0-9,]*" required placeholder="1000" />
         </label>
-        <label className="field">
-          <span>Cortesía <span className="hint">unidades sin costo</span></span>
-          <input className="input" name="qty_courtesy" value={courtesy} onChange={(e) => setCourtesy(e.currentTarget.value)} inputMode="numeric" pattern="[0-9][0-9,]*" placeholder="0" />
-        </label>
-        <p className="lab-total wide">Solicitada + cortesía: <b>{fmt(t.total)}</b> unidades</p>
+        <p className="lab-total wide">
+          {(v.qty_courtesy ?? 0) > 0
+            ? <>Cortesía registrada por el laboratorio: <b>{fmt(v.qty_courtesy ?? 0)}</b> u. · llegan <b>{fmt(t.total)}</b> en total</>
+            : <>La cortesía no se llena aquí: la registra el laboratorio al entregar y se reparte sola al destino con más unidades.</>}
+        </p>
 
         <fieldset className="field wide lab-dist">
-          <legend>Reparto por cuenta <span className="hint">unidades</span></legend>
+          <legend>Reparto por cuenta <span className="hint">unidades solicitadas</span></legend>
           <div className="lab-dist-grid">
             {LAB_DESTINATIONS.map((d) => (
               <label key={d.id} className="field">
@@ -130,7 +134,7 @@ export function LabForm({
           </div>
           <p className="lab-dist-sum" data-state={t.pending < 0 ? "over" : t.pending === 0 ? "ok" : "left"}>
             Total distribuidas: <b>{fmt(t.distributed)}</b>
-            {t.total > 0 && (t.pending > 0 ? ` · faltan ${fmt(t.pending)} por repartir` : t.pending < 0 ? ` · ${fmt(-t.pending)} de más` : " · todo repartido")}
+            {int(qty) > 0 && (t.pending > 0 ? ` · faltan ${fmt(t.pending)} por repartir` : t.pending < 0 ? ` · ${fmt(-t.pending)} de más` : " · todo repartido")}
           </p>
         </fieldset>
 

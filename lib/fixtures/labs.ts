@@ -11,25 +11,25 @@ const BOXFUL_GT = "d0000000-0000-4000-8000-000000000001";
 const row = (n: number, r: Row): Row => ({
   id: `f0000000-0000-4000-8000-00000000000${n}`, lab_name: null, shipped_at: null, arrived_at: null, boxes: null, qty_courtesy: 0,
   distribution: {}, unit_price_gtq: null, fx_gtq_per_usd: 7.65, notes: null, created_by: OWNER,
-  code: `OP-2026-00${n}`, lab_point_id: ALTAMIRA, viability: "pending", viability_note: null, viability_at: null, viability_by: null, promised_at: null,
+  code: `OP-2026-00${n}`, lab_point_id: ALTAMIRA, promised_at: null,
   created_at: at(r.days), updated_at: at(r.days), requested_at: day(r.days), ...r,
 });
 
 const lab_purchases: Row[] = [
   row(1, {
     days: 12, product: "Drenaje linfático Maya Verra", lab_name: "Laboratorios Maya", status: "transit", shipped_at: day(3), boxes: 21,
-    qty_requested: 1000, qty_courtesy: 50, unit_price_gtq: 12.5, viability: "yes", promised_at: day(-5),
+    qty_requested: 1000, qty_courtesy: 30, unit_price_gtq: 12.5, promised_at: day(-5),
     distribution: { miranova_gt: 400, miranova_hn: 300, mireva_hn: 100, miranova_sv: 100, dropi_gt: 100 },
   }),
   row(2, { days: 4, product: "Colágeno hidrolizado 500 g", status: "requested", qty_requested: 600, unit_price_gtq: 38, distribution: { miranova_gt: 300 } }),
   row(3, {
     days: 30, product: "Gotas de magnesio", lab_name: "Laboratorios Maya", status: "arrived", shipped_at: day(22), arrived_at: day(20), boxes: 8,
     qty_requested: 400, qty_courtesy: 20, unit_price_gtq: 9.75,
-    distribution: { miranova_gt: 120, miranova_hn: 100, miranova_cr: 80, mireva_cr: 60, dropi_cr: 60 },
+    distribution: { miranova_gt: 120, miranova_hn: 100, miranova_cr: 80, mireva_cr: 50, dropi_cr: 50 },
   }),
 ];
 
-// la orden 1 tiene su ficha técnica y una primera entrega que va en camino a Boxful Guatemala; la 2 todavía no
+// la orden 1 tiene su ficha técnica y una primera entrega que va en camino a Bodega Drop Guatemala; la 2 todavía no
 // tiene ficha (el laboratorio no la ve) y la 3 es una compra de antes, ya recibida
 const doc = (n: number, r: Row): Row => ({
   id: `f2000000-0000-4000-8000-00000000000${n}`, delivery_id: null, content_type: "application/pdf", size_bytes: 48_000, uploaded_by: OWNER, created_at: at(11), ...r,
@@ -53,7 +53,7 @@ const lab_deliveries: Row[] = [
 ];
 const lab_events: Row[] = [
   { id: "f3000000-0000-4000-8000-000000000001", purchase_id: lab_purchases[0].id, note: "Orden creada", by_user: OWNER, at: at(12) },
-  { id: "f3000000-0000-4000-8000-000000000002", purchase_id: lab_purchases[0].id, note: "Entrega 1: 600 u. + 30 de cortesía · lote L-2291 · 12 cajas → Boxful Guatemala", by_user: OWNER, at: at(3) },
+  { id: "f3000000-0000-4000-8000-000000000002", purchase_id: lab_purchases[0].id, note: "Entrega 1: 600 u. + 30 de cortesía · lote L-2291 · 12 cajas → Bodega Drop Guatemala", by_user: OWNER, at: at(3) },
 ];
 
 export const fixtures: FixtureModule = { tables: { lab_purchases, lab_deliveries, lab_documents, lab_events } };

@@ -1,5 +1,7 @@
 import "server-only";
 import { listLabPurchases } from "./lab-purchases-data";
+import type { Distribution } from "./lab-purchases";
+import { courtesySplit } from "./production";
 import type { IncomingLine } from "./product-surge";
 import { listRequests } from "./store-requests-data";
 import { db } from "./supabase";
@@ -242,6 +244,33 @@ export async function listSettled(): Promise<Set<string>> {
   return new Set(((data ?? []) as { source: string }[]).map((s) => s.source));
 }
 
+/**
+ * La cortesía que llegó (o viene) a la bodega de Guatemala de cada orden, ya repartida por cuenta: al destino con
+ * más unidades solicitadas, o por igual si empatan. La de una entrega directa a otro país se queda allá.
+ */
+export async function courtesyByOrder(labs: readonly { id: string; distribution: Distribution }[]): Promise<Map<string, Distribution>> {
+  const out = new Map<string, Distribution>();
+  const { data, error } = await db().from("lab_deliveries").select("purchase_id, courtesy_qty, courtesy_received, received_at, received_qty, transfer_id").limit(20000);
+  if (error) {
+    if (missingTable(error) || error.code === "42703") return out;
+    throw error;
+  }
+  const total = new Map<string, number>();
+  type Row = { purchase_id: string; courtesy_qty: number | null; courtesy_received: number | null; received_at: string | null; received_qty: number | null; transfer_id: string | null };
+  for (const d of (data ?? []) as Row[]) {
+    if (d.transfer_id) continue;
+    // lo que contó la bodega si ya la recibió; si no, lo que dijo el laboratorio
+    const counted = !!d.received_at && d.received_qty !== null && d.received_qty !== undefined;
+    const units = Number((counted ? d.courtesy_received : d.courtesy_qty) ?? 0);
+    if (units > 0) total.set(d.purchase_id, (total.get(d.purchase_id) ?? 0) + units);
+  }
+  for (const l of labs) {
+    const units = total.get(l.id);
+    if (units) out.set(l.id, courtesySplit(l.distribution, units));
+  }
+  return out;
+}
+
 /** Lo que falta mandar a cada país (repartos de Solicitudes y Laboratorios menos lo enviado). */
 export async function listPending(transfers: readonly TransferFull[], points: readonly TransferPoint[]): Promise<PendingRow[]> {
   const [requests, labs, settled] = await Promise.all([
@@ -249,7 +278,8 @@ export async function listPending(transfers: readonly TransferFull[], points: re
     listLabPurchases().catch((e) => (console.error("traslados: laboratorios", e), [])),
     listSettled(),
   ]);
-  return pendingToSend({ requests, labs, points, sent: sentBySource(transfers), settled });
+  const courtesy = await courtesyByOrder(labs).catch((e) => (console.error("traslados: cortesía", e), new Map<string, Distribution>()));
+  return pendingToSend({ requests, labs, points, sent: sentBySource(transfers), settled, courtesy });
 }
 
 // ─── Archivos ───

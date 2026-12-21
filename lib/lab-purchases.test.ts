@@ -9,16 +9,17 @@ test("compra válida: cantidades, reparto, fechas y montos", () => {
   const r = cleanLabPurchase(
     {
       ...base, lab_name: " Lab  Maya ", status: "transit", requested_at: "2026-10-01", shipped_at: "2026-10-10", boxes: "21",
-      distribution: { miranova_gt: "500", miranova_hn: "300", mireva_cr: "", dropi_gt: "250" }, unit_price_gtq: "Q12.50", fx_gtq_per_usd: "7.65",
+      distribution: { miranova_gt: "500", miranova_hn: "300", mireva_cr: "", dropi_gt: "200" }, unit_price_gtq: "Q12.50", fx_gtq_per_usd: "7.65",
+      promised_at: "2026-10-20",
     },
     TODAY, true,
   );
   assert.ok(r.ok);
   if (!r.ok) return;
-  assert.deepEqual(r.row.distribution, { miranova_gt: 500, miranova_hn: 300, dropi_gt: 250 });
-  assert.deepEqual([r.row.lab_name, r.row.boxes, r.row.qty_requested, r.row.qty_courtesy, r.row.unit_price_gtq], ["Lab Maya", 21, 1000, 50, 12.5]);
-  // la cortesía no se cobra: 12.50 × 1,000 = Q12,500 → USD 1,633.99 a 7.65
-  assert.deepEqual(labTotals(r.row), { total: 1050, distributed: 1050, pending: 0, amount_gtq: 12500, amount_usd: 1633.99 });
+  assert.deepEqual(r.row.distribution, { miranova_gt: 500, miranova_hn: 300, dropi_gt: 200 });
+  assert.deepEqual([r.row.lab_name, r.row.boxes, r.row.qty_requested, r.row.qty_courtesy, r.row.unit_price_gtq, r.row.promised_at], ["Lab Maya", 21, 1000, 50, 12.5, "2026-10-20"]);
+  // se reparte lo solicitado (la cortesía se reparte sola) y no se cobra: 12.50 × 1,000 = Q12,500 → USD 1,633.99 a 7.65
+  assert.deepEqual(labTotals(r.row), { total: 1050, distributed: 1000, pending: 0, amount_gtq: 12500, amount_usd: 1633.99 });
 });
 
 test("sin permiso de Dinero no se leen precio ni tipo de cambio", () => {
@@ -42,7 +43,8 @@ test("errores claros", () => {
   assert.match(msg({ qty_requested: "0" }), /mayor que cero/);
   assert.match(msg({ qty_courtesy: "-3" }), /cortesía/);
   assert.match(msg({ distribution: { miranova_sv: "2.5" } }), /Miranova SV/);
-  assert.equal(msg({ distribution: { miranova_gt: "1000", miranova_hn: "51" } }), "Se reparten 1,051 unidades y solo llegan 1,050 (solicitada + cortesía).");
+  assert.match(msg({ distribution: { miranova_gt: "1000", miranova_hn: "1" } }), /^Se reparten 1,001 unidades y solo se pidieron 1,000\. La cortesía no se reparte aquí/);
+  assert.equal(msg({ requested_at: "2026-10-10", promised_at: "2026-10-09" }), "La entrega prometida no puede ser anterior a la solicitud.");
   assert.equal(msg({ requested_at: "2026-10-24" }), "La fecha de solicitud no puede ser futura.");
   assert.equal(msg({ requested_at: "2026-10-10", shipped_at: "2026-10-09" }), "La fecha de traslado no puede ser anterior a la solicitud.");
   assert.equal(msg({ requested_at: "2026-10-01", shipped_at: "2026-10-10", arrived_at: "2026-10-05" }), "La fecha de llegada a Drop no puede ser anterior al traslado.");

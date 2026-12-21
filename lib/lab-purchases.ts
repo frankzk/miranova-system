@@ -38,7 +38,9 @@ export type LabPurchase = {
   arrived_at: string | null;
   boxes: number | null;
   qty_requested: number;
+  /** Unidades de regalo: las registra el laboratorio en cada entrega (lib/production.ts), no Miranova. */
   qty_courtesy: number;
+  /** Reparto de lo solicitado por cuenta. La cortesía se reparte sola (lib/production.ts courtesySplit). */
   distribution: Distribution;
   /** Precio por unidad en quetzales (solo con permiso de Dinero). */
   unit_price_gtq: number | null;
@@ -53,7 +55,7 @@ export type LabPurchase = {
   code?: string | null;
   /** La bodega del laboratorio que la produce (un punto de traslados): sus usuarios ven la orden. */
   lab_point_id?: string | null;
-  /** Respuesta del laboratorio a si puede producirla; la anota Miranova. */
+  /** Ya no se usa (la viabilidad se conversa por WhatsApp): queda en las órdenes de antes. */
   viability?: "pending" | "yes" | "no";
   viability_note?: string | null;
   viability_at?: string | null;
@@ -66,16 +68,19 @@ export type LabPurchase = {
 export type LabFields = Pick<
   LabPurchase,
   "product" | "lab_name" | "status" | "requested_at" | "shipped_at" | "arrived_at" | "boxes" | "qty_requested" | "qty_courtesy" | "distribution" | "unit_price_gtq" | "fx_gtq_per_usd" | "notes"
->;
+> & { promised_at: string | null };
 
-/** Cuentas que salen de la fila: lo que llega, lo repartido y los montos. */
+/**
+ * Cuentas que salen de la fila: lo que llega, lo repartido y los montos. Se reparte lo solicitado: la cortesía
+ * no se reparte a mano, así que `pending` es lo solicitado que falta repartir.
+ */
 export function labTotals(r: Pick<LabPurchase, "qty_requested" | "qty_courtesy" | "distribution" | "unit_price_gtq" | "fx_gtq_per_usd">) {
   const total = r.qty_requested + r.qty_courtesy;
   const distributed = LAB_DESTINATIONS.reduce((t, d) => t + (r.distribution[d.id] ?? 0), 0);
   // la cortesía no se cobra: el monto es por lo solicitado
   const amount_gtq = r.unit_price_gtq === null ? null : round2(r.unit_price_gtq * r.qty_requested);
   const amount_usd = amount_gtq === null || !r.fx_gtq_per_usd ? null : round2(amount_gtq / r.fx_gtq_per_usd);
-  return { total, distributed, pending: total - distributed, amount_gtq, amount_usd };
+  return { total, distributed, pending: r.qty_requested - distributed, amount_gtq, amount_usd };
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -92,13 +97,14 @@ const MAX_QTY = 10_000_000;
 type Input = {
   product?: string; lab_name?: string; status?: string; requested_at?: string; shipped_at?: string; arrived_at?: string;
   boxes?: string; qty_requested?: string; qty_courtesy?: string; distribution?: Partial<Record<string, string>>;
-  unit_price_gtq?: string; fx_gtq_per_usd?: string; notes?: string;
+  unit_price_gtq?: string; fx_gtq_per_usd?: string; notes?: string; promised_at?: string;
 };
 
 /**
  * Valida el formulario. Cantidades enteras ("1,500" vale), precio y tipo de cambio con decimales.
  * La fecha de solicitud vacía es `today`; traslado y llegada no pueden ser anteriores. Si queda
- * "Llegó a bodega" sin fecha de llegada, se toma hoy. No se puede repartir más de lo que llega.
+ * "Llegó a bodega" sin fecha de llegada, se toma hoy. No se puede repartir más de lo solicitado (la cortesía la
+ * registra el laboratorio al entregar y se reparte sola). La entrega prometida, si viene, no antes de la solicitud.
  * Con `money = false` no se leen precio ni tipo de cambio (quedan en null: quien guarda decide no tocarlos).
  */
 export function cleanLabPurchase(input: Input, today: string, money: boolean): { ok: true; row: LabFields } | { ok: false; msg: string } {
@@ -147,6 +153,9 @@ export function cleanLabPurchase(input: Input, today: string, money: boolean): {
     return { ok: false, msg: `La fecha de llegada a Drop no puede ser anterior ${shipped_at ? "al traslado" : "a la solicitud"}.` };
   }
   if (status === "arrived" && !arrived_at) arrived_at = today < requested_at ? requested_at : today;
+  const promised_at = (input.promised_at ?? "").trim() || null;
+  if (promised_at && !isDay(promised_at)) return { ok: false, msg: "La fecha de entrega prometida no es válida." };
+  if (promised_at && promised_at < requested_at) return { ok: false, msg: "La entrega prometida no puede ser anterior a la solicitud." };
 
   let unit_price_gtq: number | null = null;
   let fx_gtq_per_usd: number | null = null;
@@ -159,17 +168,16 @@ export function cleanLabPurchase(input: Input, today: string, money: boolean): {
     fx_gtq_per_usd = fx;
   }
 
-  const total = qty_requested + (qty_courtesy ?? 0);
   const distributed = Object.values(distribution).reduce((t, n) => t + (n ?? 0), 0);
-  if (distributed > total) {
-    return { ok: false, msg: `Se reparten ${distributed.toLocaleString("en-US")} unidades y solo llegan ${total.toLocaleString("en-US")} (solicitada + cortesía).` };
+  if (distributed > qty_requested) {
+    return { ok: false, msg: `Se reparten ${distributed.toLocaleString("en-US")} unidades y solo se pidieron ${qty_requested.toLocaleString("en-US")}. La cortesía no se reparte aquí: se reparte sola cuando el laboratorio la registra.` };
   }
 
   return {
     ok: true,
     row: {
       product, lab_name: text(input.lab_name, 120) || null, status, requested_at, shipped_at, arrived_at, boxes, qty_requested,
-      qty_courtesy: qty_courtesy ?? 0, distribution, unit_price_gtq, fx_gtq_per_usd, notes: (input.notes ?? "").trim().slice(0, 2000) || null,
+      qty_courtesy: qty_courtesy ?? 0, distribution, unit_price_gtq, fx_gtq_per_usd, notes: (input.notes ?? "").trim().slice(0, 2000) || null, promised_at,
     },
   };
 }

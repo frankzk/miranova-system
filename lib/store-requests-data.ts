@@ -5,7 +5,7 @@ import { COUNTRIES } from "./countries";
 import { listProducts } from "./queries";
 import { db } from "./supabase";
 import {
-  isProspect, isRequestStatus, isRequestType, norm, prospectSuggestions, REQUEST_PHOTO_TYPES, requestItems, requestPhotoUrl, storeSuggestions, type DropProductRef, type ProspectSuggestion,
+  isProspect, isRequestStatus, isRequestType, norm, prospectSuggestions, REQUEST_PHOTO_TYPES, requestItems, requestPhotoUrl, storeSuggestions, withOwnStore, type DropProductRef, type ProspectSuggestion,
   type RequestItem, type RequestProduct, type StoreRequest, type StoreSuggestion,
 } from "./store-requests";
 
@@ -76,7 +76,8 @@ export async function requestFormOptions(requests: readonly StoreRequest[], crea
     storeDirectory().catch((e) => (console.error("solicitudes: tiendas", e), [])),
     listProducts().catch((e) => (console.error("solicitudes: productos", e), [])),
   ]);
-  const stores = storeSuggestions(directory);
+  // Miranova va primero: una solicitud puede ser nuestra, sin que la pida una tienda
+  const stores = withOwnStore(storeSuggestions(directory));
   const known = new Set(stores.map((s) => norm(s.name)));
   for (const r of requests) {
     // los clientes potenciales van aparte (no son tiendas)

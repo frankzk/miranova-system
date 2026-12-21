@@ -5,6 +5,7 @@ import { formatPhone } from "@/lib/store-contacts";
 import {
   clientKind, norm, REQUEST_STATUSES, requestAllocation, demandByProduct, filterRequests, parseRequestFilters, requestProductIndex, requestStatus, requestType, type RequestProduct,
 } from "@/lib/store-requests";
+import { holdText } from "@/lib/request-flow";
 import { listRequestProducts, listRequests, requestCountries } from "@/lib/store-requests-data";
 import { buildXlsx, XLSX_TYPE, type Cell } from "@/lib/xlsx";
 
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
     r.items.map((it, i) => [
       r.requested_at, r.arrival_at, r.store_name, clientKind(r.client_kind ?? "store").label, requestType(r.request_type ?? "product").label, r.owner_name,
       r.contact_phone ? formatPhone(r.contact_phone) : null, r.contact_email ?? null, names(r.countries), r.origin_country, it.product, inDrop(it.product), it.quantity,
-      r.items.length > 1 ? `${i + 1} de ${r.items.length}` : null, requestStatus(r.status).label, r.notes, r.created_by_name, day(r.created_at),
+      r.items.length > 1 ? `${i + 1} de ${r.items.length}` : null, [requestStatus(r.status).label, holdText(r)].filter(Boolean).join(" · "), r.notes, r.created_by_name, day(r.created_at),
       ...codes.map((c) => requestAllocation(it, r.countries)[c] ?? (r.countries.includes(c) ? null : 0)),
       Object.values(requestAllocation(it, r.countries)).reduce((a, b) => a + b, 0),
     ]),

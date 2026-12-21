@@ -11,7 +11,7 @@ const OWNER = "a0000000-0000-4000-8000-000000000001";
 const A = "c0000000-0000-4000-8000-000000000001";
 const B = "c0000000-0000-4000-8000-000000000002";
 const C = "c0000000-0000-4000-8000-000000000003";
-// va a Guatemala y ya viene en camino a la bodega: la recibe quien cuenta en Boxful Guatemala
+// va a Guatemala y ya viene en camino a la bodega: la recibe quien cuenta en Bodega Drop Guatemala
 const D = "c0000000-0000-4000-8000-000000000004";
 const S1 = "c5000000-0000-4000-8000-000000000001";
 const S2 = "c5000000-0000-4000-8000-000000000002";

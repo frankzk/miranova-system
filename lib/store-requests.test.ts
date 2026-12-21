@@ -307,9 +307,19 @@ test("producto nuevo: se reconoce en las líneas sin importar mayúsculas ni til
 test("estados de la solicitud: el recorrido completo, en orden", () => {
   assert.deepEqual(REQUEST_STATUSES.map((s) => s.label), [
     "Solicitado por el cliente", "Solicitado al laboratorio", "Recibido en Drop Guatemala", "En tránsito a país de destino",
-    "Recibido y verificado en destino", "Ingresado a inventario Drop", "Descartada",
+    "Recibido y verificado en destino", "Ingresado a inventario Drop", "En espera", "Descartada",
   ]);
+  // "En espera" no cuenta como abierta: no vence ni está por enviar
   assert.deepEqual([...OPEN_STATUSES], ["pending", "lab_requested", "gt_received", "in_progress", "dest_verified"]);
   assert.equal(requestStatus("in_progress").label, "En tránsito a país de destino");
   assert.equal(requestStatus("raro").label, "Solicitado por el cliente");
+});
+
+test("Miranova va primero en las tiendas sugeridas, sin repetirse si ya se cargó a mano", async () => {
+  const { OWN_STORE, withOwnStore } = await import("./store-requests.ts");
+  const list = withOwnStore([{ name: "ZONAHN", owner: "Darwin", countries: ["HN"] }, { name: "miranova", owner: null, countries: ["HN"] }]);
+  assert.deepEqual(list.map((s) => s.name), [OWN_STORE, "ZONAHN"]);
+  assert.equal(list[0].owner, null);
+  assert.equal(list[0].note, "Solicitud nuestra");
+  assert.deepEqual(list[0].countries, []);
 });

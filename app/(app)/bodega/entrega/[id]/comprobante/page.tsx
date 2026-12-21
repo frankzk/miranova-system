@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { IconCheck } from "@/components/icons";
 import { requireBodega } from "@/lib/auth";
 import { userName } from "@/lib/bodega-data";
+import { DROP_APPROVAL_FOR_BODEGA, pointNeedsDropApproval } from "@/lib/drop-entry";
 import { fmtInt } from "@/lib/format";
 import { canCountDelivery, deliveryCount, receptionText } from "@/lib/production";
 import { docsOf, getHubDelivery } from "@/lib/production-data";
@@ -38,6 +39,8 @@ export default async function LabReceiptPage({ params }: { params: Promise<{ id:
   const r = d.reception;
   const issues = c.shortage > 0 || c.damaged > 0;
   const name = (pid: string | null | undefined, fallback: string) => points.find((p) => p.id === pid)?.name ?? fallback;
+  const here = points.find((p) => p.id === d.dest_point_id);
+  const approve = !!here && pointNeedsDropApproval(here) && !d.stocked_at;
 
   return (
     <div className="page page-narrow bd-page">
@@ -97,6 +100,7 @@ export default async function LabReceiptPage({ params }: { params: Promise<{ id:
       </article>
 
       <p className="bd-receipt-tip">Tómale captura a este comprobante y mándalo al grupo de WhatsApp.</p>
+      {approve && <p className="bd-call" role="note"><b>Falta un paso tuyo en Drop.</b> {DROP_APPROVAL_FOR_BODEGA}</p>}
 
       {photos.length > 0 && (
         <ul className="bd-photos bd-photos-view" aria-label="Fotos de evidencia">

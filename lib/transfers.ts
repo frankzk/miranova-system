@@ -1,9 +1,9 @@
-// Compras › Traslados: envíos entre bodegas de varios productos juntos (p. ej. de Boxful Guatemala a Honduras),
+// Compras › Traslados: envíos entre bodegas de varios productos juntos (p. ej. de Bodega Drop Guatemala a Honduras),
 // con su manifiesto, fechas y lo que llegó a cada bodega de destino. También "Por enviar": lo repartido en
 // Solicitudes y Laboratorios a otros países menos lo que ya salió en traslados. Sin base de datos ni Next: sirve en
 // servidor, cliente y pruebas.
 
-import { LAB_DESTINATIONS, labStatus, type LabPurchase } from "./lab-purchases.ts";
+import { LAB_DESTINATIONS, labStatus, type Distribution, type LabPurchase } from "./lab-purchases.ts";
 import { isMoneyCurrency, toUsd, type CurrencyRates, type MoneyCurrency } from "./money.ts";
 import { addDays, parseMoney } from "./profit.ts";
 import { norm, requestAllocation, requestItems, requestStatus, TO_SEND_STATUSES, type StoreRequest } from "./store-requests.ts";
@@ -19,7 +19,7 @@ export type TransferStatus = (typeof TRANSFER_STATUSES)[number]["id"];
 export const isTransferStatus = (v: unknown): v is TransferStatus => TRANSFER_STATUSES.some((s) => s.id === v);
 export const transferStatus = (id: string) => TRANSFER_STATUSES.find((s) => s.id === id) ?? TRANSFER_STATUSES[0];
 
-/** Qué es cada producto: importado (llega a Boxful Guatemala) o maquilado (lo fabrica Moi o un laboratorio). */
+/** Qué es cada producto: importado (llega a Bodega Drop Guatemala) o maquilado (lo fabrica Moi o un laboratorio). */
 export const ITEM_KINDS = [
   { id: "import", label: "Importado" },
   { id: "maquila", label: "Maquilado" },
@@ -38,17 +38,17 @@ export const isGoods = (v: unknown): v is Goods => GOODS.some((g) => g.id === v)
 
 /**
  * Quién suele llevar los traslados (se puede escribir otro): Transportadora Castañeda, de Guatemala a El
- * Salvador; Raulito, de Guatemala a Honduras; y Boxful, en los que mueve su propia red.
+ * Salvador; Raulito, de Guatemala a Honduras; y Drop, en los que mueve su propia red.
  */
-export const TRANSFER_CARRIERS = ["Transportadora Castañeda", "Raulito", "Boxful"] as const;
+export const TRANSFER_CARRIERS = ["Transportadora Castañeda", "Raulito", "Drop"] as const;
 
 /**
  * País donde llega lo importado y se fabrica lo maquilado: lo repartido a este país ya está ahí y no necesita
- * traslado (lo de Moi a Boxful Guatemala es informal y no se registra).
+ * traslado (lo de Moi a Bodega Drop Guatemala es informal y no se registra).
  */
 export const HUB_COUNTRY = "GT";
 
-/** A estos países sale todo (también lo maquilado) desde Boxful Guatemala, donde se junta. */
+/** A estos países sale todo (también lo maquilado) desde Bodega Drop Guatemala, donde se junta. */
 const CONSOLIDATED_COUNTRIES = ["SV"];
 
 export type TransferPoint = {
@@ -62,7 +62,7 @@ export type TransferPoint = {
   is_destination: boolean;
   /** Cuentas de los repartos de Laboratorios que abastece (miranova_hn…). */
   accounts: string[];
-  /** Qué pedidos de Drop despacha: los de Boxful o los de dirección propia (lib/warehouses.ts); null = no se sabe. */
+  /** Qué pedidos de Drop despacha: los de la bodega de Drop ("boxful") o los de dirección propia (lib/warehouses.ts); null = no se sabe. */
   drop_warehouse?: Warehouse | null;
   active: boolean;
   position: number;
@@ -167,8 +167,8 @@ export const defaultDest = (points: readonly TransferPoint[], country: string, k
   destinationsFor(points, country, kind)[0] ?? null;
 
 /**
- * Origen que se propone: lo importado sale de Boxful Guatemala; lo maquilado, de la bodega de Moi, salvo a los
- * países donde todo se junta primero en Boxful Guatemala (El Salvador).
+ * Origen que se propone: lo importado sale de Bodega Drop Guatemala; lo maquilado, de la bodega de Moi, salvo a los
+ * países donde todo se junta primero en Bodega Drop Guatemala (El Salvador).
  */
 export function defaultOrigin(points: readonly TransferPoint[], kind: ItemKind, country: string): TransferPoint | null {
   const origins = points.filter((p) => p.active && p.is_origin && p.country === HUB_COUNTRY).sort((a, b) => a.position - b.position);
@@ -350,26 +350,40 @@ export function shipBlock(checks: readonly ShipCheck[]): string | null {
 // ─── Demoras ───
 
 /**
- * Sin fecha estimada, un traslado se da por demorado a los 7 días de salir: a El Salvador suele tardar 2 a 4
- * días, y así también avisan los que salen sin fecha (casi todos).
+ * Lo que suele tardar un traslado desde Guatemala, en días calendario: a El Salvador, 1 a 3; a Honduras (San
+ * Pedro Sula), 3 a 7. Sirve para proponer la fecha estimada de llegada y para dar por demorado un traslado que
+ * salió sin ella.
  */
+export const TRANSIT_DAYS: Readonly<Record<string, { min: number; max: number }>> = { SV: { min: 1, max: 3 }, HN: { min: 3, max: 7 } };
+
+/** A los demás países (o sin país): se da por demorado a los 7 días de salir. */
 export const DEFAULT_TRANSIT_DAYS = 7;
+
+/** Lo más que debería tardar un traslado a ese país. */
+export const maxTransitDays = (country?: string | null) => (country ? TRANSIT_DAYS[country]?.max : undefined) ?? DEFAULT_TRANSIT_DAYS;
+
+/** "1 a 3 días calendario" (null si de ese país no hay un tiempo acordado). */
+export const transitText = (country?: string | null) => {
+  const t = country ? TRANSIT_DAYS[country] : undefined;
+  return t ? `${t.min} a ${t.max} días calendario` : null;
+};
 
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
-/** Cuándo debía llegar: la fecha estimada o, sin ella, la salida más DEFAULT_TRANSIT_DAYS; null si no hay ninguna. */
-export const dueDate = (t: Pick<Transfer, "eta" | "shipped_at">): string | null =>
-  t.eta ?? (t.shipped_at ? addDays(t.shipped_at, DEFAULT_TRANSIT_DAYS) : null);
+type Timed = Pick<Transfer, "eta" | "shipped_at"> & { dest_country?: string | null };
+
+/** Cuándo debía llegar: la fecha estimada o, sin ella, la salida más lo que suele tardar a ese país; null si no hay ninguna. */
+export const dueDate = (t: Timed): string | null => t.eta ?? (t.shipped_at ? addDays(t.shipped_at, maxTransitDays(t.dest_country)) : null);
 
 /** Días de demora de un traslado en camino (0: a tiempo, o sin fechas con qué medirlo). */
-export function lateDays(t: Pick<Transfer, "status" | "eta" | "shipped_at">, today: string): number {
+export function lateDays(t: Timed & Pick<Transfer, "status">, today: string): number {
   if (t.status !== "transit") return 0;
   const due = dueDate(t);
   return due && due < today ? dayDiff(due, today) : 0;
 }
 
-/** Va en camino y ya debía haber llegado (por su fecha estimada o, sin ella, a los 7 días de salir). */
-export const isLate = (t: Pick<Transfer, "status" | "eta" | "shipped_at">, today: string) => lateDays(t, today) > 0;
+/** Va en camino y ya debía haber llegado (por su fecha estimada o, sin ella, por lo que suele tardar a ese país). */
+export const isLate = (t: Timed & Pick<Transfer, "status">, today: string) => lateDays(t, today) > 0;
 
 /** Un traslado demorado, listo para el aviso de Inicio, el correo de la mañana y su página. */
 export type LateTransfer = {
@@ -544,7 +558,8 @@ export const labName = (name: string | null | undefined) => {
 /**
  * Lo que falta mandar a cada país: lo repartido en las solicitudes abiertas (por país) y en las compras de
  * Laboratorios (por cuenta, que tiene su bodega), menos lo que ya salió en traslados no cancelados con esa misma
- * clave, sin lo que se dio por enviado. Lo repartido a Guatemala ya está ahí: no cuenta.
+ * clave, sin lo que se dio por enviado. Lo repartido a Guatemala ya está ahí: no cuenta. `courtesy`: por orden,
+ * la cortesía que le toca a cada cuenta (lib/production.ts courtesySplit); se suma a lo repartido.
  */
 export function pendingToSend(input: {
   requests: readonly StoreRequest[];
@@ -553,6 +568,7 @@ export function pendingToSend(input: {
   /** Unidades ya enviadas por clave (traslados no cancelados). */
   sent: ReadonlyMap<string, number>;
   settled: ReadonlySet<string>;
+  courtesy?: ReadonlyMap<string, Distribution>;
 }): PendingRow[] {
   const out: PendingRow[] = [];
   const add = (row: Omit<PendingRow, "sent" | "pending">) => {
@@ -583,14 +599,16 @@ export function pendingToSend(input: {
   }
   const validAccount = new Set<string>(LAB_DESTINATIONS.map((d) => d.id));
   for (const l of input.labs) {
-    // una orden cancelada (o que el laboratorio no puede producir) no deja nada por enviar
-    if (l.status === "cancelled" || l.viability === "no") continue;
+    // una orden cancelada no deja nada por enviar
+    if (l.status === "cancelled") continue;
+    const gift = input.courtesy?.get(l.id) ?? {};
     for (const [account, qty] of Object.entries(l.distribution ?? {})) {
       if (!validAccount.has(account) || !(Number(qty) > 0)) continue;
       const point = input.points.find((p) => p.active && p.is_destination && p.accounts.includes(account));
       if (!point || point.country === HUB_COUNTRY) continue;
       add({
-        source: labSource(l.id, account), kind: "maquila", product: l.product, country: point.country, dest_id: point.id, allocated: Number(qty),
+        source: labSource(l.id, account), kind: "maquila", product: l.product, country: point.country, dest_id: point.id,
+        allocated: Number(qty) + Number(gift[account as keyof Distribution] ?? 0),
         from: `${labName(l.lab_name)} · para ${LAB_DESTINATIONS.find((d) => d.id === account)?.label ?? account}`,
         state: labStatus(l.status).label, date: l.requested_at,
       });

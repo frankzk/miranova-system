@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useState } from "react";
-import { buildTransfer, registerTransferDocument, removeTransferDocument, updateTransferLine } from "@/app/(app)/imports/transfers/actions";
+import { useActionState, useState } from "react";
+import { buildTransfer, registerTransferDocument, removeTransferDocument } from "@/app/(app)/imports/transfers/actions";
 import type { DispatchGroup } from "@/lib/envios";
 import { IMPORT_FILE_ACCEPT } from "@/lib/imports";
 import { accepts, TRANSFER_CARRIERS } from "@/lib/transfers";
@@ -14,29 +14,22 @@ import { uploadTransferFile } from "./transfer-forms";
 // lo ya repartido y subirle el manifiesto y las fotos de la carga. Pensados para el celular y la computadora.
 // El costo con su comprobante y "Marcar como enviado" usan los mismos formularios que Compras.
 
-const num = (v: string) => (/^\d[\d,\s]*$/.test(v.trim()) ? Number(v.replace(/[,\s]/g, "")) : null);
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 /**
- * Armar un traslado a un país con lo que falta enviar desde su bodega: qué productos salen juntos, cuántas
- * unidades de cada uno (hasta lo que Miranova repartió) y a qué bodega va cada uno.
+ * Armar un traslado a un país con lo que falta enviar desde su bodega: qué productos salen juntos y a qué bodega
+ * va cada uno. Las unidades no se cambian aquí: sale lo que Miranova repartió, completo; si hay que mandar otra
+ * cantidad, la cambia Miranova.
  */
 export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup; countryName: string }) {
   const [state, run] = useActionState(buildTransfer, null);
   const options = (r: DispatchGroup["rows"][number]) => (r.dest_id ? group.dests.filter((d) => d.id === r.dest_id) : group.dests.filter((d) => accepts(d, r.kind)));
   const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(group.rows.map((r) => [r.source, true])));
-  const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(group.rows.map((r) => [r.source, String(r.pending)])));
   const [destOf, setDestOf] = useState<Record<string, string>>(() => Object.fromEntries(group.rows.map((r) => [r.source, options(r)[0]?.id ?? ""])));
 
   const chosen = group.rows.filter((r) => on[r.source]);
-  const units = chosen.reduce((s, r) => s + (num(qty[r.source]) ?? 0), 0);
-  const problemOf = (r: DispatchGroup["rows"][number]): string | null => {
-    const n = num(qty[r.source]);
-    if (n === null || n < 1) return "Escribe cuántas unidades salen.";
-    if (n > r.pending) return `Lo más que puedes enviar son ${fmt(r.pending)} (lo que Miranova repartió a ${countryName}).`;
-    if (!destOf[r.source]) return "Ninguna bodega de ese país recibe este producto: avísale a Miranova.";
-    return null;
-  };
+  const units = chosen.reduce((s, r) => s + r.pending, 0);
+  const problemOf = (r: DispatchGroup["rows"][number]): string | null => (destOf[r.source] ? null : "Ninguna bodega de ese país recibe este producto: avísale a Miranova.");
   const blocked = chosen.some((r) => problemOf(r));
   const allOn = chosen.length === group.rows.length;
 
@@ -62,17 +55,14 @@ export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup
                   <input type="checkbox" name="source" value={r.source} checked={on[r.source]} onChange={(e) => setOn((cur) => ({ ...cur, [r.source]: e.target.checked }))} />
                   <span>
                     <b>{r.product}</b>
-                    <span>{r.kind === "maquila" ? "Maquilado" : "Importado"} · {r.from} · faltan enviar {fmt(r.pending)}</span>
+                    <span>{r.kind === "maquila" ? "Maquilado" : "Importado"} · {r.from}</span>
                   </span>
                 </label>
                 <div className="ev-build-fields">
-                  <label className="field">
+                  <div className="field">
                     <span>Unidades</span>
-                    <input
-                      className="input" name={`qty_${r.source}`} inputMode="numeric" pattern="[0-9][0-9,]*" autoComplete="off" disabled={!on[r.source]}
-                      value={qty[r.source]} onChange={(e) => { const v = e.target.value; setQty((cur) => ({ ...cur, [r.source]: v })); }} aria-label={`Unidades de ${r.product}`}
-                    />
-                  </label>
+                    <span className="ev-fixed" aria-label={`Unidades de ${r.product}`}>{fmt(r.pending)}</span>
+                  </div>
                   <label className="field">
                     <span>Va a la bodega</span>
                     {opts.length > 1 ? (
@@ -103,6 +93,7 @@ export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup
         <datalist id="ev-carriers">{TRANSFER_CARRIERS.map((c) => <option key={c} value={c} />)}</datalist>
       </section>
 
+      <p className="bd-hint">Las unidades las define Miranova: sale completo lo que repartió a {countryName}. Si no puedes enviar todo de un producto, avísale a Miranova para que cambie la cantidad.</p>
       <p className="bd-hint">Queda “Preparando”. Después le subes el manifiesto, la foto de la carga y el costo, y lo marcas como enviado.</p>
 
       <div className="bd-submit">
@@ -204,25 +195,5 @@ export function DispatchFiles({ transferId, kind, docs }: { transferId: string; 
       )}
       {msg && <p className="fu-msg" data-ok="false" role="alert">{msg}</p>}
     </>
-  );
-}
-
-/** Cambiar cuántas unidades salen de un producto del traslado (hasta lo que Miranova repartió a ese país). */
-export function DispatchLineQty({ transferId, itemId, qty, label }: { transferId: string; itemId: string; qty: number; label: string }) {
-  const [open, setOpen] = useState(false);
-  const [state, run] = useActionState(updateTransferLine, null);
-  useEffect(() => {
-    if (state?.ok) setOpen(false);
-  }, [state]);
-  if (!open) return <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(true)}>Cambiar unidades</button>;
-  return (
-    <form action={run} className="ev-qty">
-      <input type="hidden" name="id" value={transferId} />
-      <input type="hidden" name="item_id" value={itemId} />
-      <input className="input" name="qty" inputMode="numeric" pattern="[0-9][0-9,]*" defaultValue={qty} required autoFocus aria-label={`Unidades de ${label}`} />
-      <SubmitButton className="btn btn-primary btn-sm" pending="…">Guardar</SubmitButton>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>Cancelar</button>
-      {state && !state.ok && <p className="fu-msg" data-ok="false" role="alert">{state.msg}</p>}
-    </form>
   );
 }

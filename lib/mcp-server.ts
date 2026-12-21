@@ -132,7 +132,7 @@ function dispatchTools(who: AssistantWho): McpTool[] {
       name: "despachos_a_bodegas",
       title: "Órdenes por despachar de cada bodega",
       description:
-        "El reporte de órdenes por despachar de cada bodega (Bodega de Alex, Boxful El Salvador, Guatemala, Honduras, Costa Rica) para su grupo de WhatsApp: " +
+        "El reporte de órdenes por despachar de cada bodega (Bodega de Alex, Bodega Drop El Salvador, Guatemala, Honduras, Costa Rica) para su grupo de WhatsApp: " +
         "el mensaje ya armado con Orden, Fecha y Guía, y el nombre y enlace del grupo. Se manda a las 9:00 a. m. y a las 2:00 p. m. (hora de Perú). " +
         "El mensaje se pega tal cual en el grupo. Después de enviar cada uno, llama marcar_despacho_enviado con su bodega_id.",
       inputSchema: {

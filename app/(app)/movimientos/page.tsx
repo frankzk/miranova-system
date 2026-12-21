@@ -27,7 +27,7 @@ export default async function MovementsPage() {
   const [orders, transfers] = await Promise.all([listOrders(), listTransfers()]);
   const name = (id: string | null | undefined) => points.find((p) => p.id === id)?.name ?? "—";
   // producción que viene: órdenes con ficha técnica que el laboratorio todavía no termina de entregar
-  const coming = orders.filter((o) => o.has_spec && o.status !== "cancelled" && o.viability !== "no" && !o.progress.complete);
+  const coming = orders.filter((o) => o.has_spec && o.status !== "cancelled" && !o.progress.complete);
   const received = orders.flatMap((o) => o.deliveries.filter((d) => d.dest_point_id === hub.id && !d.transfer_id && d.reception).map((d) => ({ o, d })))
     .sort((a, b) => b.d.reception!.arrived_at.localeCompare(a.d.reception!.arrived_at)).slice(0, 30);
   const leaving = transfers.filter((t) => t.origin_id === hub.id && (t.status === "preparing" || t.status === "transit"));
@@ -46,7 +46,7 @@ export default async function MovementsPage() {
                 <li key={o.id} className="bd-card">
                   <div className="bd-card-top">
                     <span className="bd-code">{o.code ?? "Orden"}</span>
-                    {onWay.length ? <span className="pill" data-tone="info">Viene en camino</span> : <span className="pill" data-tone="neutral">{o.viability === "yes" ? "En producción" : "Por confirmar"}</span>}
+                    {onWay.length ? <span className="pill" data-tone="info">Viene en camino</span> : <span className="pill" data-tone="neutral">En producción</span>}
                   </div>
                   <p className="bd-route"><b>{o.product}</b> · {name(o.lab_point_id)}</p>
                   <dl className="bd-facts">

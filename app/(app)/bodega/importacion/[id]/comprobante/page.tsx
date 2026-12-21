@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { IconCheck } from "@/components/icons";
 import { requireBodega } from "@/lib/auth";
 import { userName } from "@/lib/bodega-data";
+import { DROP_APPROVAL_FOR_BODEGA, pointNeedsDropApproval } from "@/lib/drop-entry";
 import { getHubImport, importCountable, importCounted, importTotals } from "@/lib/bodega-imports";
 import { fmtInt } from "@/lib/format";
 import { hubPoint } from "@/lib/production";
@@ -92,6 +93,7 @@ export default async function HubImportReceiptPage({ params }: { params: Promise
       </article>
 
       <p className="bd-receipt-tip">Tómale captura a este comprobante y mándalo al grupo de WhatsApp.</p>
+      {pointNeedsDropApproval(hub) && importCountable(imp) && <p className="bd-call" role="note"><b>Falta un paso tuyo en Drop.</b> {DROP_APPROVAL_FOR_BODEGA}</p>}
 
       {imp.photos.length > 0 && (
         <ul className="bd-photos bd-photos-view" aria-label="Fotos de evidencia">
