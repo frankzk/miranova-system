@@ -10,7 +10,7 @@ import { fmtAgo, fmtInt, todayIn } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { formatPhone, whatsappChat } from "@/lib/store-contacts";
 import {
-  CLIENT_KINDS, REQUEST_STATUSES, norm, requestItems, demandByProduct, filterRequests, inScope, inView, isOverdue, isProspect, parseRequestFilters, REQUEST_VIEWS,
+  CLIENT_KINDS, OWN_STORE, REQUEST_STATUSES, norm, requestItems, demandByProduct, filterRequests, inScope, inView, isOverdue, isProspect, parseRequestFilters, REQUEST_VIEWS,
   requestProductIndex, requestType, type RequestProduct,
 } from "@/lib/store-requests";
 import { listRequestProducts, listRequests, requestCountries, requestFormOptions } from "@/lib/store-requests-data";
@@ -90,7 +90,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
   const preCountry = typeof sp.pais === "string" && codes.includes(sp.pais.toUpperCase()) ? sp.pais.toUpperCase() : null;
   const prefill = preProduct
     ? {
-        store_name: "Miranova · Reposición", countries: preCountry ? [preCountry] : [],
+        store_name: OWN_STORE, countries: preCountry ? [preCountry] : [],
         items: [{ product: preProduct, quantity: Number.isSafeInteger(preQty) && preQty > 0 ? preQty : 0, ...(preCountry && preQty > 0 ? { country_quantities: { [preCountry]: preQty } } : {}) }],
       }
     : undefined;

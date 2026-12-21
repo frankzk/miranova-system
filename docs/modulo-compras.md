@@ -757,7 +757,7 @@ Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts
 - **Cuánto pedir.** Lo necesario para que al llegar haya 60 días de venta más el colchón, descontando lo que para
   entonces quede.
 - **Ciclo.** Cada sincronización abre las alertas nuevas, actualiza las abiertas y resuelve las que ya no hacen falta.
-  Confirmar crea una solicitud a nombre de «Miranova · Reposición» con el reparto al país (así aparece en Traslados →
+  Confirmar crea una solicitud a nombre de «Miranova» con el reparto al país (así aparece en Traslados →
   Por enviar) y ofrece el atajo: armar el traslado o crear la orden de producción ya llena
   (`/imports/labs?producto=…&cantidad=…&pais=…#nueva`). Una confirmada no vuelve a salir mientras su solicitud siga
   abierta. Descartar pide un motivo; no vuelve hasta que el producto reciba una entrada de 20 u. o más.

@@ -433,7 +433,7 @@ export function RequestForm({
         </label>
       </div>
       <datalist id={`${uid}-stores`}>
-        {stores.map((s) => <option key={s.name} value={s.name}>{s.owner ?? undefined}</option>)}
+        {stores.map((s) => <option key={s.name} value={s.name}>{s.owner ?? s.note ?? undefined}</option>)}
       </datalist>
       <datalist id={`${uid}-prospects`}>
         {prospects.map((p) => <option key={p.name} value={p.name}>{p.contact ?? undefined}</option>)}

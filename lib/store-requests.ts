@@ -347,7 +347,16 @@ export function demandByProduct(rows: readonly StoreRequest[], order: readonly s
     .sort((a, b) => b.units - a.units || b.requests - a.requests || a.product.localeCompare(b.product, "es"));
 }
 
-export type StoreSuggestion = { name: string; owner: string | null; countries: string[] };
+/** `note`: lo que se ve debajo del nombre en la lista cuando no hay dueño que mostrar. */
+export type StoreSuggestion = { name: string; owner: string | null; countries: string[]; note?: string };
+
+/** Con este nombre quedan las solicitudes propias de Miranova (las que no pide ninguna tienda), también las que nacen de una alerta de inventario. */
+export const OWN_STORE = "Miranova";
+
+/** Las tiendas sugeridas con Miranova primero, para cargar una solicitud propia sin escribir el nombre. */
+export function withOwnStore(stores: readonly StoreSuggestion[]): StoreSuggestion[] {
+  return [{ name: OWN_STORE, owner: null, countries: [], note: "Solicitud nuestra" }, ...stores.filter((s) => norm(s.name) !== norm(OWN_STORE))];
+}
 
 /**
  * Tiendas conocidas (de las cuentas de Drop) para autocompletar: una por nombre, con su dueño más

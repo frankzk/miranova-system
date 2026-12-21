@@ -313,3 +313,12 @@ test("estados de la solicitud: el recorrido completo, en orden", () => {
   assert.equal(requestStatus("in_progress").label, "En tránsito a país de destino");
   assert.equal(requestStatus("raro").label, "Solicitado por el cliente");
 });
+
+test("Miranova va primero en las tiendas sugeridas, sin repetirse si ya se cargó a mano", async () => {
+  const { OWN_STORE, withOwnStore } = await import("./store-requests.ts");
+  const list = withOwnStore([{ name: "ZONAHN", owner: "Darwin", countries: ["HN"] }, { name: "miranova", owner: null, countries: ["HN"] }]);
+  assert.deepEqual(list.map((s) => s.name), [OWN_STORE, "ZONAHN"]);
+  assert.equal(list[0].owner, null);
+  assert.equal(list[0].note, "Solicitud nuestra");
+  assert.deepEqual(list[0].countries, []);
+});

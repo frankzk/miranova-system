@@ -3,6 +3,7 @@ import { AlertSupplyForm, ConfirmAlertForm, CopyAlertMessage, DismissAlertForm }
 import { confirmStockAlert, dismissStockAlert, saveAlertSupply } from "@/app/(app)/requests/actions";
 import { fmtAgo, fmtInt } from "@/lib/format";
 import { alertAction, alertDetail, alertMessage, ORIGIN, STOCK_ALERT, URGENCY, type StoredAlert } from "@/lib/stock-alerts";
+import { OWN_STORE } from "@/lib/store-requests";
 import "./stock-alerts.css";
 
 // Alertas de inventario en Solicitudes: la etapa previa a "Solicitado por el cliente". Cada alerta se confirma
@@ -19,7 +20,7 @@ export function ConfirmedAlert({ alert, countryName, canOrder }: { alert: Stored
     <div className="sa-next" role="status">
       <div>
         <strong>{a.name}</strong> pasó a solicitud de Miranova para {place}.
-        <span className="sub"> Queda en la lista de abajo como «Solicitado por el cliente» a nombre de «Miranova · Reposición».</span>
+        <span className="sub"> Queda en la lista de abajo como «Solicitado por el cliente», a nombre de «{OWN_STORE}».</span>
       </div>
       {canOrder ? (
         <div className="sa-next-actions">
