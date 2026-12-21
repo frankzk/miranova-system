@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DispatchFiles, DispatchLineQty } from "@/components/envios-forms";
+import { DispatchFiles } from "@/components/envios-forms";
 import { IconCheck } from "@/components/icons";
 import { RemoveButton } from "@/components/import-forms";
 import { ShipForm, TransferCostForm } from "@/components/transfer-forms";
@@ -125,7 +125,6 @@ export default async function DispatchPage({ params }: { params: Promise<{ id: s
                     </div>
                     {preparing && (
                       <div className="ev-line-actions">
-                        <DispatchLineQty transferId={t.id} itemId={i.id} qty={i.qty} label={lineLabel(i)} />
                         <RemoveButton action={removeTransferLine} name="item_id" value={i.id} confirmText={`¿Quitar ${lineLabel(i)} de este traslado? Vuelve a “Por enviar”.`} extra={{ id: t.id }} />
                       </div>
                     )}
@@ -160,7 +159,7 @@ export default async function DispatchPage({ params }: { params: Promise<{ id: s
 
           <section className="bd-step" aria-labelledby="ev-ship">
             <StepHead n={4} id="ev-ship" title="Enviar" done={false} optional />
-            <ShipForm action={shipTransfer} id={t.id} carrier={t.carrier} reference={t.reference} eta={t.eta} checks={checks} comment />
+            <ShipForm action={shipTransfer} id={t.id} carrier={t.carrier} reference={t.reference} eta={t.eta} checks={checks} comment country={t.dest_country} countryName={country} />
           </section>
 
           <div className="ev-cancel">

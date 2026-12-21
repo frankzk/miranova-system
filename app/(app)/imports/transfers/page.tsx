@@ -9,7 +9,7 @@ import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
 import { can, comprasViews } from "@/lib/permissions";
-import { byDestination, DEFAULT_TRANSIT_DAYS, hasIssues, isLate, lateDays, lineLabel, routeSummary, totals, transferStatus, TRANSFER_STATUSES, type TransferFull } from "@/lib/transfers";
+import { byDestination, DEFAULT_TRANSIT_DAYS, TRANSIT_DAYS, hasIssues, isLate, lateDays, lineLabel, routeSummary, totals, transferStatus, TRANSFER_STATUSES, type TransferFull } from "@/lib/transfers";
 import { documentKinds, listPending, listPoints, listTransfers } from "@/lib/transfers-data";
 import { buildTransfer, createTransfer, settlePending } from "./actions";
 import "../imports.css";
@@ -253,7 +253,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                 </div>
               ) : transferTable(rows)}
             </div>
-            <p className="panel-note subtle">Estados: {TRANSFER_STATUSES.map((s) => s.label).join(" → ").replace(" → Cancelado", "")}. Un traslado llega cuando cada bodega de destino registra su llegada. Se marca demorado cuando pasa su fecha estimada o, si no la tiene, a los {DEFAULT_TRANSIT_DAYS} días de salir.</p>
+            <p className="panel-note subtle">Estados: {TRANSFER_STATUSES.map((s) => s.label).join(" → ").replace(" → Cancelado", "")}. Un traslado llega cuando cada bodega de destino registra su llegada. Se marca demorado cuando pasa su fecha estimada o, si no la tiene, cuando pasa lo que suele tardar: {Object.entries(TRANSIT_DAYS).map(([c, t]) => `${countryByCode(c)?.name ?? c}, ${t.min} a ${t.max} días calendario`).join("; ")}; a los demás países, {DEFAULT_TRANSIT_DAYS} días.</p>
             </>
           ) : (
             <>

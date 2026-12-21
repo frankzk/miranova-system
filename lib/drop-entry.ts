@@ -304,11 +304,33 @@ export function lateEntries(list: readonly LateEntry[], now: number): LateEntry[
 export const lateEntryTitle = (l: Pick<LateEntry, "code" | "units" | "received_at">, now: number) =>
   `${l.code}: ${n(l.units)} u. recibidas ${agoText(l.received_at, now)} sin entrar a Drop`;
 
-/** Qué hacer: ingresarlas en Drop; si ya se hizo, el panel lo marca solo (o se marca a mano). */
-export function lateEntryAction(l: Pick<LateEntry, "kind" | "place" | "account">): string {
+/**
+ * Países donde la bodega que abastece a Drop es de Drop y no propia: Honduras (San Pedro Sula, con Mario) y
+ * Guatemala (con Dannis). Ahí, después de ingresar el inventario, Drop tiene que aprobarlo, y hay que llamar
+ * para que lo hagan: sin la llamada pueden tardar días en habilitar el stock.
+ */
+export const DROP_APPROVAL_COUNTRIES: readonly string[] = ["HN", "GT"];
+
+/** ¿Ese inventario necesita que Drop lo apruebe? Entra a Drop y la bodega es de Drop. */
+export const needsDropApproval = (r: { country: string; account_id?: string | null; account?: string | null }) =>
+  DROP_APPROVAL_COUNTRIES.includes(r.country) && !!(r.account_id ?? r.account);
+
+/** ¿Lo que recibe esa bodega lo tiene que aprobar Drop? La bodega abastece a Drop y es de Drop (Honduras, Guatemala). */
+export const pointNeedsDropApproval = (point: Pick<TransferPoint, "accounts" | "country">) =>
+  DROP_APPROVAL_COUNTRIES.includes(point.country) && suppliesDrop(point.accounts, point.country);
+
+/** Lo que se le dice a quien recibe en una bodega de Drop: Miranova ingresa el inventario y lo llama para que lo apruebe. */
+export const DROP_APPROVAL_FOR_BODEGA = "Miranova ingresa este inventario en Drop y te llama para que lo apruebes. Apruébalo en cuanto te llamen: mientras no lo apruebes, ese stock no se puede vender.";
+
+/** El paso que no se ve en Drop: llamar para que lo aprueben. */
+export const DROP_APPROVAL_NOTE = "Después de ingresarlo, llama a Drop para que lo aprueben: sin la llamada pueden tardar días en habilitar el stock";
+
+/** Qué hacer: ingresarlas en Drop (y, donde la bodega es de Drop, llamar para que lo aprueben); si ya se hizo, el panel lo marca solo (o se marca a mano). */
+export function lateEntryAction(l: Pick<LateEntry, "kind" | "place" | "account" | "country">): string {
   const where = l.account ? ` en ${l.account}` : " en Drop";
-  if (l.kind === "import") return `${l.place} ya la contó. Ingrésala${where}; cuando Drop registre la entrada de todos sus productos se marca sola, o márcala tú como "Ingresado en Drop"`;
-  return `${l.place} ya contó. Ingresa esas unidades${where}; cuando Drop registre la entrada se marca sola, o márcala tú si ya está`;
+  const call = needsDropApproval(l) ? `. ${DROP_APPROVAL_NOTE}` : "";
+  if (l.kind === "import") return `${l.place} ya la contó. Ingrésala${where}; cuando Drop registre la entrada de todos sus productos se marca sola, o márcala tú como "Ingresado en Drop"${call}`;
+  return `${l.place} ya contó. Ingresa esas unidades${where}; cuando Drop registre la entrada se marca sola, o márcala tú si ya está${call}`;
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

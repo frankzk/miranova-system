@@ -7,7 +7,7 @@ import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
 import { MONEY_CURRENCIES } from "@/lib/money";
 import { putSigned, shrinkPhoto } from "@/lib/client-upload";
-import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, shipBlock, TRANSFER_CARRIERS, TRANSFER_DOC_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type ShipCheck, type TransferPoint } from "@/lib/transfers";
+import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, maxTransitDays, shipBlock, transitText, TRANSFER_CARRIERS, TRANSFER_DOC_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type ShipCheck, type TransferPoint } from "@/lib/transfers";
 import { WAREHOUSES } from "@/lib/warehouses";
 import { IconUpload } from "./icons";
 import { CatalogPicker, type Choice } from "./import-forms";
@@ -209,17 +209,26 @@ export function TransferCostForm({ action, transferId, defaultCurrency = "USD", 
 /**
  * Marcar como enviado: fecha de salida (hoy por defecto), estimada de llegada, quién lo lleva y el n.º de
  * manifiesto. Arriba va el candado: mientras falte algo (manifiesto, foto de la carga, costo con comprobante)
- * no se puede enviar; el servidor lo vuelve a revisar.
+ * no se puede enviar; el servidor lo vuelve a revisar. La llegada estimada se propone con lo que suele tardar a
+ * ese país (El Salvador, 1 a 3 días; Honduras, 3 a 7) y se puede cambiar.
  */
-export function ShipForm({ action, id, carrier, reference, eta, checks, comment = false }: {
+export function ShipForm({ action, id, carrier, reference, eta, checks, comment = false, country, countryName }: {
   action: Action; id: string; carrier: string | null; reference: string | null; eta: string | null;
   /** El candado sin la fecha estimada (esa se escribe aquí). */
   checks: ShipCheck[];
   /** Con campo de comentario (para quien lo despacha). */
   comment?: boolean;
+  /** País de destino y su nombre, para proponer la llegada. */
+  country?: string;
+  countryName?: string;
 }) {
   const [state, run] = useActionState(action, null);
   const [out, setOut] = useState(today());
+  const usual = transitText(country);
+  const propose = (from: string) => (usual && /^\d{4}-\d{2}-\d{2}$/.test(from) ? plusDays(from, maxTransitDays(country)) : "");
+  // la llegada sigue a la salida mientras nadie la escriba a mano
+  const [arrive, setArrive] = useState(eta ?? propose(today()));
+  const [touched, setTouched] = useState(!!eta);
   useCloseOnOk(state);
   const pending = checks.filter((c) => c.id !== "eta");
   const block = shipBlock(pending);
@@ -231,12 +240,18 @@ export function ShipForm({ action, id, carrier, reference, eta, checks, comment 
       <div className="im-grid">
         <label className="field">
           <span>Salió el</span>
-          <input className="input" type="date" name="shipped_at" value={out} onChange={(e) => setOut(e.target.value)} max={today()} required />
+          <input
+            className="input" type="date" name="shipped_at" value={out} max={today()} required
+            onChange={(e) => { const v = e.target.value; setOut(v); if (!touched) setArrive(propose(v)); }}
+          />
         </label>
         <label className="field">
           <span>Llegada estimada</span>
-          <input className="input" type="date" name="eta" defaultValue={eta ?? ""} min={out || undefined} required />
+          <input className="input" type="date" name="eta" value={arrive} onChange={(e) => { setArrive(e.target.value); setTouched(true); }} min={out || undefined} required />
         </label>
+        {usual && (
+          <p className="hint wide">A {countryName ?? country} suele tardar {usual}: se propone el último día y lo puedes cambiar. Si pasa esa fecha sin que la bodega registre la llegada, sale el aviso de traslado demorado.</p>
+        )}
         <label className="field">
           <span>Lo lleva <span className="hint">opcional</span></span>
           <input className="input" name="carrier" list="tr-carriers-ship" defaultValue={carrier ?? ""} maxLength={60} placeholder="Castañeda, Raulito…" />
@@ -258,6 +273,9 @@ export function ShipForm({ action, id, carrier, reference, eta, checks, comment 
     </StickyForm>
   );
 }
+
+/** Suma días a una fecha "YYYY-MM-DD". */
+const plusDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 // ─── Productos ───
 

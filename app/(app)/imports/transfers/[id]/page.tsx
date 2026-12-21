@@ -7,7 +7,7 @@ import {
   AddLineForm, ArrivalForm, DeleteTransferForm, EditLineForm, ShipForm, TransferCostForm, TransferDocUpload, TransferHeaderForm,
 } from "@/components/transfer-forms";
 import { ShipChecklist } from "@/components/ship-checklist";
-import { EntryLines, EntryPill } from "@/components/drop-entry-state";
+import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { PageHead } from "@/components/ui";
 import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
@@ -92,7 +92,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         actions={edit && <>
           {t.status === "preparing" && (
             <SideSheet trigger="Marcar como enviado" triggerClass="btn btn-primary" title={`Enviar ${t.code}`} sub={t.items.length ? `${t.items.length} ${t.items.length === 1 ? "producto" : "productos"} · ${fmtInt(tt.sent)} u.` : "Primero agrega los productos"}>
-              <ShipForm action={shipTransfer} id={t.id} carrier={t.carrier} reference={t.reference} eta={t.eta} checks={checks} />
+              <ShipForm action={shipTransfer} id={t.id} carrier={t.carrier} reference={t.reference} eta={t.eta} checks={checks} country={t.dest_country} countryName={country} />
             </SideSheet>
           )}
           <SideSheet trigger="Editar datos" title={`Editar ${t.code}`} sub="Origen, quién lo lleva, manifiesto y fechas">
@@ -281,6 +281,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
               <div className="tr-entry">
                 <h3>Entrada a {entry.reception.account}</h3>
                 <EntryLines reception={entry.reception} check={entry.check} now={now} />
+                <DropApprovalNote reception={entry.reception} />
               </div>
             )}
           </section>

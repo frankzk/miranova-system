@@ -11,7 +11,7 @@ import "./stock-alerts.css";
 
 const plural = (n: number, one: string, many: string) => `${fmtInt(n)} ${n === 1 ? one : many}`;
 
-/** Lo que sigue después de confirmar: el traslado ya aparece en "Por enviar" y la orden de producción se abre llena. */
+/** Lo que sigue después de confirmar: el traslado ya aparece en "Por enviar" (lo arma quien despacha) y la orden de producción se abre llena. */
 export function ConfirmedAlert({ alert, countryName, canOrder }: { alert: StoredAlert; countryName: (c: string) => string; canOrder: boolean }) {
   const a = alert.data;
   const place = countryName(a.country);
@@ -20,16 +20,16 @@ export function ConfirmedAlert({ alert, countryName, canOrder }: { alert: Stored
     <div className="sa-next" role="status">
       <div>
         <strong>{a.name}</strong> pasó a solicitud de Miranova para {place}.
-        <span className="sub"> Queda en la lista de abajo como «Solicitado por el cliente», a nombre de «{OWN_STORE}».</span>
+        <span className="sub"> Queda en la lista de abajo como «Solicitado por el cliente», a nombre de «{OWN_STORE}».{a.transfer > 0 && ` Las ${fmtInt(a.transfer)} u. que salen de Guatemala ya están en «Por enviar»: quien despacha en Guatemala arma el traslado desde «Mis envíos».`}</span>
       </div>
       {canOrder ? (
         <div className="sa-next-actions">
-          {a.transfer > 0 && <Link className="btn btn-primary btn-sm" href="/imports/transfers?s=enviar">Armar el traslado a {place}</Link>}
+          {a.transfer > 0 && <Link className="btn btn-primary btn-sm" href="/imports/transfers?s=enviar">Ver en «Por enviar»</Link>}
           {a.order > 0 && a.origin === "lab" && <Link className="btn btn-primary btn-sm" href={lab}>Crear la orden de producción</Link>}
           {a.order > 0 && a.origin === "import" && <Link className="btn btn-primary btn-sm" href="/imports">Crear la importación</Link>}
         </div>
       ) : (
-        <span className="sub">Quien lleva Compras arma el traslado o el pedido.</span>
+        <span className="sub">Quien despacha en Guatemala arma el traslado; quien lleva Compras hace el pedido.</span>
       )}
     </div>
   );

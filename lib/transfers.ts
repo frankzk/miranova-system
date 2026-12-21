@@ -350,26 +350,40 @@ export function shipBlock(checks: readonly ShipCheck[]): string | null {
 // ─── Demoras ───
 
 /**
- * Sin fecha estimada, un traslado se da por demorado a los 7 días de salir: a El Salvador suele tardar 2 a 4
- * días, y así también avisan los que salen sin fecha (casi todos).
+ * Lo que suele tardar un traslado desde Guatemala, en días calendario: a El Salvador, 1 a 3; a Honduras (San
+ * Pedro Sula), 3 a 7. Sirve para proponer la fecha estimada de llegada y para dar por demorado un traslado que
+ * salió sin ella.
  */
+export const TRANSIT_DAYS: Readonly<Record<string, { min: number; max: number }>> = { SV: { min: 1, max: 3 }, HN: { min: 3, max: 7 } };
+
+/** A los demás países (o sin país): se da por demorado a los 7 días de salir. */
 export const DEFAULT_TRANSIT_DAYS = 7;
+
+/** Lo más que debería tardar un traslado a ese país. */
+export const maxTransitDays = (country?: string | null) => (country ? TRANSIT_DAYS[country]?.max : undefined) ?? DEFAULT_TRANSIT_DAYS;
+
+/** "1 a 3 días calendario" (null si de ese país no hay un tiempo acordado). */
+export const transitText = (country?: string | null) => {
+  const t = country ? TRANSIT_DAYS[country] : undefined;
+  return t ? `${t.min} a ${t.max} días calendario` : null;
+};
 
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
-/** Cuándo debía llegar: la fecha estimada o, sin ella, la salida más DEFAULT_TRANSIT_DAYS; null si no hay ninguna. */
-export const dueDate = (t: Pick<Transfer, "eta" | "shipped_at">): string | null =>
-  t.eta ?? (t.shipped_at ? addDays(t.shipped_at, DEFAULT_TRANSIT_DAYS) : null);
+type Timed = Pick<Transfer, "eta" | "shipped_at"> & { dest_country?: string | null };
+
+/** Cuándo debía llegar: la fecha estimada o, sin ella, la salida más lo que suele tardar a ese país; null si no hay ninguna. */
+export const dueDate = (t: Timed): string | null => t.eta ?? (t.shipped_at ? addDays(t.shipped_at, maxTransitDays(t.dest_country)) : null);
 
 /** Días de demora de un traslado en camino (0: a tiempo, o sin fechas con qué medirlo). */
-export function lateDays(t: Pick<Transfer, "status" | "eta" | "shipped_at">, today: string): number {
+export function lateDays(t: Timed & Pick<Transfer, "status">, today: string): number {
   if (t.status !== "transit") return 0;
   const due = dueDate(t);
   return due && due < today ? dayDiff(due, today) : 0;
 }
 
-/** Va en camino y ya debía haber llegado (por su fecha estimada o, sin ella, a los 7 días de salir). */
-export const isLate = (t: Pick<Transfer, "status" | "eta" | "shipped_at">, today: string) => lateDays(t, today) > 0;
+/** Va en camino y ya debía haber llegado (por su fecha estimada o, sin ella, por lo que suele tardar a ese país). */
+export const isLate = (t: Timed & Pick<Transfer, "status">, today: string) => lateDays(t, today) > 0;
 
 /** Un traslado demorado, listo para el aviso de Inicio, el correo de la mañana y su página. */
 export type LateTransfer = {

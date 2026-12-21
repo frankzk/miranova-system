@@ -1,4 +1,4 @@
-import { agoText, diffText, entryStatus, type EntryCheck, type EntryReception } from "@/lib/drop-entry";
+import { agoText, diffText, DROP_APPROVAL_NOTE, entryStatus, needsDropApproval, needsEntry, type EntryCheck, type EntryReception } from "@/lib/drop-entry";
 import { fmtInt } from "@/lib/format";
 import "./drop-entry-state.css";
 
@@ -59,4 +59,13 @@ export function EntryLines({ reception: r, check, now }: { reception: EntryRecep
       })}
     </ul>
   );
+}
+
+/**
+ * El paso que Drop no muestra: donde la bodega es de Drop (Honduras y Guatemala), hay que llamar para que
+ * aprueben el inventario ingresado. Sale mientras haya algo que ingresar o recién ingresado.
+ */
+export function DropApprovalNote({ reception: r }: { reception: EntryReception }) {
+  if (!needsEntry(r) || !needsDropApproval(r)) return null;
+  return <p className="de-call"><b>Llama a Drop.</b> {DROP_APPROVAL_NOTE}. Lo aprueba quien recibe en {r.place}.</p>;
 }

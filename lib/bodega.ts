@@ -2,6 +2,7 @@
 // los traslados que van a su bodega. Solo lo suyo: sin costos, sin las otras bodegas y sin el historial interno.
 // Sin base de datos ni Next: sirve en servidor, cliente y pruebas.
 
+import { pointNeedsDropApproval } from "./drop-entry.ts";
 import { lateDays, lineLabel, totals, type TransferArrival, type TransferFull, type TransferItem, type TransferPoint, type TransferTotals } from "./transfers.ts";
 
 /** Fotos de evidencia por recepción: al menos una, y no más de estas. */
@@ -26,6 +27,8 @@ export type BodegaEntry = {
   arrival: TransferArrival | null;
   /** Días de demora mientras no registre su llegada (0: a tiempo o ya recibido). */
   late: number;
+  /** La bodega es de Drop (Honduras, Guatemala): quien recibe aprueba en Drop el inventario que Miranova ingresa. */
+  approve_in_drop: boolean;
 };
 
 /** En qué va para la bodega: por recibir, recibido (todavía puede corregir) o ya ingresado en Drop (cerrado). */
@@ -59,7 +62,8 @@ export function bodegaEntries(transfers: readonly TransferFull[], points: readon
         transfer_id: t.id, code: t.code, origin: pointOf.get(t.origin_id)?.name ?? "Bodega de origen", carrier: t.carrier, reference: t.reference,
         shipped_at: t.shipped_at, eta: t.eta, dest_id: dest, dest: pointOf.get(dest)?.name ?? "Tu bodega",
         lines: items.map(line), totals: totals(items), arrival,
-        late: arrival ? 0 : lateDays({ status: "transit", eta: t.eta, shipped_at: t.shipped_at }, today),
+        late: arrival ? 0 : lateDays({ status: "transit", eta: t.eta, shipped_at: t.shipped_at, dest_country: t.dest_country }, today),
+        approve_in_drop: !!pointOf.get(dest) && pointNeedsDropApproval(pointOf.get(dest)!),
       });
     }
   }

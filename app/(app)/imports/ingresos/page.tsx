@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CheckEntriesButton } from "@/components/drop-entry-forms";
-import { EntryLines, EntryPill } from "@/components/drop-entry-state";
+import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { RemoveButton } from "@/components/import-forms";
 import { ImportsSubnav } from "@/components/imports-subnav";
 import { PageHead } from "@/components/ui";
@@ -67,6 +67,8 @@ export default async function EntryPage() {
       <p className="de-how">
         Cuando una bodega registra su conteo, ingresa esas unidades buenas en Drop del país. El panel lee Drop cada 10 minutos y marca sola
         cada recepción cuando ve la entrada de todos sus productos. Si pasan {DROP_ENTRY_HOURS} horas sin entrada, avisa en Inicio y por correo.
+        {" "}En Honduras (San Pedro Sula) y en Guatemala la bodega es de Drop: después de ingresarlo, <b>llama a Drop para que lo aprueben</b>;
+        sin la llamada pueden tardar días en habilitar el stock.
       </p>
 
       {total === 0 ? (
@@ -94,6 +96,7 @@ export default async function EntryPage() {
                     {markButton(r)}
                   </div>
                   <EntryLines reception={r.reception} check={r.check} now={now} />
+                  <DropApprovalNote reception={r.reception} />
                   {r.reception.kind === "lab" && <p className="de-note">De esta entrega entra a {r.reception.account} solo lo repartido a ese país; lo demás sigue viaje y entra a Drop allá.</p>}
                 </div>
               </section>

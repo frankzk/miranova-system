@@ -270,7 +270,7 @@ const plural = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? 
 /** Qué hacer, en una frase: el traslado, el pedido, o apurar lo que viene. */
 export function alertAction(a: StockAlert): string {
   const parts: string[] = [];
-  if (a.transfer > 0) parts.push(`armar traslado de ${int(a.transfer)} u. desde Guatemala`);
+  if (a.transfer > 0) parts.push(`trasladar ${int(a.transfer)} u. desde Guatemala`);
   if (a.order > 0) parts.push(`${ORIGIN[a.origin].verb} ${int(a.order)} u.`);
   if (!parts.length && a.gapDays !== null) return `apurar lo que viene: llega ${plural(a.gapDays, "día", "días")} después de agotarse`;
   return parts.join(" y ");

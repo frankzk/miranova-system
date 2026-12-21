@@ -5,7 +5,7 @@ import { RemoveButton } from "@/components/import-forms";
 import { LabForm } from "@/components/lab-forms";
 import { DeliveryForm, SpecUpload } from "@/components/production-forms";
 import { CopyText } from "@/components/copy-text";
-import { EntryLines, EntryPill } from "@/components/drop-entry-state";
+import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
@@ -245,6 +245,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     needsEntry(entry.reception) ? (
                       <div className="pr-entry">
                         <EntryLines reception={entry.reception} check={entry.check} now={now} />
+                        <DropApprovalNote reception={entry.reception} />
                         <p className="sub">De lo recibido entra a {entry.reception.account} solo lo repartido a ese país; lo demás sigue viaje y entra a Drop allá.</p>
                       </div>
                     ) : (

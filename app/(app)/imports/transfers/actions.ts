@@ -272,20 +272,15 @@ export async function updateTransferLine(_prev: TransferFormState, form: FormDat
   const g = await gate(field(form, "id"));
   if (!g.ok) return g;
   const { t, user, full } = g;
+  // las unidades, la bodega y la clase de un producto solo las cambia Miranova: quien despacha manda lo repartido, completo
+  if (!full) return fail("Las unidades de un traslado solo las cambia Miranova. Si no puedes enviar todo, avísale.");
   const line = t.items.find((i) => i.id === field(form, "item_id"));
   if (!line) return fail("Ese producto ya no está en el traslado.");
   const points = await listPoints();
-  // quien despacha solo cambia las unidades: la bodega y la clase quedan como se armó
-  const where = full ? { dest_id: field(form, "dest_id"), kind: field(form, "kind") } : { dest_id: line.dest_id, kind: line.kind };
-  const c = cleanLine({ ...where, name: line.name, sku: line.sku ?? "", qty: field(form, "qty"), variant: line.variant ?? "" }, { points, origin_id: t.origin_id, country: t.dest_country });
+  const c = cleanLine({ dest_id: field(form, "dest_id"), kind: field(form, "kind"), name: line.name, sku: line.sku ?? "", qty: field(form, "qty"), variant: line.variant ?? "" }, { points, origin_id: t.origin_id, country: t.dest_country });
   if (!c.ok) return fail(c.msg);
   const blocked = editable(t, line.dest_id) ?? editable(t, c.row.dest_id);
   if (blocked) return fail(blocked);
-  if (!full && c.row.qty > line.qty) {
-    // …y sin pasarse de lo que Miranova repartió a ese país (lo que falta enviar más lo que ya lleva esta línea)
-    const left = line.source ? ((await listPending(await listTransfers(), points)).find((p) => p.source === line.source)?.pending ?? 0) : 0;
-    if (c.row.qty > line.qty + left) return fail(`${lineLabel(line)}: lo más que puedes enviar son ${fmt(line.qty + left)} unidades (lo que Miranova repartió a ese país).`);
-  }
   const { error } = await db().from("transfer_items").update({ dest_id: c.row.dest_id, kind: c.row.kind, qty: c.row.qty }).eq("id", line.id);
   if (error) return dbError("No se pudo guardar", error);
   await logEvent(t.id, user.id, `Producto editado: ${lineLabel(line)} (${c.row.qty.toLocaleString("en-US")} u. a ${pointName(points, c.row.dest_id)})`);
@@ -531,7 +526,8 @@ export async function removeTransferDocument(_prev: TransferFormState, form: For
 
 /**
  * Arma un traslado con lo elegido de "Por enviar" de un país: cada fila con su clave de reparto, bodega y
- * cantidad (no más de lo que falta). Queda "Preparando" con esos productos.
+ * cantidad (no más de lo que falta; quien despacha manda siempre lo que falta, completo). Queda "Preparando"
+ * con esos productos.
  */
 export async function buildTransfer(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
   const auth = await actor();
@@ -552,7 +548,9 @@ export async function buildTransfer(_prev: TransferFormState, form: FormData): P
     const p = pending.find((x) => x.source === source);
     if (!p) return fail("Algo de lo marcado ya no está por enviar. Recarga la página.");
     const kind = (full && field(form, `kind_${source}`)) || p.kind;
-    const c = cleanLine({ dest_id: field(form, `dest_${source}`) || p.dest_id || "", kind: isItemKind(kind) ? kind : p.kind, name: p.product, qty: field(form, `qty_${source}`) }, {
+    // quien despacha no elige unidades: sale completo lo que falta enviar de ese reparto
+    const qty = full ? field(form, `qty_${source}`) : String(p.pending);
+    const c = cleanLine({ dest_id: field(form, `dest_${source}`) || p.dest_id || "", kind: isItemKind(kind) ? kind : p.kind, name: p.product, qty }, {
       points, origin_id: h.row.origin_id, country: h.row.dest_country,
     });
     if (!c.ok) return fail(c.msg);

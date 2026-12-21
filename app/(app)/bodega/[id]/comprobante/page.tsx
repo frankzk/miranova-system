@@ -4,6 +4,7 @@ import { IconCheck } from "@/components/icons";
 import { requireBodega } from "@/lib/auth";
 import { canCount, countSummary } from "@/lib/bodega";
 import { evidencePhotos, getBodegaEntry, userName } from "@/lib/bodega-data";
+import { DROP_APPROVAL_FOR_BODEGA } from "@/lib/drop-entry";
 import { fmtInt } from "@/lib/format";
 import { dayLabel, hasIssues, shortage } from "@/lib/transfers";
 import "../../bodega.css";
@@ -102,6 +103,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       </article>
 
       <p className="bd-receipt-tip">Tómale captura a este comprobante y mándalo al grupo de WhatsApp.</p>
+      {entry.approve_in_drop && !entry.arrival.stocked_at && <p className="bd-call" role="note"><b>Falta un paso tuyo en Drop.</b> {DROP_APPROVAL_FOR_BODEGA}</p>}
 
       {photos.length > 0 && (
         <ul className="bd-photos bd-photos-view" aria-label="Fotos de evidencia">
