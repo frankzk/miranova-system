@@ -130,6 +130,9 @@ test("por enviar: repartos a otros países menos lo enviado; Guatemala no cuenta
   // lo de Laboratorios va a la bodega de su cuenta
   const labs = pendingToSend({ requests: [], labs: [lab({})], points: POINTS, sent: new Map(), settled: new Set() });
   assert.deepEqual(labs.map((r) => [r.country, r.dest_id, r.pending]), [["HN", "miranova_sps", 300], ["SV", "alex_sv", 200]]);
+  // la cortesía que se le repartió a una cuenta se suma a lo que falta enviarle
+  const gift = pendingToSend({ requests: [], labs: [lab({})], points: POINTS, sent: new Map(), settled: new Set(), courtesy: new Map([["l1", { miranova_sv: 40 }]]) });
+  assert.deepEqual(gift.map((r) => [r.country, r.allocated, r.pending]), [["HN", 300, 300], ["SV", 240, 240]]);
   // cada fila dice de qué laboratorio y para qué cuenta (no se ven repetidas)
   assert.deepEqual(labs.map((r) => r.from), ["Laboratorio Maya · para Miranova HN", "Laboratorio Maya · para Miranova SV"]);
   assert.equal(labName("Laboratorios Maya"), "Laboratorios Maya");

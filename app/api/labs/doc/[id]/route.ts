@@ -29,14 +29,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const doc = data as { purchase_id: string; delivery_id: string | null; kind: string; storage_path: string; filename: string | null } | null;
   if (!doc) return gone();
   if (!full) {
-    const { data: o } = await db().from("lab_purchases").select("lab_point_id, status, viability").eq("id", doc.purchase_id).maybeSingle();
-    const order = o as { lab_point_id: string | null; status: string; viability: string | null } | null;
+    const { data: o } = await db().from("lab_purchases").select("lab_point_id, status").eq("id", doc.purchase_id).maybeSingle();
+    const order = o as { lab_point_id: string | null; status: string } | null;
     if (!order) return gone();
     let allowed = false;
     if (lab) {
       // con el archivo en la mano la orden tiene al menos un documento; la ficha técnica se comprueba aparte
       const { data: spec } = await db().from("lab_documents").select("id").eq("purchase_id", doc.purchase_id).eq("kind", "spec").limit(1);
-      allowed = producesAt(user, order.lab_point_id) && visibleToLab({ status: order.status as never, viability: (order.viability ?? "pending") as never }, (spec ?? []).length > 0);
+      allowed = producesAt(user, order.lab_point_id) && visibleToLab({ status: order.status as never }, (spec ?? []).length > 0);
     } else if (bodega && order.status !== "cancelled") {
       // de las entregas que van a una bodega suya (no las directas a otro país: esas son un traslado)
       const { data: ds } = await db().from("lab_deliveries").select("id, dest_point_id, transfer_id").eq("purchase_id", doc.purchase_id);

@@ -3,7 +3,7 @@
 // Solicitudes y Laboratorios a otros países menos lo que ya salió en traslados. Sin base de datos ni Next: sirve en
 // servidor, cliente y pruebas.
 
-import { LAB_DESTINATIONS, labStatus, type LabPurchase } from "./lab-purchases.ts";
+import { LAB_DESTINATIONS, labStatus, type Distribution, type LabPurchase } from "./lab-purchases.ts";
 import { isMoneyCurrency, toUsd, type CurrencyRates, type MoneyCurrency } from "./money.ts";
 import { addDays, parseMoney } from "./profit.ts";
 import { norm, requestAllocation, requestItems, requestStatus, TO_SEND_STATUSES, type StoreRequest } from "./store-requests.ts";
@@ -544,7 +544,8 @@ export const labName = (name: string | null | undefined) => {
 /**
  * Lo que falta mandar a cada país: lo repartido en las solicitudes abiertas (por país) y en las compras de
  * Laboratorios (por cuenta, que tiene su bodega), menos lo que ya salió en traslados no cancelados con esa misma
- * clave, sin lo que se dio por enviado. Lo repartido a Guatemala ya está ahí: no cuenta.
+ * clave, sin lo que se dio por enviado. Lo repartido a Guatemala ya está ahí: no cuenta. `courtesy`: por orden,
+ * la cortesía que le toca a cada cuenta (lib/production.ts courtesySplit); se suma a lo repartido.
  */
 export function pendingToSend(input: {
   requests: readonly StoreRequest[];
@@ -553,6 +554,7 @@ export function pendingToSend(input: {
   /** Unidades ya enviadas por clave (traslados no cancelados). */
   sent: ReadonlyMap<string, number>;
   settled: ReadonlySet<string>;
+  courtesy?: ReadonlyMap<string, Distribution>;
 }): PendingRow[] {
   const out: PendingRow[] = [];
   const add = (row: Omit<PendingRow, "sent" | "pending">) => {
@@ -583,14 +585,16 @@ export function pendingToSend(input: {
   }
   const validAccount = new Set<string>(LAB_DESTINATIONS.map((d) => d.id));
   for (const l of input.labs) {
-    // una orden cancelada (o que el laboratorio no puede producir) no deja nada por enviar
-    if (l.status === "cancelled" || l.viability === "no") continue;
+    // una orden cancelada no deja nada por enviar
+    if (l.status === "cancelled") continue;
+    const gift = input.courtesy?.get(l.id) ?? {};
     for (const [account, qty] of Object.entries(l.distribution ?? {})) {
       if (!validAccount.has(account) || !(Number(qty) > 0)) continue;
       const point = input.points.find((p) => p.active && p.is_destination && p.accounts.includes(account));
       if (!point || point.country === HUB_COUNTRY) continue;
       add({
-        source: labSource(l.id, account), kind: "maquila", product: l.product, country: point.country, dest_id: point.id, allocated: Number(qty),
+        source: labSource(l.id, account), kind: "maquila", product: l.product, country: point.country, dest_id: point.id,
+        allocated: Number(qty) + Number(gift[account as keyof Distribution] ?? 0),
         from: `${labName(l.lab_name)} · para ${LAB_DESTINATIONS.find((d) => d.id === account)?.label ?? account}`,
         state: labStatus(l.status).label, date: l.requested_at,
       });

@@ -93,7 +93,7 @@ async function load(all: boolean): Promise<Loaded> {
   const fresh = transfers.filter((l) => !isStale(l.since, today));
   const stores = storesByProduct(orders);
   // las compras de antes (sin entregas registradas) que ya llegaron no deben nada
-  const openLabs = labs.filter((o) => o.status !== "cancelled" && o.status !== "arrived" && o.viability !== "no" && !o.progress.complete);
+  const openLabs = labs.filter((o) => o.status !== "cancelled" && o.status !== "arrived" && !o.progress.complete);
 
   /** Lo que una orden de producción todavía debe a un país: su reparto, en la proporción que falta por recibir. */
   const labIncoming = (name: string, c: string) => {

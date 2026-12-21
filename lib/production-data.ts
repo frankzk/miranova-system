@@ -59,7 +59,7 @@ async function load(rows: LabRow[]): Promise<Order[]> {
   return rows.map((r) => {
     const mine: DeliveryView[] = deliveries.filter((d) => d.purchase_id === r.id).map((d) => ({ ...d, reception: d.transfer_id ? direct.get(d.transfer_id) ?? null : hubReception(d) }));
     const files = documents.filter((d) => d.purchase_id === r.id);
-    return { ...r, viability: r.viability ?? "pending", deliveries: mine, documents: files, progress: orderProgress(r, mine), has_spec: files.some((d) => d.kind === "spec") };
+    return { ...r, deliveries: mine, documents: files, progress: orderProgress(r, mine), has_spec: files.some((d) => d.kind === "spec") };
   });
 }
 

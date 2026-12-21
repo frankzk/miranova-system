@@ -7,16 +7,16 @@ import { todayIn } from "@/lib/format";
 import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_BYTES } from "@/lib/imports";
 import { can, permissionLabel, producesAt } from "@/lib/permissions";
 import {
-  canCountDelivery, cleanDelivery, cleanLabReception, deliveryDestinations, isLabDocKind, isViability, MAX_LAB_PHOTOS, MIN_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT,
-  raulitoCost, receptionText, statusAfter, viabilityInfo, visibleToLab, type LabDocKind,
+  canCountDelivery, cleanDelivery, cleanLabReception, deliveryDestinations, isLabDocKind, MAX_LAB_PHOTOS, MIN_LAB_PHOTOS, orderCourtesy, RAULITO, RAULITO_GTQ_PER_UNIT,
+  raulitoCost, receptionText, statusAfter, visibleToLab, type LabDocKind,
 } from "@/lib/production";
 import { docsOf, getHubDelivery, getOrder, sentForOrder } from "@/lib/production-data";
 import { db } from "@/lib/supabase";
-import { dayLabel, isDay } from "@/lib/transfers";
+import { dayLabel } from "@/lib/transfers";
 import { insertTransferRow, listPoints, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
 
 // Órdenes de producción: lo que pasa después de crear la orden (Compras › Laboratorios). Tres papeles:
-//   Compras: sube la ficha técnica, anota la respuesta de viabilidad y puede hacer todo lo demás.
+//   Compras: sube la ficha técnica y puede hacer todo lo demás.
 //   El laboratorio (permiso de Laboratorio, con su bodega): registra cada entrega con lote, cajas y fotos, en
 //     las órdenes de su laboratorio que ya tienen ficha técnica.
 //   La bodega de Guatemala (permiso de Bodega, con su bodega): recibe y cuenta las entregas que van a ella.
@@ -67,13 +67,18 @@ async function deliveryGate(deliveryId: string) {
   return { ok: true as const, user: auth.user, full, ...hub };
 }
 
-/** Pone la orden en el estado que le toca según sus entregas, y sus fechas de traslado y de llegada. */
+/**
+ * Pone la orden en el estado que le toca según sus entregas, con sus fechas de traslado y de llegada y con la
+ * cortesía que lleva (la que registró el laboratorio; de lo ya recibido, la que contó la bodega).
+ */
 async function syncStatus(orderId: string) {
   const order = await getOrder(orderId);
   if (!order) return;
   const status = statusAfter(order, order.progress);
-  const patch: Record<string, string | null> = {};
+  const patch: Record<string, string | number | null> = {};
   if (status !== order.status) patch.status = status;
+  const courtesy = orderCourtesy(order.deliveries);
+  if (order.deliveries.length && courtesy !== order.qty_courtesy) patch.qty_courtesy = courtesy;
   const first = order.deliveries.map((d) => d.dispatched_at).sort()[0] ?? null;
   if (first !== order.shipped_at) patch.shipped_at = first;
   const last = order.progress.complete ? (order.deliveries.map((d) => d.reception?.arrived_at ?? "").sort().at(-1) || null) : null;
@@ -146,7 +151,7 @@ export async function startLabUpload(orderId: string, kind: string, filename: st
   }
 }
 
-// ─── Compras: ficha técnica y viabilidad ───
+// ─── Compras: ficha técnica ───
 
 /** Registra la ficha técnica de la orden (un archivo ya subido). Sin ficha, el laboratorio no ve la orden. */
 export async function saveSpec(_prev: ProductionState, form: FormData): Promise<ProductionState> {
@@ -175,7 +180,7 @@ export async function removeSpec(_prev: ProductionState, form: FormData): Promis
   const { order, user } = g;
   const doc = docsOf(order, "spec").find((d) => d.id === field(form, "doc_id"));
   if (!doc) return no("Ese archivo ya no existe.");
-  if (docsOf(order, "spec").length === 1 && (order.viability === "yes" || order.deliveries.length > 0)) return no("La orden necesita su ficha técnica: sube la nueva antes de quitar esta.");
+  if (docsOf(order, "spec").length === 1 && order.deliveries.length > 0) return no("La orden necesita su ficha técnica: sube la nueva antes de quitar esta.");
   const { data } = await db().from("lab_documents").select("storage_path").eq("id", doc.id).maybeSingle();
   const { error } = await db().from("lab_documents").delete().eq("id", doc.id);
   if (error) return no(`No se pudo quitar: ${error.message}`);
@@ -186,33 +191,11 @@ export async function removeSpec(_prev: ProductionState, form: FormData): Promis
   return { ok: true, msg: "Ficha técnica quitada." };
 }
 
-/** Anota lo que respondió el laboratorio: si puede producirla, para cuándo y cualquier nota. */
-export async function setViability(_prev: ProductionState, form: FormData): Promise<ProductionState> {
-  const g = await orderGate(field(form, "id"));
-  if (!g.ok) return g;
-  const { order, user } = g;
-  const viability = field(form, "viability");
-  if (!isViability(viability)) return no("Elige la respuesta del laboratorio.");
-  if (viability === "no" && order.deliveries.length) return no("Ya tiene entregas: no se puede marcar como no viable.");
-  const promised = field(form, "promised_at") || null;
-  if (promised && !isDay(promised)) return no("Revisa la fecha prometida.");
-  if (promised && promised < order.requested_at) return no("La fecha prometida no puede ser antes de la solicitud.");
-  const note = field(form, "note").slice(0, 500) || null;
-  const { error } = await db().from("lab_purchases").update({
-    viability, viability_note: note, promised_at: viability === "yes" ? promised : null, viability_at: new Date().toISOString(), viability_by: user.id, updated_at: new Date().toISOString(),
-  }).eq("id", order.id);
-  if (error) return no(`No se pudo guardar: ${error.message}`);
-  await logEvent(order.id, user.id, `Viabilidad: ${viabilityInfo(viability).label.toLowerCase()}${viability === "yes" && promised ? `, entrega prometida para el ${dayLabel(promised)}` : ""}${note ? ` · ${note}` : ""}`);
-  await syncStatus(order.id);
-  refresh(order.id);
-  return { ok: true, msg: "Respuesta guardada." };
-}
-
 // ─── Entregas del laboratorio ───
 
 /**
- * Una entrega del laboratorio (puede ser parcial): unidades, cortesía, número de lote, número de cajas, fotos
- * de las cajas y a dónde va. A la bodega de Guatemala, queda por recibir ahí. Directo a Honduras, crea el
+ * Una entrega del laboratorio (puede ser parcial): unidades, cortesía (las de regalo: solo el laboratorio sabe
+ * si hubo, al terminar de producir), número de lote, número de cajas, fotos de las cajas y a dónde va. A la bodega de Guatemala, queda por recibir ahí. Directo a Honduras, crea el
  * traslado ya en camino con Raulito, con su costo de Q5 por unidad: es la única salida que no pasa por
  * "Marcar como enviado", y por eso aquí se exigen el lote, las cajas, las fotos y la fecha estimada.
  */
@@ -222,7 +205,6 @@ export async function registerDelivery(_prev: ProductionState, form: FormData): 
   const { order, user, full } = g;
   if (order.status === "cancelled") return no("La orden está cancelada.");
   if (!order.has_spec) return no("Falta la ficha técnica de la orden: súbela antes de registrar entregas.");
-  if (order.viability === "no") return no("La orden está marcada como no viable.");
   const [points, sent] = await Promise.all([listPoints(), sentForOrder(order.id)]);
   const dests = deliveryDestinations(order, points, sent);
   const photos = photosIn(form);

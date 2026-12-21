@@ -1,26 +1,19 @@
 // Órdenes de producción con el laboratorio (Altamira): la compra a laboratorio (lib/lab-purchases.ts) con su
-// ficha técnica, la respuesta de viabilidad y sus entregas parciales, cada una con lote, cajas y fotos. Las
-// entregas van a la bodega de Guatemala (Boxful Guatemala), que las recibe y cuenta, o directo a Honduras con
-// Raulito, donde se reciben como un traslado. Lo que falta o llega dañado queda por reponer en la siguiente
-// entrega. Sin base de datos ni Next: sirve en servidor, cliente y pruebas.
+// ficha técnica y sus entregas parciales, cada una con lote, cajas y fotos. Las entregas van a la bodega de
+// Guatemala (Drop Guatemala), que las recibe y cuenta, o directo a Honduras con Raulito, donde se reciben como un
+// traslado. Lo que falta o llega dañado queda por reponer en la siguiente entrega. La cortesía (unidades de
+// regalo) no la pide Miranova: la registra el laboratorio al entregar y se reparte sola. Si el laboratorio puede
+// o no producir algo se conversa por WhatsApp, no aquí. Sin base de datos ni Next: sirve en servidor, cliente y
+// pruebas.
 
 import { LAB_DESTINATIONS, type Distribution, type LabDestination, type LabPurchase } from "./lab-purchases.ts";
-import { defaultOrigin, HUB_COUNTRY, isDay, type TransferPoint } from "./transfers.ts";
+import { dayLabel, defaultOrigin, HUB_COUNTRY, isDay, type TransferPoint } from "./transfers.ts";
 
 /** Lo que cobra Raulito por unidad en la ruta directa del laboratorio a Honduras, en quetzales. */
 export const RAULITO_GTQ_PER_UNIT = 5;
 export const RAULITO = "Raulito";
 /** Países a los que el laboratorio manda directo (sin pasar por la bodega de Guatemala). */
 export const DIRECT_COUNTRIES: readonly string[] = ["HN"];
-
-export const VIABILITY = [
-  { id: "pending", label: "Sin respuesta", tone: "warning" },
-  { id: "yes", label: "Viable", tone: "success" },
-  { id: "no", label: "No viable", tone: "danger" },
-] as const;
-export type Viability = (typeof VIABILITY)[number]["id"];
-export const isViability = (v: unknown): v is Viability => VIABILITY.some((x) => x.id === v);
-export const viabilityInfo = (id: string | null | undefined) => VIABILITY.find((x) => x.id === id) ?? VIABILITY[0];
 
 /** Clases de archivo de una orden. */
 export const LAB_DOC_KINDS = [
@@ -145,13 +138,16 @@ export function progressText(p: Pick<OrderProgress, "pending" | "to_replace" | "
   return s ? s[0].toUpperCase() + s.slice(1) : "Sin entregas";
 }
 
-/** Estado de la orden según lo que ha pasado; una cancelada se queda cancelada. */
-export function statusAfter(order: Pick<LabPurchase, "status" | "viability">, p: Pick<OrderProgress, "complete" | "in_transit" | "dispatched">): LabPurchase["status"] {
+/**
+ * Estado de la orden según lo que ha pasado; una cancelada se queda cancelada. Sin entregas todavía, se queda
+ * como la dejó Miranova ("Solicitado" o "En proceso").
+ */
+export function statusAfter(order: Pick<LabPurchase, "status">, p: Pick<OrderProgress, "complete" | "in_transit" | "dispatched">): LabPurchase["status"] {
   if (order.status === "cancelled") return "cancelled";
   if (p.complete) return "arrived";
   if (p.in_transit > 0) return "transit";
-  if (p.dispatched > 0 || order.viability === "yes") return "in_progress";
-  return "requested";
+  if (p.dispatched > 0) return "in_progress";
+  return order.status === "requested" ? "requested" : "in_progress";
 }
 
 /** OP-2026-001, OP-2026-002… (el siguiente del año). */
@@ -176,8 +172,52 @@ export function countryAllocation(distribution: Distribution): { country: string
   return [...out.entries()].map(([country, qty]) => ({ country, qty }));
 }
 
-/** ¿El laboratorio ya la puede ver? Con ficha técnica, sin cancelar y sin un "no" de viabilidad. */
-export const visibleToLab = (order: Pick<LabPurchase, "status" | "viability">, hasSpec: boolean) => hasSpec && order.status !== "cancelled" && order.viability !== "no";
+// ─── Cortesía ───
+
+/**
+ * A quién le toca la cortesía: toda al destino con más unidades solicitadas; si varios empatan en el primer
+ * lugar, por partes iguales entre ellos (la unidad que no se puede partir va al primero en el orden del
+ * reparto). Sin reparto todavía, no se asigna.
+ */
+export function courtesySplit(distribution: Distribution, courtesy: number): Distribution {
+  const out: Distribution = {};
+  if (!(courtesy > 0)) return out;
+  const parts = LAB_DESTINATIONS.map((d) => ({ id: d.id, qty: distribution[d.id] ?? 0 })).filter((x) => x.qty > 0);
+  if (!parts.length) return out;
+  const top = Math.max(...parts.map((x) => x.qty));
+  const winners = parts.filter((x) => x.qty === top);
+  const each = Math.floor(courtesy / winners.length);
+  let left = courtesy - each * winners.length;
+  for (const w of winners) {
+    const n = each + (left > 0 ? 1 : 0);
+    if (left > 0) left--;
+    if (n > 0) out[w.id] = n;
+  }
+  return out;
+}
+
+/** La cortesía de una entrega: lo que contó la bodega si ya la recibió; si no, lo que dijo el laboratorio. */
+export const deliveryCourtesy = (d: Pick<DeliveryView, "courtesy_qty" | "reception">) => (d.reception ? d.reception.courtesy : d.courtesy_qty);
+
+/** Toda la cortesía de una orden (la de todas sus entregas). */
+export const orderCourtesy = (deliveries: readonly Pick<DeliveryView, "courtesy_qty" | "reception">[]) => deliveries.reduce((s, d) => s + deliveryCourtesy(d), 0);
+
+/**
+ * La cortesía que llega a la bodega de Guatemala, que es la que se reparte: la de una entrega directa a otro
+ * país se queda en la bodega a la que llegó.
+ */
+export const hubCourtesy = (deliveries: readonly Pick<DeliveryView, "courtesy_qty" | "reception" | "transfer_id">[]) =>
+  deliveries.filter((d) => !d.transfer_id).reduce((s, d) => s + deliveryCourtesy(d), 0);
+
+/** El reparto con la cortesía ya sumada a quien le toca. */
+export function withCourtesy(distribution: Distribution, split: Distribution): Distribution {
+  const out: Distribution = { ...distribution };
+  for (const d of LAB_DESTINATIONS) if (split[d.id]) out[d.id] = (out[d.id] ?? 0) + split[d.id]!;
+  return out;
+}
+
+/** ¿El laboratorio ya la puede ver? Con ficha técnica y sin cancelar. */
+export const visibleToLab = (order: Pick<LabPurchase, "status">, hasSpec: boolean) => hasSpec && order.status !== "cancelled";
 
 /** La bodega del laboratorio que se propone para una orden nueva: el origen de lo maquilado en Guatemala. */
 export const defaultLabPoint = (points: readonly TransferPoint[]): TransferPoint | null =>
@@ -321,6 +361,39 @@ export function receptionText(d: Pick<DeliveryView, "qty" | "reception">): strin
   if (d.reception.courtesy) parts.push(`${n(d.reception.courtesy)} de cortesía`);
   if (!c.shortage && !c.damaged && !c.extra) parts.push("completo");
   return parts.join(" · ");
+}
+
+// ─── Aviso de reposición ───
+
+/** Por cada entrega ya contada con diferencias: "entrega 2: faltaron 20 y 5 llegaron dañadas". */
+export function replaceLines(deliveries: readonly Pick<DeliveryView, "number" | "qty" | "reception">[]): string[] {
+  const out: string[] = [];
+  for (const d of [...deliveries].sort((a, b) => a.number - b.number)) {
+    const c = deliveryCount(d);
+    if (!c || (!c.shortage && !c.damaged)) continue;
+    const parts = [c.shortage ? `${c.shortage === 1 ? "faltó" : "faltaron"} ${n(c.shortage)}` : "", c.damaged ? `${n(c.damaged)} ${c.damaged === 1 ? "llegó dañada" : "llegaron dañadas"}` : ""].filter(Boolean);
+    out.push(`entrega ${d.number}: ${parts.join(" y ")}`);
+  }
+  return out;
+}
+
+/**
+ * El aviso al laboratorio de lo que faltó o llegó dañado, para pegarlo en WhatsApp (el laboratorio también lo ve
+ * en su orden). null si no hay nada por reponer.
+ */
+export function replaceNotice(
+  order: Pick<LabPurchase, "code" | "product">, deliveries: readonly Pick<DeliveryView, "number" | "qty" | "lot" | "reception">[], p: Pick<OrderProgress, "to_replace">,
+): string | null {
+  if (!(p.to_replace > 0)) return null;
+  const lines = [`Aviso de Miranova · ${[order.code, order.product].filter(Boolean).join(" ")}`];
+  for (const d of [...deliveries].sort((a, b) => a.number - b.number)) {
+    const c = deliveryCount(d);
+    if (!c || !d.reception || (!c.shortage && !c.damaged)) continue;
+    const diff = [c.shortage ? `${c.shortage === 1 ? "faltó" : "faltaron"} ${n(c.shortage)}` : "", c.damaged ? `${n(c.damaged)} ${c.damaged === 1 ? "llegó dañada" : "llegaron dañadas"}` : ""].filter(Boolean).join(" y ");
+    lines.push(`Entrega ${d.number} (lote ${d.lot}), contada por la bodega el ${dayLabel(d.reception.arrived_at)}: llegaron ${n(d.reception.received)} de ${n(d.qty)} u.; ${diff}.`);
+  }
+  lines.push(`Por reponer en la siguiente entrega: ${n(p.to_replace)} u.`);
+  return lines.join("\n");
 }
 
 /** Un rótulo por caja de una entrega (hasta 200): "Caja 3 de 10". */

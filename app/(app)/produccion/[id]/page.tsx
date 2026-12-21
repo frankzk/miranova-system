@@ -8,7 +8,7 @@ import { requireLab } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt } from "@/lib/format";
 import { producesAt } from "@/lib/permissions";
-import { countryAllocation, deliveryDestinations, progressText, receptionText, visibleToLab } from "@/lib/production";
+import { countryAllocation, deliveryDestinations, progressText, receptionText, replaceLines, visibleToLab } from "@/lib/production";
 import { docsOf, getOrder, sentForOrder } from "@/lib/production-data";
 import { dayLabel } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
@@ -46,13 +46,16 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
 
       {p.to_replace > 0 && (
         <div className="banner" data-tone="danger" role="status">
-          <span><b>Hay {fmtInt(p.to_replace)} {p.to_replace === 1 ? "unidad" : "unidades"} por reponer.</b> Es lo que faltó o llegó dañado según el conteo de la bodega; va en tu siguiente entrega.</span>
+          <span>
+            <b>Aviso de Miranova: hay {fmtInt(p.to_replace)} {p.to_replace === 1 ? "unidad" : "unidades"} por reponer.</b>{" "}
+            {replaceLines(order.deliveries).join(" · ")}. Es lo que contó la bodega al recibir; inclúyelas en tu siguiente entrega.
+          </span>
         </div>
       )}
 
       <dl className="bd-facts bd-facts-wide">
         <div><dt>Pedidas</dt><dd>{fmtInt(p.requested)} u.</dd></div>
-        {order.qty_courtesy > 0 && <div><dt>Cortesía ofrecida</dt><dd>{fmtInt(order.qty_courtesy)} u.</dd></div>}
+        {p.courtesy_dispatched > 0 && <div><dt>Cortesía entregada</dt><dd>{fmtInt(p.courtesy_dispatched)} u.</dd></div>}
         <div><dt>Recibidas buenas</dt><dd>{fmtInt(p.good)} u.</dd></div>
         {p.in_transit > 0 && <div><dt>En camino</dt><dd>{fmtInt(p.in_transit)} u.</dd></div>}
         <div><dt>Faltan por entregar</dt><dd className={p.to_replace ? "bd-bad" : undefined}>{p.complete ? "Nada" : `${fmtInt(p.pending)} u.`}</dd></div>
@@ -68,7 +71,7 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
         ))}
         {byCountry.length > 0 && (
           <>
-            <p className="bd-hint">Cómo se reparte lo producido:</p>
+            <p className="bd-hint">Cómo se reparte lo producido (si salen unidades de cortesía, Miranova las reparte sola):</p>
             <ul className="pr-alloc">
               {byCountry.map((c) => <li key={c.country}>{countryByCode(c.country)?.name ?? c.country} <b>{fmtInt(c.qty)}</b></li>)}
             </ul>

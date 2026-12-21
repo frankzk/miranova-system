@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  boxLabels, cleanDelivery, cleanLabReception, countryAllocation, deliveryDestinations, hubReception, nextOrderCode, orderProgress, progressText, raulitoCost, receptionText, statusAfter, visibleToLab,
+  boxLabels, cleanDelivery, cleanLabReception, countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, hubReception, nextOrderCode, orderCourtesy, orderProgress, progressText, raulitoCost,
+  receptionText, replaceLines, replaceNotice, statusAfter, visibleToLab, withCourtesy,
   type DeliveryView,
 } from "./production.ts";
 import type { TransferPoint } from "./transfers.ts";
@@ -37,22 +38,23 @@ test("avance de la orden: lo que falta o llega dañado queda por reponer en la s
   assert.deepEqual([done.pending, done.in_transit, done.complete, done.courtesy_received], [0, 0, true, 50]);
   assert.equal(progressText(done), "Completa");
   // estado que le toca
-  assert.equal(statusAfter({ status: "requested", viability: "pending" }, orderProgress(order, [])), "requested");
-  assert.equal(statusAfter({ status: "requested", viability: "yes" }, orderProgress(order, [])), "in_progress");
-  assert.equal(statusAfter({ status: "in_progress", viability: "yes" }, one), "transit");
-  assert.equal(statusAfter({ status: "transit", viability: "yes" }, counted), "in_progress");
-  assert.equal(statusAfter({ status: "transit", viability: "yes" }, done), "arrived");
-  assert.equal(statusAfter({ status: "cancelled", viability: "yes" }, done), "cancelled");
+  assert.equal(statusAfter({ status: "requested" }, orderProgress(order, [])), "requested");
+  // sin entregas se queda como la dejó Miranova; si se quita la única entrega, vuelve a "En proceso"
+  assert.equal(statusAfter({ status: "in_progress" }, orderProgress(order, [])), "in_progress");
+  assert.equal(statusAfter({ status: "transit" }, orderProgress(order, [])), "in_progress");
+  assert.equal(statusAfter({ status: "requested" }, one), "transit");
+  assert.equal(statusAfter({ status: "transit" }, counted), "in_progress");
+  assert.equal(statusAfter({ status: "transit" }, done), "arrived");
+  assert.equal(statusAfter({ status: "cancelled" }, done), "cancelled");
 });
 
 test("lo que ve el laboratorio: reparto por país y solo órdenes con ficha técnica", () => {
   assert.deepEqual(countryAllocation({ miranova_gt: 400, dropi_gt: 100, miranova_hn: 300, mireva_hn: 100, miranova_sv: 100 }), [
     { country: "GT", qty: 500 }, { country: "HN", qty: 400 }, { country: "SV", qty: 100 },
   ]);
-  assert.equal(visibleToLab({ status: "requested", viability: "pending" }, true), true);
-  assert.equal(visibleToLab({ status: "requested", viability: "pending" }, false), false);
-  assert.equal(visibleToLab({ status: "cancelled", viability: "yes" }, true), false);
-  assert.equal(visibleToLab({ status: "requested", viability: "no" }, true), false);
+  assert.equal(visibleToLab({ status: "requested" }, true), true);
+  assert.equal(visibleToLab({ status: "requested" }, false), false);
+  assert.equal(visibleToLab({ status: "cancelled" }, true), false);
   assert.equal(nextOrderCode(2026, ["OP-2026-001", "OP-2026-007", null, "OP-2025-040"]), "OP-2026-008");
   assert.equal(nextOrderCode(2027, []), "OP-2027-001");
 });
@@ -104,4 +106,43 @@ test("recepción en la bodega de Guatemala: conteo, cortesía, dañadas y foto",
   assert.equal(receptionText({ qty: 500, reception: null }), "Sin recibir");
   assert.equal(hubReception({ received_at: null, received_qty: null, damaged_qty: 0, courtesy_received: 0 }), null);
   assert.deepEqual(boxLabels({ boxes: 3 }), [{ n: 1, of: 3 }, { n: 2, of: 3 }, { n: 3, of: 3 }]);
+});
+
+test("cortesía: va al destino con más unidades solicitadas y, si empatan, se reparte por igual", () => {
+  // uno solo arriba: se la lleva toda
+  assert.deepEqual(courtesySplit({ miranova_gt: 250, miranova_hn: 250, miranova_sv: 500 }, 40), { miranova_sv: 40 });
+  // empate en el primer lugar: mitad y mitad; la unidad que sobra, al primero del reparto
+  assert.deepEqual(courtesySplit({ miranova_gt: 500, miranova_sv: 500, miranova_hn: 100 }, 40), { miranova_gt: 20, miranova_sv: 20 });
+  assert.deepEqual(courtesySplit({ miranova_gt: 500, miranova_sv: 500 }, 5), { miranova_gt: 3, miranova_sv: 2 });
+  assert.deepEqual(courtesySplit({ miranova_gt: 300, miranova_hn: 300, miranova_sv: 300 }, 2), { miranova_gt: 1, miranova_hn: 1 });
+  // sin cortesía o sin reparto no hay nada que asignar
+  assert.deepEqual(courtesySplit({ miranova_sv: 500 }, 0), {});
+  assert.deepEqual(courtesySplit({}, 30), {});
+  assert.deepEqual(withCourtesy({ miranova_gt: 250, miranova_sv: 500 }, { miranova_sv: 40 }), { miranova_gt: 250, miranova_sv: 540 });
+  // lo que cuenta: lo que dijo el laboratorio hasta que la bodega la cuenta; lo de una entrega directa no se reparte
+  const deliveries = [
+    { courtesy_qty: 30, reception: null, transfer_id: null },
+    { courtesy_qty: 20, reception: { arrived_at: "2026-12-15", received: 400, damaged: 0, courtesy: 18 }, transfer_id: null },
+    { courtesy_qty: 10, reception: null, transfer_id: "t1" },
+  ];
+  assert.equal(orderCourtesy(deliveries), 58);
+  assert.equal(hubCourtesy(deliveries), 48);
+});
+
+test("aviso de reposición: qué faltó o llegó dañado en cada entrega y cuánto hay que reponer", () => {
+  const deliveries = [
+    { number: 1, qty: 600, lot: "L-2291", courtesy_qty: 0, reception: { arrived_at: "2026-12-10", received: 580, damaged: 10, courtesy: 0 } },
+    { number: 2, qty: 200, lot: "L-2292", courtesy_qty: 0, reception: { arrived_at: "2026-12-14", received: 200, damaged: 1, courtesy: 0 } },
+    { number: 3, qty: 100, lot: "L-2293", courtesy_qty: 0, reception: null },
+  ];
+  assert.deepEqual(replaceLines(deliveries), ["entrega 1: faltaron 20 y 10 llegaron dañadas", "entrega 2: 1 llegó dañada"]);
+  const p = orderProgress({ qty_requested: 1000, qty_courtesy: 0 }, deliveries);
+  assert.equal(p.to_replace, 31);
+  assert.equal(replaceNotice({ code: "OP-2026-001", product: "Drenaje" }, deliveries, p), [
+    "Aviso de Miranova · OP-2026-001 Drenaje",
+    "Entrega 1 (lote L-2291), contada por la bodega el 10 dic 2026: llegaron 580 de 600 u.; faltaron 20 y 10 llegaron dañadas.",
+    "Entrega 2 (lote L-2292), contada por la bodega el 14 dic 2026: llegaron 200 de 200 u.; 1 llegó dañada.",
+    "Por reponer en la siguiente entrega: 31 u.",
+  ].join("\n"));
+  assert.equal(replaceNotice({ code: "OP-2026-002", product: "Drenaje" }, [], { to_replace: 0 }), null);
 });
