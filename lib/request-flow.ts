@@ -223,7 +223,8 @@ function briefBlock(m: Missing, countryName: (c: string) => string): string {
   const byCountry = (legs: FlowLeg[], left: (l: FlowLeg) => number) => {
     const sum = new Map<string, number>();
     for (const l of legs) sum.set(l.country, (sum.get(l.country) ?? 0) + left(l));
-    return list([...sum.entries()].map(([c, units]) => `${n(units)} u. a ${countryName(c)}`));
+    const parts = [...sum.entries()].map(([c, units]) => `${n(units)} u. a ${countryName(c)}`);
+    return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} y ${parts.at(-1)}`;
   };
   const codes = (labels: string[]) => list(labels.map((x) => x.split(" → ")[0]).filter((x, i, all) => all.indexOf(x) === i));
   switch (m.kind) {
