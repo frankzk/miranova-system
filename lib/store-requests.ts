@@ -13,12 +13,15 @@ export const REQUEST_STATUSES = [
   { id: "in_progress", label: "En tránsito a país de destino", tone: "info" },
   { id: "dest_verified", label: "Recibido y verificado en destino", tone: "accent" },
   { id: "done", label: "Ingresado a inventario Drop", tone: "success" },
+  // fuera del recorrido: lo que no se puede atender todavía (el proveedor no puede producirlo, falta el envase o
+  // un requerimiento, o el producto está en testeo) y lo que ya no se va a atender
+  { id: "on_hold", label: "En espera", tone: "neutral" },
   { id: "dropped", label: "Descartada", tone: "neutral" },
 ] as const;
 
 export type RequestStatus = (typeof REQUEST_STATUSES)[number]["id"];
 
-/** Las que todavía no terminan (ni ingresadas a Drop ni descartadas). */
+/** Las que siguen en el recorrido (ni ingresadas a Drop, ni en espera, ni descartadas). */
 export const OPEN_STATUSES: readonly RequestStatus[] = ["pending", "lab_requested", "gt_received", "in_progress", "dest_verified"];
 
 /** Las que todavía no salen hacia el país de destino: lo repartido a otros países sigue "Por enviar" (Traslados). */
@@ -135,6 +138,9 @@ export type StoreRequest = {
   /** De dónde se traería el producto (p. ej. "China"). */
   origin_country: string | null;
   status: RequestStatus;
+  /** Por qué está en espera (lib/request-flow.ts HOLD_REASONS) y su nota; null fuera de "En espera". */
+  hold_reason?: string | null;
+  hold_note?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -387,6 +393,7 @@ export function storeSuggestions(
 /** Pestañas de la lista. */
 export const REQUEST_VIEWS = [
   { id: "abiertas", label: "Abiertas", statuses: OPEN_STATUSES },
+  { id: "espera", label: "En espera", statuses: ["on_hold"] },
   { id: "atendidas", label: "Ingresadas a Drop", statuses: ["done"] },
   { id: "descartadas", label: "Descartadas", statuses: ["dropped"] },
   { id: "todas", label: "Todas", statuses: null },

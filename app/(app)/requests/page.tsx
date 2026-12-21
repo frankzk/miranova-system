@@ -8,6 +8,8 @@ import { requirePermission } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { fmtAgo, fmtInt, todayIn } from "@/lib/format";
 import { can } from "@/lib/permissions";
+import { holdText, nextStep, type RequestEvidence } from "@/lib/request-flow";
+import { requestsEvidence } from "@/lib/request-flow-data";
 import { formatPhone, whatsappChat } from "@/lib/store-contacts";
 import {
   CLIENT_KINDS, OWN_STORE, REQUEST_STATUSES, norm, requestItems, demandByProduct, filterRequests, inScope, inView, isOverdue, isProspect, parseRequestFilters, REQUEST_VIEWS,
@@ -60,7 +62,11 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
   ]);
   // recién confirmada: se muestra qué sigue (armar el traslado o crear la orden)
   const justConfirmed = typeof sp.confirmada === "string" ? await confirmedAlert(sp.confirmada).catch(() => null) : null;
-  const options = await requestFormOptions(all, newProducts);
+  // lo que ya pasó con cada solicitud (órdenes, traslados, llegadas, entrada a Drop): para decir qué le falta
+  const [options, evidence] = await Promise.all([
+    requestFormOptions(all, newProducts),
+    requestsEvidence(all).catch((e) => (console.error("solicitudes: qué falta", e), new Map<string, RequestEvidence>())),
+  ]);
   const created = requestProductIndex(newProducts);
   const f = parseRequestFilters(sp);
   const rows = filterRequests(all, f);
@@ -94,6 +100,14 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
         items: [{ product: preProduct, quantity: Number.isSafeInteger(preQty) && preQty > 0 ? preQty : 0, ...(preCountry && preQty > 0 ? { country_quantities: { [preCountry]: preQty } } : {}) }],
       }
     : undefined;
+  /** Debajo del estado: por qué está en espera o qué falta para el siguiente paso. */
+  const stateNote = (r: (typeof all)[number]) => {
+    const hold = holdText(r);
+    if (r.status === "on_hold") return <p className="sub rq-next">{hold ?? "Sin motivo anotado"}</p>;
+    const e = evidence.get(r.id);
+    const step = e ? nextStep(r, e, countryName) : null;
+    return step ? <p className="sub rq-next">{step}</p> : null;
+  };
   const form = (v?: Parameters<typeof RequestForm>[0]["v"]) => (
     <RequestForm action={saveRequest} v={v} countries={countries} stores={options.stores} prospects={options.prospects} products={options.products} today={today} />
   );
@@ -125,6 +139,12 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
 
       {justConfirmed && <ConfirmedAlert alert={justConfirmed} countryName={countryName} canOrder={can(user, "imports")} />}
       <StockAlertsPanel alerts={alerts} countryName={countryName} />
+
+      <p className="rq-how">
+        El estado de cada solicitud avanza solo cuando pasa lo que pide cada paso: la orden de producción o la importación, la recepción en Guatemala,
+        el traslado enviado (con su manifiesto, la foto de la carga y el costo), la llegada que cuenta la bodega y la entrada a Drop. Si lo cambias a mano
+        y falta algo, te dice qué falta. Lo que todavía no se puede atender va a <b>En espera</b>, con su motivo.
+      </p>
 
       <nav className="tabs" aria-label="Solicitudes">
         {REQUEST_VIEWS.map((v) => (
@@ -207,7 +227,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                   <td className="rq-summary-state">
                     <div className="rq-state-list">{REQUEST_STATUSES.filter((s) => d.statuses[s.id]).map((s) => <span className="pill" data-tone={s.tone} key={s.id}>{s.label}{Object.keys(d.statuses).length > 1 ? ": " + fmtInt(d.statuses[s.id]!) : ""}</span>)}</div>
                     <details className="rq-manage"><summary>Gestionar solicitudes</summary>
-                      <p className="sub">El estado se aplica a todos los productos de cada solicitud.</p>
+                      <p className="sub">El estado se aplica a todos los productos de cada solicitud y avanza solo con lo que va pasando (la orden, el traslado enviado, la llegada y la entrada a Drop).</p>
                       {sources.map((r) => <div className="rq-manage-row" key={r.id}>
                         <span>{r.store_name}</span><RequestStatusSelect key={r.id + r.status} action={setRequestStatus} id={r.id} status={r.status} />
                         <SideSheet trigger="Editar reparto" triggerClass="btn btn-ghost btn-sm" title={r.store_name} sub="Productos y cantidades por país">{form(r)}</SideSheet>
@@ -286,6 +306,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                     </td>
                     <td data-slot="status">
                       <RequestStatusSelect key={`${r.id}-${r.status}`} action={setRequestStatus} id={r.id} status={r.status} />
+                      {stateNote(r)}
                     </td>
                     <td className="nowrap" data-label="Solicitud">
                       {day(r.requested_at, today)}

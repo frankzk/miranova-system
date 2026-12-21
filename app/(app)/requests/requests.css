@@ -57,6 +57,18 @@
 .rq-status-box[data-status="dest_verified"] { color: var(--accent-ink); }
 .rq-status-box[data-status="done"] { color: var(--success); }
 .rq-status-box[data-status="dropped"] { color: var(--ink-3); }
+.rq-status-box[data-status="on_hold"] { color: var(--ink-2); }
+.rq-status-form { display: grid; gap: 6px; }
+/* motivo de la espera y "ponerlo de todos modos" */
+.rq-hold, .rq-force form { display: grid; gap: 6px; }
+.rq-hold { padding: 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-2, #f6f8fa); min-width: 220px; }
+.rq-hold-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.rq-block { margin: 0; max-width: 320px; white-space: normal; }
+.rq-force { font-size: var(--t-sm); max-width: 320px; }
+.rq-force summary { cursor: pointer; color: var(--ink-3); }
+.rq-force form { margin-top: 6px; }
+.rq-next { margin: 4px 0 0; max-width: 320px; white-space: normal; }
+.rq-how { margin: 0 0 14px; font-size: var(--t-sm); color: var(--ink-3); max-width: 900px; }
 @media (max-width: 640px) { .rq-status-box { width: 100%; } }
 
 /* formulario */

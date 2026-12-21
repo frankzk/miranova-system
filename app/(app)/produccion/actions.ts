@@ -11,6 +11,7 @@ import {
   raulitoCost, receptionText, statusAfter, visibleToLab, type LabDocKind,
 } from "@/lib/production";
 import { docsOf, getHubDelivery, getOrder, sentForOrder } from "@/lib/production-data";
+import { advanceRequestsQuietly } from "@/lib/request-flow-data";
 import { db } from "@/lib/supabase";
 import { dayLabel } from "@/lib/transfers";
 import { insertTransferRow, listPoints, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
@@ -84,6 +85,8 @@ async function syncStatus(orderId: string) {
   const last = order.progress.complete ? (order.deliveries.map((d) => d.reception?.arrived_at ?? "").sort().at(-1) || null) : null;
   if (last !== order.arrived_at && (status === "arrived" || order.status === "arrived")) patch.arrived_at = last;
   if (Object.keys(patch).length) await db().from("lab_purchases").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", orderId);
+  // las solicitudes de ese producto avanzan solas con la entrega o la recepción
+  await advanceRequestsQuietly();
 }
 
 // ─── Archivos ───
@@ -381,6 +384,7 @@ export async function setDeliveryStocked(_prev: ProductionState, form: FormData)
   const { error } = await db().from("lab_deliveries").update({ stocked_at: on ? new Date().toISOString() : null, stocked_by: on ? user.id : null }).eq("id", d.id);
   if (error) return no(`No se pudo guardar: ${error.message}`);
   await logEvent(order.id, user.id, on ? `Entrega ${d.number}: inventario ingresado en Drop` : `Entrega ${d.number}: se quitó la marca de ingresado en Drop`);
+  await advanceRequestsQuietly();
   refresh(order.id);
   return { ok: true, msg: on ? "Marcado como ingresado en Drop." : "Marca quitada: la bodega puede volver a corregir su conteo." };
 }

@@ -7,6 +7,7 @@ import { todayIn } from "@/lib/format";
 import { cleanLabPurchase, isLabStatus, LAB_DESTINATIONS, labStatus, type LabFields } from "@/lib/lab-purchases";
 import { can } from "@/lib/permissions";
 import { defaultLabPoint, nextOrderCode } from "@/lib/production";
+import { advanceRequestsQuietly } from "@/lib/request-flow-data";
 import { db } from "@/lib/supabase";
 import { listPoints, removeTransferFiles } from "@/lib/transfers-data";
 
@@ -75,6 +76,8 @@ export async function saveLabPurchase(_prev: LabFormState, form: FormData): Prom
     }
     if (!created) return fail(`No se pudo guardar${last ? `: ${last}` : ""}. Inténtalo de nuevo.`);
     await db().from("lab_events").insert({ purchase_id: created, note: "Orden creada", by_user: auth.user.id, at: now });
+    // las solicitudes de ese producto pasan solas a "Solicitado al laboratorio"
+    await advanceRequestsQuietly();
     revalidatePath("/imports/labs");
     // a su página: ahí se sube la ficha técnica, que es lo que hace falta para que el laboratorio la vea
     redirect(`/imports/labs/${created}`);

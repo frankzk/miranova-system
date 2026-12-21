@@ -10,6 +10,7 @@ import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_B
 import { db } from "@/lib/supabase";
 import { cleanArrival, dayLabel, isDay, statusAfterArrivals, totals, type TransferArrival } from "@/lib/transfers";
 import { removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
+import { advanceRequestsQuietly } from "@/lib/request-flow-data";
 
 // Sección de la bodega: la persona de una bodega registra lo que recibió de un traslado (conteo y fotos de
 // evidencia). Cada acción vuelve a revisar que el traslado ya salió, que esa bodega es suya y que su inventario
@@ -161,5 +162,7 @@ export async function saveReception(_prev: BodegaFormState, form: FormData): Pro
     note: receptionNote({ who: user.name, dest: entry.dest, day: dayLabel(arrived), totals: counted, photos: photos.length, correction }),
   });
   refresh(entry.transfer_id);
+  // las solicitudes que venían en este traslado pasan solas a "Recibido y verificado en destino"
+  await advanceRequestsQuietly();
   redirect(`/bodega/${entry.transfer_id}/comprobante?b=${entry.dest_id}`);
 }

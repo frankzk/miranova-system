@@ -7,6 +7,7 @@ import { todayIn } from "./format";
 import { advanceImports, linkNewProducts, productsToWatch } from "./imports-data";
 import { advanceDropEntries, entryProductsToWatch, notifyLateEntries } from "./drop-entry-data";
 import { notifyStockAlerts, syncStockAlerts } from "./stock-alerts-data";
+import { advanceRequests } from "./request-flow-data";
 import { digestRecipients } from "./restock-digest-send";
 import { refreshTracking } from "./imports-tracking";
 import { extractProducts } from "./products";
@@ -512,6 +513,8 @@ export async function syncAll(): Promise<Record<string, SyncResult>> {
     await syncStockAlerts().catch((e) => console.error("alertas de inventario", e));
     // correo de las muy urgentes: al abrirse y cada 24 horas mientras nadie las confirme o las descarte
     await notifyStockAlerts().catch((e) => console.error("alertas de inventario: aviso", e));
+    // las solicitudes avanzan solas con lo que ya pasó (orden, traslado enviado, llegada, entrada a Drop)
+    await advanceRequests().catch((e) => console.error("solicitudes: avance", e));
   }
   return out;
 }

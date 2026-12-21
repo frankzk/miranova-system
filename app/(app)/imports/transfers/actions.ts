@@ -13,6 +13,7 @@ import {
   shipBlock, shipChecklist, statusAfterArrivals, transferDocLabel, variantGrid,
   type ProductVariant, type TransferArrival, type TransferDocKind, type TransferItem,
 } from "@/lib/transfers";
+import { advanceRequestsQuietly } from "@/lib/request-flow-data";
 import { getTransfer, insertTransferRow, listPending, listPoints, listTransferCosts, listTransfers, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
 
 // Compras › Traslados: crear y editar traslados, sus productos, la salida, la llegada a cada bodega, los
@@ -163,6 +164,8 @@ export async function shipTransfer(_prev: TransferFormState, form: FormData): Pr
   if (error) return dbError("No se pudo guardar", error);
   await logEvent(t.id, user.id, `Salió el ${dayLabel(shipped)}; llegada estimada ${dayLabel(eta)}${carrier ? ` · lo lleva ${carrier}` : ""}`);
   revalidatePath("/bodega");
+  // las solicitudes que iban en este traslado pasan solas a "En tránsito"
+  await advanceRequestsQuietly();
   const ok = done(t.id, "Marcado como enviado.");
   // quien lo despacha va a su comprobante de envío (para la captura de WhatsApp)
   if (!full) redirect(`/envios/${t.id}/comprobante`);
@@ -396,6 +399,7 @@ export async function registerArrival(_prev: TransferFormState, form: FormData):
   const dmg = c.rows.reduce((s, r) => s + r.damaged_qty, 0);
   const missing = items.reduce((s, i) => s + Math.max(0, i.qty - (c.rows.find((r) => r.id === i.id)?.received_qty ?? 0)), 0);
   await logEvent(t.id, auth.user.id, `Llegó a ${pointName(points, destId)} el ${dayLabel(arrived)}: ${got.toLocaleString("en-US")} de ${sent.toLocaleString("en-US")} u.${missing ? `, merma ${missing.toLocaleString("en-US")}` : ""}${dmg ? `, ${dmg.toLocaleString("en-US")} dañadas` : ""}`);
+  await advanceRequestsQuietly();
   return done(t.id, status === "arrived" ? "Llegada guardada. El traslado llegó completo." : "Llegada guardada.");
 }
 
@@ -423,6 +427,7 @@ export async function setArrivalStocked(_prev: TransferFormState, form: FormData
   revalidatePath("/bodega");
   revalidatePath(`/bodega/${t.id}`);
   revalidatePath("/imports/ingresos");
+  await advanceRequestsQuietly();
   return done(t.id, on ? "Marcado como ingresado en Drop." : "Marca quitada: la bodega puede volver a corregir su conteo.");
 }
 
