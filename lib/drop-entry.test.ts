@@ -209,10 +209,10 @@ test("aviso de Inicio: una sola recepción, o varias en un solo aviso", () => {
   assert.match(v.detail, /Bodega Alex El Salvador ya contó\. Ingresa esas unidades en Drop El Salvador/);
   assert.equal(v.href, "/imports/ingresos");
 
-  const [many] = dropEntryAlert([late({}), late({ key: "x", code: "OP-2026-001", kind: "lab", place: "Boxful Guatemala", account: "Drop Guatemala", units: 300 })], NOW);
+  const [many] = dropEntryAlert([late({}), late({ key: "x", code: "OP-2026-001", kind: "lab", place: "Bodega Drop Guatemala", account: "Drop Guatemala", units: 300 })], NOW);
   const m = describeAlert(many);
   assert.equal(m.title, "2 recepciones sin entrar a Drop");
-  assert.match(m.detail, /TR-2026-018 en Bodega Alex El Salvador \(204\u00a0u\., hace 3 h\), OP-2026-001 en Boxful Guatemala/);
+  assert.match(m.detail, /TR-2026-018 en Bodega Alex El Salvador \(204\u00a0u\., hace 3 h\), OP-2026-001 en Bodega Drop Guatemala/);
 
   assert.deepEqual(dropEntryAlert([], NOW), []);
 });
@@ -233,11 +233,11 @@ test("correo de las 2 horas: asunto, lista y enlace a la lista de Compras", asyn
   assert.match(one.text, /- TR-2026-018 · Bodega Alex El Salvador: 204 u\. recibidas hace 3 h\. Bodega Alex El Salvador ya contó\./);
   assert.match(one.text, /Ver qué falta ingresar: https:\/\/panel\.example\/imports\/ingresos/);
   assert.match(one.html, /href="https:\/\/panel\.example\/imports\/ingresos"/);
-  const two = lateEntryEmail([late({}), late({ key: "i", kind: "import", code: "IMP-2026-012", place: "Boxful Guatemala <b>", account: "Drop Guatemala", units: 240 })], "https://panel.example", NOW);
+  const two = lateEntryEmail([late({}), late({ key: "i", kind: "import", code: "IMP-2026-012", place: "Bodega Drop Guatemala <b>", account: "Drop Guatemala", units: 240 })], "https://panel.example", NOW);
   assert.equal(two.subject, "Falta ingresar en Drop · 2 recepciones");
-  assert.match(two.text, /IMP-2026-012 · Boxful Guatemala <b>: 240 u\. recibidas hace 3 h\. Boxful Guatemala <b> ya la contó\. Ingrésala en Drop Guatemala/);
+  assert.match(two.text, /IMP-2026-012 · Bodega Drop Guatemala <b>: 240 u\. recibidas hace 3 h\. Bodega Drop Guatemala <b> ya la contó\. Ingrésala en Drop Guatemala/);
   // el nombre de la bodega va escapado en el HTML
-  assert.match(two.html, /Boxful Guatemala &lt;b&gt;/);
+  assert.match(two.html, /Bodega Drop Guatemala &lt;b&gt;/);
   assert.doesNotMatch(two.html, /Guatemala <b>/);
 });
 

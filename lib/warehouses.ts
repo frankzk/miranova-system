@@ -1,12 +1,13 @@
 // La bodega que despacha cada pedido. Drop lo informa por orden (`hasBoxfulProducts`, que la base guarda en
-// orders.warehouse): el producto sale de la bodega de Boxful o de la dirección propia del proveedor (en
+// orders.warehouse): el producto sale de la bodega de Drop o de la dirección propia del proveedor (en
 // El Salvador, la Bodega de Alex). El nombre visible sale de Compras › Traslados › Bodegas: la bodega del
 // país marcada con ese tipo («En Drop despacha»); sin ninguna, o con varias, el nombre genérico.
 
 import { countryByCode } from "./countries.ts";
 
 export const WAREHOUSES = [
-  { id: "boxful", label: "Boxful", hint: "Pedidos de productos guardados en Boxful" },
+  // el id es el que manda Drop; para nosotros es la bodega de Drop
+  { id: "boxful", label: "Bodega Drop", hint: "Pedidos de productos guardados en la bodega de Drop" },
   { id: "vendor", label: "Bodega propia", hint: "Pedidos de productos guardados en la dirección del proveedor" },
 ] as const;
 export type Warehouse = (typeof WAREHOUSES)[number]["id"];
@@ -26,7 +27,7 @@ export function warehouseLabel(points: readonly WarehousePoint[], warehouse: str
 
 /**
  * Nombre de la bodega en un país, siempre con algo que la distinga: la de ese país marcada con ese tipo o,
- * sin una sola, el genérico con el país ("Boxful Honduras").
+ * sin una sola, el genérico con el país ("Bodega Drop Honduras").
  */
 export function warehouseName(points: readonly WarehousePoint[], warehouse: Warehouse | null, country: string): string {
   const countryName = countryByCode(country)?.name ?? country;

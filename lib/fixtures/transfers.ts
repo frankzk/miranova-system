@@ -15,12 +15,12 @@ const P = (n: number, code: string, name: string, country: string, extra: Row = 
   active: true, position: n * 10, created_at: at(30), updated_at: at(30), ...extra,
 });
 const transfer_points: Row[] = [
-  P(1, "boxful_gt", "Boxful Guatemala", "GT", { city: "Ciudad de Guatemala", is_origin: true, accounts: ["miranova_gt"], drop_warehouse: "boxful" }),
+  P(1, "boxful_gt", "Bodega Drop Guatemala", "GT", { city: "Ciudad de Guatemala", is_origin: true, accounts: ["miranova_gt"], drop_warehouse: "boxful" }),
   P(2, "moi_gt", "Altamira", "GT", { goods: "maquila", is_origin: true, accounts: ["dropi_gt"] }),
   P(3, "mireva_tgu", "Mireva · Tegucigalpa", "HN", { city: "Tegucigalpa", accounts: ["mireva_hn"] }),
   P(4, "miranova_sps", "Miranova · San Pedro Sula", "HN", { city: "San Pedro Sula", accounts: ["miranova_hn"] }),
   P(5, "alex_sv", "Bodega Alex El Salvador", "SV", { accounts: ["miranova_sv"], drop_warehouse: "vendor" }),
-  P(6, "boxful_sv", "Boxful El Salvador", "SV", { goods: "import", accounts: ["miranova_sv"], drop_warehouse: "boxful" }),
+  P(6, "boxful_sv", "Bodega Drop El Salvador", "SV", { goods: "import", accounts: ["miranova_sv"], drop_warehouse: "boxful" }),
   P(7, "bodega_cr", "Bodega Costa Rica", "CR", { is_origin: true, accounts: ["miranova_cr", "mireva_cr", "dropi_cr"] }),
 ];
 const pt = (code: string) => transfer_points.find((p) => p.code === code)!.id as string;
@@ -30,9 +30,9 @@ const T = (n: number, r: Row): Row => ({
   created_by: OWNER, created_at: at(r.days ?? 1), updated_at: at(r.days ?? 1), ...r,
 });
 const transfers: Row[] = [
-  T(1, { days: 4, origin_id: pt("boxful_gt"), dest_country: "HN", carrier: "Boxful", reference: "MAN-4471", status: "transit", shipped_at: day(3), eta: day(-1) }),
-  T(2, { days: 12, origin_id: pt("boxful_gt"), dest_country: "SV", carrier: "Boxful", reference: "MAN-4402", status: "arrived", shipped_at: day(11), eta: day(8) }),
-  T(3, { days: 1, origin_id: pt("boxful_gt"), dest_country: "CR", carrier: "Boxful", status: "preparing" }),
+  T(1, { days: 4, origin_id: pt("boxful_gt"), dest_country: "HN", carrier: "Drop", reference: "MAN-4471", status: "transit", shipped_at: day(3), eta: day(-1) }),
+  T(2, { days: 12, origin_id: pt("boxful_gt"), dest_country: "SV", carrier: "Drop", reference: "MAN-4402", status: "arrived", shipped_at: day(11), eta: day(8) }),
+  T(3, { days: 1, origin_id: pt("boxful_gt"), dest_country: "CR", carrier: "Drop", status: "preparing" }),
   T(4, { days: 7, origin_id: pt("moi_gt"), dest_country: "HN", carrier: "Moi", status: "transit", shipped_at: day(6), eta: day(2) }),
   // salió sin fecha estimada hace 12 días: demorado (a los 7 días de salir)
   T(5, { days: 13, origin_id: pt("boxful_gt"), dest_country: "SV", carrier: "Castañeda", reference: "INT-2026-0170", status: "transit", shipped_at: day(12) }),
@@ -85,9 +85,9 @@ const transfer_documents: Row[] = [
 
 // lo que costó cada traslado (solo se ve con Dinero)
 const transfer_costs: Row[] = [
-  { id: "c5000000-0000-4000-8000-000000000001", transfer_id: tr(1), label: "Flete Boxful", amount: 2600, currency: "GTQ", created_by: OWNER, created_at: at(3) },
+  { id: "c5000000-0000-4000-8000-000000000001", transfer_id: tr(1), label: "Flete Drop", amount: 2600, currency: "GTQ", created_by: OWNER, created_at: at(3) },
   { id: "c5000000-0000-4000-8000-000000000002", transfer_id: tr(1), label: "Trámite de frontera", amount: 1500, currency: "HNL", created_by: OWNER, created_at: at(3) },
-  { id: "c5000000-0000-4000-8000-000000000003", transfer_id: tr(2), label: "Flete Boxful", amount: 210, currency: "USD", created_by: OWNER, created_at: at(11) },
+  { id: "c5000000-0000-4000-8000-000000000003", transfer_id: tr(2), label: "Flete Drop", amount: 210, currency: "USD", created_by: OWNER, created_at: at(11) },
 ];
 
 const E = (n: number, t: number, days: number, note: string): Row => ({ id: `c4000000-0000-4000-8000-00000000000${n}`, transfer_id: tr(t), note, by_user: OWNER, at: at(days) });

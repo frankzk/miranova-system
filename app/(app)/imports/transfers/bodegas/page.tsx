@@ -67,7 +67,7 @@ export default async function PointsPage() {
       )}
       <p className="panel-note subtle">
         «En Drop despacha» le pone nombre a la bodega de cada pedido en Órdenes y en su Excel (p. ej. en El Salvador, la Bodega de Alex despacha lo
-        guardado en la dirección del proveedor y Boxful, lo guardado en Boxful). «Abastece a» sirve para «Por enviar»: lo repartido en Laboratorios a esa cuenta (p. ej. Mireva HN) va a esta bodega. Lo de Solicitudes es por país y
+        guardado en la dirección del proveedor y Bodega Drop, lo guardado en la bodega de Drop). «Abastece a» sirve para «Por enviar»: lo repartido en Laboratorios a esa cuenta (p. ej. Mireva HN) va a esta bodega. Lo de Solicitudes es por país y
         la bodega se elige al armar el traslado. Lo repartido a Guatemala no necesita traslado.
       </p>
     </div>

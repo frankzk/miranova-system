@@ -59,7 +59,7 @@ const ACCOUNTS: Row[] = [
     wallet_path: "/wallets/me", wallet_balance: 7424.94, wallet_at: new Date(Date.now() - 26 * 3_600_000).toISOString(), wallet_msg: null,
   },
   {
-    // El Salvador despacha desde dos bodegas: la de Alex (suplementos) y Boxful (lo importado)
+    // El Salvador despacha desde dos bodegas: la de Alex (suplementos) y la de Drop (lo importado)
     id: "33333333-3333-4333-8333-333333333333", name: "Drop El Salvador", platform: "soydrop", country: "SV", currency: "USD",
     timezone: "America/El_Salvador", login_email: "proveedor@example.com", password_enc: "x", platform_ref: "r3",
     platform_ref_name: "MIRANOVA SV", session_enc: null, orders_path: "/orders", geo: null, backfill_cursor: null, enabled: true,
@@ -69,7 +69,7 @@ const ACCOUNTS: Row[] = [
   },
 ];
 const PLACES_SV = [["San Salvador", "San Salvador"], ["Santa Ana", "Santa Ana"], ["San Miguel", "San Miguel"], ["Soyapango", "San Salvador"]];
-/** Productos guardados en Boxful (lo importado); el resto sale de la bodega propia. */
+/** Productos guardados en la bodega de Drop (lo importado); el resto sale de la bodega propia. */
 const IN_BOXFUL = new Set(["Cinturón sin Hebilla Pack de 5"]);
 
 function makeOrders(): Row[] {
@@ -163,7 +163,7 @@ const CATALOG: Row[] = [
   raw_warehouse: "BOXFUL",
 }));
 
-// El Salvador: unos en Boxful y otros en la dirección del proveedor (la Bodega de Alex)
+// El Salvador: unos en la bodega de Drop y otros en la dirección del proveedor (la Bodega de Alex)
 for (const [i, [name, sku, price, stock, wh]] of ([
   ["Bividi Camiseta de Alta Compresión", "BIVIDI.CAMISETA", 8.6, 63, "VENDOR_ADDRESS"],
   ["Cinturón sin Hebilla Pack de 5", "CINTURON.HEBILLA", 7.49, 529, "VENDOR_ADDRESS"],
@@ -177,7 +177,7 @@ for (const [i, [name, sku, price, stock, wh]] of ([
   });
 }
 
-// Guatemala: el maquilado que el laboratorio entrega en Boxful Guatemala (su entrada a Drop se reconoce por el nombre)
+// Guatemala: el maquilado que el laboratorio entrega en Bodega Drop Guatemala (su entrada a Drop se reconoce por el nombre)
 CATALOG.push({
   id: "99999999-0000-4000-8000-000000000300", account_id: ACCOUNTS[1].id, external_id: "p-gt0", code: "ID-GT00A", name: "Drenaje linfático Maya Verra", sku: "MAYA.VERRA",
   status: "Activo", price: 89, suggested_price: null, stock: 40, image_url: null, variants_count: 0, currency: "GTQ",

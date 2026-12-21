@@ -590,7 +590,7 @@ export function BuildTransferForm({ action, country, countryName, rows, points }
   const [destOf, setDestOf] = useState<Record<string, string>>(() =>
     Object.fromEntries(rows.map((r) => [r.source, r.dest_id ?? defaultDest(points, country, r.kind)?.id ?? ""])),
   );
-  // origen propuesto: si todo lo marcado es maquilado (y no va a El Salvador), Moi; si no, Boxful Guatemala
+  // origen propuesto: si todo lo marcado es maquilado (y no va a El Salvador), Moi; si no, Bodega Drop Guatemala
   const chosen = rows.filter((r) => on[r.source]);
   const allMaquila = chosen.length > 0 && chosen.every((r) => kinds[r.source] === "maquila");
   const suggested = defaultOrigin(points, allMaquila ? "maquila" : "import", country)?.id ?? origins[0]?.id ?? "";

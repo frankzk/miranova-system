@@ -1,6 +1,6 @@
 // Órdenes › Despachos a bodegas: el reporte de órdenes por despachar que se manda a cada grupo de WhatsApp
 // de bodega a las 8:00 a. m. y a las 2:00 p. m. Una tarjeta por bodega (país + quién despacha, según Drop:
-// Boxful o la bodega propia), con sus órdenes (Orden, Fecha, Guía), el mensaje listo para pegar y las
+// la bodega de Drop o la bodega propia), con sus órdenes (Orden, Fecha, Guía), el mensaje listo para pegar y las
 // filas del Excel. Sin base de datos ni Next, para probarlo.
 
 import { dispatchDelayHours } from "./status.ts";
@@ -72,7 +72,7 @@ export function dispatchMessage(name: string, lines: DispatchLine[], cut: string
 }
 
 /**
- * Un reporte por bodega. Salen siempre las bodegas conocidas (Boxful en cada país con cuenta de Drop y las
+ * Un reporte por bodega. Salen siempre las bodegas conocidas (la bodega de Drop en cada país con cuenta de Drop y las
  * bodegas propias marcadas en Traslados), aunque no tengan órdenes, y cualquier otra que tenga órdenes.
  * Las órdenes van de la más nueva a la más vieja, como el Excel que se mandaba a mano.
  */

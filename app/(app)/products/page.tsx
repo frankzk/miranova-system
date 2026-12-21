@@ -98,7 +98,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     sold: ["sold_desc", "sold_asc"] as ProductSort[],
   };
 
-  // bodega donde Drop guarda cada producto: Boxful o la del proveedor (en El Salvador, la Bodega de Alex)
+  // bodega donde Drop guarda cada producto: la bodega de Drop o la del proveedor (en El Salvador, la Bodega de Alex)
   const bodegaOf = (p: Product) => (p.warehouse && p.accounts?.country ? warehouseName(points, p.warehouse, p.accounts.country) : null);
   const bodegaCounts = new Map<string, number>();
   for (const p of all) bodegaCounts.set(p.warehouse ?? "none", (bodegaCounts.get(p.warehouse ?? "none") ?? 0) + 1);

@@ -253,10 +253,10 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
         </section>
 
         {edit && <section className="panel" aria-labelledby="im-rep" data-alert={alert || undefined}>
-          <div className="panel-head"><h2 id="im-rep">Aviso a la bodega</h2><span className="aside">Boxful · {country}</span></div>
+          <div className="panel-head"><h2 id="im-rep">Aviso a la bodega</h2><span className="aside">Bodega de Drop · {country}</span></div>
           <div className="panel-body">
             {alert && <p className="im-warn">Llega {imp.eta && imp.eta < today ? "con retraso" : "en 3 días o menos"} y todavía no se avisó a la bodega.</p>}
-            <p className="muted im-small">Copia el mensaje con los productos, la guía y la fecha, pégalo en el chat de Boxful y márcala como reportada.</p>
+            <p className="muted im-small">Copia el mensaje con los productos, la guía y la fecha, pégalo en el chat de la bodega de Drop y márcala como reportada.</p>
             <ReportBox action={setReported} importId={imp.id} reported={imp.reported_at} who={imp.reported_by ? people[imp.reported_by] ?? null : null} message={message} />
           </div>
         </section>}

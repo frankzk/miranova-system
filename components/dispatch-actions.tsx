@@ -56,7 +56,7 @@ export function BodegaGroupForm({ bodega, action, defaults }: {
       <input type="hidden" name="key" value={bodega} />
       <label className="field">
         <span>Nombre del grupo <span className="hint">tal cual se ve en WhatsApp</span></span>
-        <input className="input" name="group_name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Miranova × Boxful Honduras" autoComplete="off" />
+        <input className="input" name="group_name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Miranova × Bodega Drop Honduras" autoComplete="off" />
       </label>
       <label className="field">
         <span>Enlace del grupo <span className="hint">invitación</span></span>

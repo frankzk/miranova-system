@@ -367,7 +367,7 @@ export type Product = {
   currency: string | null;
   created_at_platform: string | null;
   updated_at: string;
-  /** Bodega donde Drop guarda el producto (lib/warehouses.ts): Boxful o la dirección del proveedor. */
+  /** Bodega donde Drop guarda el producto (lib/warehouses.ts): la bodega de Drop o la dirección del proveedor. */
   warehouse: Warehouse | null;
   accounts: { name: string; timezone: string; country: string } | null;
 };

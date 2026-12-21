@@ -4,7 +4,7 @@ import { webGroupUrl } from "./problem-notices";
 import { parseWhatsappGroup } from "./store-contacts";
 import { db } from "./supabase";
 
-// Grupo de WhatsApp de cada bodega (equipo operativo de Boxful o de la bodega propia) y los envíos del
+// Grupo de WhatsApp de cada bodega (equipo operativo de la bodega de Drop o de la bodega propia) y los envíos del
 // reporte de Órdenes › Despachos a bodegas. Tablas: supabase/migrations/*_bodega_groups.sql.
 
 const missingTable = (e: { code?: string }) => e.code === "42P01" || e.code === "PGRST205";

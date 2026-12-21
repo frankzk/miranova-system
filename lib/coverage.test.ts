@@ -6,7 +6,7 @@ import { equivalenceKey, type HubStock } from "./stock-alerts.ts";
 const TODAY = "2026-12-20";
 const input = (name: string, rate: number, stock: number, p: Partial<CoverageInput> = {}): CoverageInput => ({
   row: { account_id: "hn", account_name: "Drop Honduras", external_id: name, code: null, name, stock, out14: rate * 14, ret14: 0, daily: [...Array(29).fill(rate), 1], pending_orders: 0 },
-  country: "HN", incoming: 0, stores: 1, bodega: "Boxful Honduras", exclusive: 0, ...p,
+  country: "HN", incoming: 0, stores: 1, bodega: "Bodega Drop Honduras", exclusive: 0, ...p,
 });
 
 test("cobertura: cada producto con su estado, del que alerta al que no vende", () => {

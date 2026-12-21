@@ -29,7 +29,7 @@ const lab_purchases: Row[] = [
   }),
 ];
 
-// la orden 1 tiene su ficha técnica y una primera entrega que va en camino a Boxful Guatemala; la 2 todavía no
+// la orden 1 tiene su ficha técnica y una primera entrega que va en camino a Bodega Drop Guatemala; la 2 todavía no
 // tiene ficha (el laboratorio no la ve) y la 3 es una compra de antes, ya recibida
 const doc = (n: number, r: Row): Row => ({
   id: `f2000000-0000-4000-8000-00000000000${n}`, delivery_id: null, content_type: "application/pdf", size_bytes: 48_000, uploaded_by: OWNER, created_at: at(11), ...r,
@@ -53,7 +53,7 @@ const lab_deliveries: Row[] = [
 ];
 const lab_events: Row[] = [
   { id: "f3000000-0000-4000-8000-000000000001", purchase_id: lab_purchases[0].id, note: "Orden creada", by_user: OWNER, at: at(12) },
-  { id: "f3000000-0000-4000-8000-000000000002", purchase_id: lab_purchases[0].id, note: "Entrega 1: 600 u. + 30 de cortesía · lote L-2291 · 12 cajas → Boxful Guatemala", by_user: OWNER, at: at(3) },
+  { id: "f3000000-0000-4000-8000-000000000002", purchase_id: lab_purchases[0].id, note: "Entrega 1: 600 u. + 30 de cortesía · lote L-2291 · 12 cajas → Bodega Drop Guatemala", by_user: OWNER, at: at(3) },
 ];
 
 export const fixtures: FixtureModule = { tables: { lab_purchases, lab_deliveries, lab_documents, lab_events } };

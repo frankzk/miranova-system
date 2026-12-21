@@ -1,4 +1,4 @@
-// Compras › Traslados: envíos entre bodegas de varios productos juntos (p. ej. de Boxful Guatemala a Honduras),
+// Compras › Traslados: envíos entre bodegas de varios productos juntos (p. ej. de Bodega Drop Guatemala a Honduras),
 // con su manifiesto, fechas y lo que llegó a cada bodega de destino. También "Por enviar": lo repartido en
 // Solicitudes y Laboratorios a otros países menos lo que ya salió en traslados. Sin base de datos ni Next: sirve en
 // servidor, cliente y pruebas.
@@ -19,7 +19,7 @@ export type TransferStatus = (typeof TRANSFER_STATUSES)[number]["id"];
 export const isTransferStatus = (v: unknown): v is TransferStatus => TRANSFER_STATUSES.some((s) => s.id === v);
 export const transferStatus = (id: string) => TRANSFER_STATUSES.find((s) => s.id === id) ?? TRANSFER_STATUSES[0];
 
-/** Qué es cada producto: importado (llega a Boxful Guatemala) o maquilado (lo fabrica Moi o un laboratorio). */
+/** Qué es cada producto: importado (llega a Bodega Drop Guatemala) o maquilado (lo fabrica Moi o un laboratorio). */
 export const ITEM_KINDS = [
   { id: "import", label: "Importado" },
   { id: "maquila", label: "Maquilado" },
@@ -38,17 +38,17 @@ export const isGoods = (v: unknown): v is Goods => GOODS.some((g) => g.id === v)
 
 /**
  * Quién suele llevar los traslados (se puede escribir otro): Transportadora Castañeda, de Guatemala a El
- * Salvador; Raulito, de Guatemala a Honduras; y Boxful, en los que mueve su propia red.
+ * Salvador; Raulito, de Guatemala a Honduras; y Drop, en los que mueve su propia red.
  */
-export const TRANSFER_CARRIERS = ["Transportadora Castañeda", "Raulito", "Boxful"] as const;
+export const TRANSFER_CARRIERS = ["Transportadora Castañeda", "Raulito", "Drop"] as const;
 
 /**
  * País donde llega lo importado y se fabrica lo maquilado: lo repartido a este país ya está ahí y no necesita
- * traslado (lo de Moi a Boxful Guatemala es informal y no se registra).
+ * traslado (lo de Moi a Bodega Drop Guatemala es informal y no se registra).
  */
 export const HUB_COUNTRY = "GT";
 
-/** A estos países sale todo (también lo maquilado) desde Boxful Guatemala, donde se junta. */
+/** A estos países sale todo (también lo maquilado) desde Bodega Drop Guatemala, donde se junta. */
 const CONSOLIDATED_COUNTRIES = ["SV"];
 
 export type TransferPoint = {
@@ -62,7 +62,7 @@ export type TransferPoint = {
   is_destination: boolean;
   /** Cuentas de los repartos de Laboratorios que abastece (miranova_hn…). */
   accounts: string[];
-  /** Qué pedidos de Drop despacha: los de Boxful o los de dirección propia (lib/warehouses.ts); null = no se sabe. */
+  /** Qué pedidos de Drop despacha: los de la bodega de Drop ("boxful") o los de dirección propia (lib/warehouses.ts); null = no se sabe. */
   drop_warehouse?: Warehouse | null;
   active: boolean;
   position: number;
@@ -167,8 +167,8 @@ export const defaultDest = (points: readonly TransferPoint[], country: string, k
   destinationsFor(points, country, kind)[0] ?? null;
 
 /**
- * Origen que se propone: lo importado sale de Boxful Guatemala; lo maquilado, de la bodega de Moi, salvo a los
- * países donde todo se junta primero en Boxful Guatemala (El Salvador).
+ * Origen que se propone: lo importado sale de Bodega Drop Guatemala; lo maquilado, de la bodega de Moi, salvo a los
+ * países donde todo se junta primero en Bodega Drop Guatemala (El Salvador).
  */
 export function defaultOrigin(points: readonly TransferPoint[], kind: ItemKind, country: string): TransferPoint | null {
   const origins = points.filter((p) => p.active && p.is_origin && p.country === HUB_COUNTRY).sort((a, b) => a.position - b.position);

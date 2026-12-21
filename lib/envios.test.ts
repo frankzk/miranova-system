@@ -61,7 +61,7 @@ test("por enviar de mi bodega: por país, sin el nombre de la tienda y con las b
     row({}),
     row({ source: "req:r1:cinturon:SV", country: "SV", pending: 200 }),
     row({ source: "lab:l1:miranova_sv", kind: "maquila", product: "Crema", country: "SV", dest_id: "alex_sv", pending: 150, from: "Laboratorio Maya · para Miranova SV" }),
-    // lo maquilado a Honduras sale de la bodega del laboratorio, no de Boxful Guatemala
+    // lo maquilado a Honduras sale de la bodega del laboratorio, no de Bodega Drop Guatemala
     row({ source: "lab:l1:miranova_hn", kind: "maquila", product: "Crema", country: "HN", dest_id: "sps", pending: 300, from: "Laboratorio Maya · para Miranova HN" }),
   ];
   const groups = dispatchPending(pending, POINTS, ["boxful_gt"]);

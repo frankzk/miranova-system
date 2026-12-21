@@ -79,7 +79,7 @@ Solo los conceptos que existen en el código.
 | **Reparto (prorrateo)** | Cómo se divide un costo entre líneas: por valor, por unidades, por peso o todo a un producto. |
 | **Recepción** | Lo que la bodega contó al llegar: recibidas, dañadas y nota por línea. |
 | **Unidades buenas** | Recibidas − dañadas (si se contó); si no se contó, las pedidas. |
-| **Aviso a la bodega / reportada** | Marca de que ya se avisó a la bodega del país (Boxful) que viene la importación. Se arma un mensaje para WhatsApp. |
+| **Aviso a la bodega / reportada** | Marca de que ya se avisó a la bodega del país (la de Drop) que viene la importación. Se arma un mensaje para WhatsApp. |
 | **Ingresado en Drop** | Estado `in_drop`: la mercadería ya está en el inventario de Drop. Puede ponerse a mano o automáticamente. |
 | **Entrada de mercadería** | Movimiento de stock de Drop con razón `STOCK_REQUEST`, `INITIAL_STOCK` o `MANUAL` y unidades > 0. Sirve para detectar la llegada. |
 | **Seguimiento automático** | Consulta periódica a la paquetera (DHL/FedEx/UPS) o a 17TRACK. Guarda `track_*` en la importación. |

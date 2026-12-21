@@ -43,7 +43,7 @@ test("rutas: destinos del país por clase y orígenes propuestos", () => {
   assert.equal(defaultDest(POINTS, "SV", "import")?.code, "boxful_sv");
   assert.equal(defaultOrigin(POINTS, "import", "HN")?.code, "boxful_gt");
   assert.equal(defaultOrigin(POINTS, "maquila", "HN")?.code, "moi_gt");
-  // a El Salvador todo sale de Boxful Guatemala, también lo maquilado
+  // a El Salvador todo sale de Bodega Drop Guatemala, también lo maquilado
   assert.equal(defaultOrigin(POINTS, "maquila", "SV")?.code, "boxful_gt");
 });
 
@@ -284,7 +284,7 @@ test("candado de envío: productos, manifiesto, foto de la carga, costo con comp
 
 test("por enviar de quien despacha: solo lo que sale de su bodega y sin el nombre de la tienda", () => {
   const rows = pendingToSend({ requests: [req({})], labs: [lab({})], points: POINTS, sent: new Map(), settled: new Set() });
-  // de Boxful Guatemala sale lo importado y, a El Salvador, también lo maquilado (se junta ahí)
+  // de Bodega Drop Guatemala sale lo importado y, a El Salvador, también lo maquilado (se junta ahí)
   const boxful = pendingFromOrigins(rows, POINTS, ["boxful_gt"]);
   assert.deepEqual(boxful.map((r) => [r.country, r.kind, r.product]), [
     ["HN", "import", "Cinturón sin hebilla"],

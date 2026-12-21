@@ -22,18 +22,18 @@ const app_users: Row[] = [
     ...base, id: "a0000000-0000-4000-8000-000000000002", username: "andrea", name: "Andrea Operación", password_hash: hash("demo1234"),
     permissions: ["orders", "stores", "stores_edit", "products", "opportunities"], is_owner: false,
   },
-  // Boxful: solo ve importaciones y traslados
-  { ...base, id: "a0000000-0000-4000-8000-000000000006", username: "boxful", name: "Prueba Boxful", password_hash: hash("demo1234"), permissions: ["imports_view"], is_owner: false },
+  // Drop: solo ve importaciones y traslados
+  { ...base, id: "a0000000-0000-4000-8000-000000000006", username: "boxful", name: "Prueba Drop", password_hash: hash("demo1234"), permissions: ["imports_view"], is_owner: false },
   // solo ve importaciones (sin traslados, laboratorios ni proveedores)
   { ...base, id: "a0000000-0000-4000-8000-000000000007", username: "importaciones", name: "Prueba Importaciones", password_hash: hash("demo1234"), permissions: ["imports_only_view"], is_owner: false },
   // personas de bodega (externos): solo registran lo que llega a su bodega
   { ...base, id: "a0000000-0000-4000-8000-000000000009", username: "mario", name: "Mario Bodega SPS", password_hash: hash("demo1234"), permissions: ["bodega"], is_owner: false, point_ids: ["d0000000-0000-4000-8000-000000000004"] },
   { ...base, id: "a0000000-0000-4000-8000-000000000010", username: "alex", name: "Alex Bodega SV", password_hash: hash("demo1234"), permissions: ["bodega"], is_owner: false, point_ids: ["d0000000-0000-4000-8000-000000000005"] },
-  // quien despacha desde Boxful Guatemala (externa): arma y envía los traslados que salen de ahí
+  // quien despacha desde Bodega Drop Guatemala (externa): arma y envía los traslados que salen de ahí
   { ...base, id: "a0000000-0000-4000-8000-000000000011", username: "elsa", name: "Elsa Envíos GT", password_hash: hash("demo1234"), permissions: ["envios"], is_owner: false, point_ids: ["d0000000-0000-4000-8000-000000000001"] },
   // el laboratorio (externo): ve sus órdenes de producción y registra sus entregas
   { ...base, id: "a0000000-0000-4000-8000-000000000013", username: "altamira", name: "Erika Altamira", password_hash: hash("demo1234"), permissions: ["laboratorio"], is_owner: false, point_ids: ["d0000000-0000-4000-8000-000000000002"] },
-  // quien recibe en Boxful Guatemala (externo): cuenta lo que entrega el laboratorio
+  // quien recibe en Bodega Drop Guatemala (externo): cuenta lo que entrega el laboratorio
   { ...base, id: "a0000000-0000-4000-8000-000000000014", username: "dannis", name: "Dannis Bodega GT", password_hash: hash("demo1234"), permissions: ["bodega"], is_owner: false, point_ids: ["d0000000-0000-4000-8000-000000000001"] },
   // gerencia comercial: Compras sin Dinero (el candado de envío también le aplica)
   { ...base, id: "a0000000-0000-4000-8000-000000000012", username: "gerente", name: "Gerente Comercial", password_hash: hash("demo1234"), permissions: ["orders", "stores", "products", "imports", "requests"], is_owner: false },
