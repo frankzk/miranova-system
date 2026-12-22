@@ -247,11 +247,14 @@ function Shares({ l }: { l: LineView }) {
   const all = l.order?.qty_requested ?? l.shares.reduce((s, x) => s + x.units, 0) + l.free;
   const hub = total(l.state?.fromHub ?? {});
   const mine = l.shares.find((s) => s.mine);
+  // lo que salió por el reparto de la orden sin ser de una solicitud, para que la cuenta cierre
+  const gone = all - l.shares.reduce((s, x) => s + x.units, 0) - l.free;
   return (
     <Facts rows={[
       ...(hub ? [["Ya había en Guatemala", fmtInt(hub)] as Row] : []),
       ...(mine ? [[hub ? <>Lo que faltaba, en {codeLink(l)}</> : <>Parte de esta solicitud en {codeLink(l)}</>, `${fmtInt(mine.units)} de ${fmtInt(all)}`] as Row] : []),
       ...l.shares.filter((s) => !s.mine).map((s): Row => [<>También cubre: <Link href={`/requests/${s.request_id}`}>{s.who}</Link></>, fmtInt(s.units)]),
+      ...(gone > 0 ? [["Ya salieron a otros destinos", fmtInt(gone)] as Row] : []),
       ...(l.free > 0 ? [["Sin solicitud, queda para existencia", fmtInt(l.free)] as Row] : []),
     ]} />
   );
