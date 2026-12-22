@@ -714,7 +714,7 @@ export function PointForm({ action, point, countries }: { action: Action; point?
           {point && <label><input type="checkbox" name="active" value="0" defaultChecked={!point.active} /> Ya no se usa (ocultarla)</label>}
         </fieldset>
         <fieldset className="field wide tr-checks">
-          <legend>Abastece a <span className="hint">para los repartos de Laboratorios</span></legend>
+          <legend>Abastece a <span className="hint">para el reparto de las órdenes de producción</span></legend>
           <div className="tr-accounts">
             {LAB_DESTINATIONS.map((d) => <label key={d.id}><input type="checkbox" name="accounts" value={d.id} defaultChecked={point?.accounts.includes(d.id)} /> {d.label}</label>)}
           </div>

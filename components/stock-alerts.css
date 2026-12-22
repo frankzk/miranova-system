@@ -47,8 +47,3 @@
 .sl-foot .sub { color: var(--ink-3); }
 @media (max-width: 760px) { .sl-row { grid-template-columns: minmax(0, 1fr); } }
 
-.sa-next {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 14px; padding: 10px 14px;
-  border: 1px solid var(--success-dot); border-radius: var(--r-md, 8px); background: var(--success-bg); font-size: 13px;
-}
-.sa-next-actions { display: flex; flex-wrap: wrap; gap: 6px; }

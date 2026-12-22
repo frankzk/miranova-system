@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { RowLink } from "@/components/client";
 import { IconCheck, IconPlus } from "@/components/icons";
-import { ImportsSubnav } from "@/components/imports-subnav";
+import { SupplyNav, supplyTitle } from "@/components/supply-nav";
 import { SideSheet } from "@/components/side-sheet";
 import { BuildTransferForm, NewTransferForm, SettleForm } from "@/components/transfer-forms";
 import { PageHead } from "@/components/ui";
 import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
-import { can, comprasViews } from "@/lib/permissions";
-import { byDestination, DEFAULT_TRANSIT_DAYS, TRANSIT_DAYS, hasIssues, isLate, lateDays, lineLabel, routeSummary, totals, transferStatus, TRANSFER_STATUSES, type TransferFull } from "@/lib/transfers";
+import { can } from "@/lib/permissions";
+import { byDestination, DEFAULT_TRANSIT_DAYS, TRANSIT_DAYS, hasIssues, isLate, lateDays, lineLabel, routeSummary, totals, transferStatus, TRANSFER_STATUSES, sourceRequest, type TransferFull } from "@/lib/transfers";
 import { documentKinds, listPending, listPoints, listTransfers } from "@/lib/transfers-data";
 import { buildTransfer, createTransfer, settlePending } from "./actions";
 import "../imports.css";
@@ -147,7 +147,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   return (
     <div className="page im-page tr-page">
       <PageHead
-        title="Traslados"
+        title={supplyTitle(user, "Traslados")}
         sub={<>
           {fmtInt(inTransit.length)} en camino
           {late > 0 && <> · <Link className="im-alert-text" href="/imports/transfers?v=demorados">{late} {late === 1 ? "demorado" : "demorados"}</Link></>}
@@ -165,7 +165,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
           </>
         }
       />
-      <ImportsSubnav money={money} views={comprasViews(user)} />
+      <SupplyNav user={user} />
 
       {noPoints ? (
         <div className="empty">
@@ -270,10 +270,10 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
               <section className="panel" aria-labelledby="tr-pending-h">
                 <div className="panel-head">
                   <h2 id="tr-pending-h">Repartos por enviar</h2>
-                  <span className="aside">Lo repartido a otros países en Solicitudes y Laboratorios, menos lo que ya salió</span>
+                  <span className="aside">Lo repartido a otros países en las solicitudes y las órdenes de producción, menos lo que ya salió</span>
                 </div>
                 {pending.length === 0 ? (
-                  <p className="panel-note subtle">Nada por enviar. Cuando en Solicitudes («Editar reparto») o en Laboratorios repartan unidades a Honduras, El Salvador o Costa Rica, aparecen aquí para armar el traslado.</p>
+                  <p className="panel-note subtle">Nada por enviar. Cuando en una solicitud o en una orden de producción repartan unidades a Honduras, El Salvador o Costa Rica, aparecen aquí para armar el traslado.</p>
                 ) : (
                   [...pendingBy.entries()].map(([c, list]) => (
                     <div className="tr-pending" key={c}>
@@ -292,7 +292,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                             {list.map((r) => (
                               <tr key={r.source}>
                                 <td data-slot="id"><span className="strong">{r.product}</span><div className="sub">{r.kind === "maquila" ? "Maquilado" : "Importado"}</div></td>
-                                <td className="tr-wide">{r.from}<div className="sub">{r.state} · {shortDay(r.date)}</div>{r.waiting && <div className="tr-waiting">{r.waiting.text}</div>}</td>
+                                <td className="tr-wide">{sourceRequest(r.source) && can(user, "requests") ? <Link className="link" href={`/requests/${sourceRequest(r.source)}`}>{r.from}</Link> : r.from}<div className="sub">{r.state} · {shortDay(r.date)}</div>{r.waiting && <div className="tr-waiting">{r.waiting.text}</div>}</td>
                                 <td className="tr-wide" data-label="Bodega">{r.dest_id ? pointName(r.dest_id) : <span className="subtle">se elige al armar</span>}</td>
                                 <td className="num" data-label="Repartido">{fmtInt(r.allocated)}</td>
                                 <td className="num" data-label="Enviado">{r.sent ? fmtInt(r.sent) : <span className="subtle">0</span>}</td>

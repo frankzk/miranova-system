@@ -540,6 +540,9 @@ export type PendingRow = {
   waiting?: { text: string; public: string } | null;
 };
 
+/** La solicitud de la que sale un reparto ("req:<solicitud>:…"); null si es de una orden del laboratorio. */
+export const sourceRequest = (source: string | null | undefined) => (source?.startsWith("req:") ? source.split(":")[1] : null);
+
 export const requestSource = (requestId: string, product: string, country: string) => `req:${requestId}:${norm(product)}:${country}`;
 
 /**

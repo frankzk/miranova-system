@@ -57,9 +57,9 @@ export type BodegaOption = { id: string; name: string; country: string };
 const isExternalPerm = (k: string) => (EXTERNAL_PERMISSIONS as readonly string[]).includes(k);
 /** Qué bodegas se le asignan a cada permiso de externo. */
 const POINT_PICKERS: Record<string, { title: string; label: string; empty: string }> = {
-  bodega: { title: "Recibe en", label: "Bodegas donde registra llegadas", empty: "Todavía no hay bodegas de destino: créalas en Compras › Traslados › Bodegas." },
-  envios: { title: "Envía desde", label: "Bodegas de origen desde donde despacha", empty: "Todavía no hay bodegas de origen: márcalas en Compras › Traslados › Bodegas." },
-  laboratorio: { title: "Es del laboratorio", label: "Laboratorio al que pertenece", empty: "Todavía no hay una bodega de laboratorio: en Compras › Traslados › Bodegas, una de origen que solo recibe maquilados." },
+  bodega: { title: "Recibe en", label: "Bodegas donde registra llegadas", empty: "Todavía no hay bodegas de destino: créalas en Abastecimiento › Traslados › Bodegas." },
+  envios: { title: "Envía desde", label: "Bodegas de origen desde donde despacha", empty: "Todavía no hay bodegas de origen: márcalas en Abastecimiento › Traslados › Bodegas." },
+  laboratorio: { title: "Es del laboratorio", label: "Laboratorio al que pertenece", empty: "Todavía no hay una bodega de laboratorio: en Abastecimiento › Traslados › Bodegas, una de origen que solo recibe maquilados." },
 };
 
 /**

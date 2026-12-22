@@ -7,7 +7,8 @@ import { defaultLabPoint, hubPoint } from "./production";
 import type { Order } from "./production-data";
 import { flowEvidence, sameProduct } from "./request-flow";
 import { contextSupply, flowContext, type FlowContext, type ImportLine } from "./request-flow-data";
-import { journeyOf, type Journey, type JourneyLine, type StepPerson, type StepPlaces } from "./request-steps";
+import type { BoardRow } from "./request-board";
+import { journeyOf, stepInfo, stepLate, whoDoes, whoList, type Journey, type JourneyLine, type StepPerson, type StepPlaces } from "./request-steps";
 import { freeUnits, type SupplyState } from "./request-supply";
 import { norm } from "./store-requests";
 import { listRequests, type RequestRow } from "./store-requests-data";
@@ -149,9 +150,7 @@ export async function requestPage(id: string): Promise<RequestPage | null> {
   const transfers: TransferView[] = mine.map((t) => ({
     id: t.id, code: t.code, status: t.status, shipped_at: t.shipped_at, eta: t.eta, carrier: t.carrier, dest_country: t.dest_country,
     docs: docs.get(t.id) ?? [], costed: costs.some((c) => c.transfer_id === t.id && c.amount > 0 && !!c.document_id),
-    dests: [...new Set(t.items.map((i) => i.dest_id))].map((d) => ({
-      id: d, name: pointOf.get(d)?.name ?? "Bodega borrada", country: pointOf.get(d)?.country ?? t.dest_country, arrived_at: t.arrivals.find((a) => a.dest_id === d)?.arrived_at ?? null,
-    })),
+    dests: destsOf(t, pointOf),
   }));
 
   const hub = hubPoint(ctx.points);
@@ -163,8 +162,14 @@ export async function requestPage(id: string): Promise<RequestPage | null> {
   };
 }
 
+/** Las bodegas a las que va un traslado, con el día en que llegó a cada una. */
+const destsOf = (t: TransferFull, points: ReadonlyMap<string, TransferPoint>): TransferView["dests"] =>
+  [...new Set(t.items.map((i) => i.dest_id))].map((d) => ({
+    id: d, name: points.get(d)?.name ?? "Bodega borrada", country: points.get(d)?.country ?? t.dest_country, arrived_at: t.arrivals.find((a) => a.dest_id === d)?.arrived_at ?? null,
+  }));
+
 /** Las bodegas de destino que faltan: las de lo que va en camino o, si todavía no sale, las del país. Si ya llegó todo, las que recibieron. */
-function waitingPlaces(journey: Journey, transfers: readonly TransferView[], points: readonly TransferPoint[]): StepPlaces["dests"] {
+function waitingPlaces(journey: Pick<Journey, "lines">, transfers: readonly Pick<TransferView, "status" | "dests">[], points: readonly TransferPoint[]): StepPlaces["dests"] {
   const out: StepPlaces["dests"] = [];
   const legs = journey.lines.flatMap((l) => l.legs).filter((l) => l.country !== HUB_COUNTRY && l.arrived < l.allocated);
   for (const country of [...new Set(legs.map((l) => l.country))]) {
@@ -173,5 +178,49 @@ function waitingPlaces(journey: Journey, transfers: readonly TransferView[], poi
     for (const p of going.length ? going : all) if (!out.some((x) => x.id === p.id)) out.push({ id: p.id, name: p.name });
   }
   if (!legs.length) for (const d of transfers.flatMap((t) => t.dests)) if (d.country !== HUB_COUNTRY && !out.some((x) => x.id === d.id)) out.push({ id: d.id, name: d.name });
+  return out;
+}
+
+/** Todas las solicitudes con el paso en el que va cada una, a quién le toca y si va atrasada. */
+export async function requestBoard(requests: readonly RequestRow[], today: string): Promise<BoardRow<RequestRow>[]> {
+  const [ctx, people] = await Promise.all([flowContext(), stepPeople()]);
+  const supply = contextSupply(requests, ctx);
+  const evidence = flowEvidence(requests, ctx.shipments, supply);
+  const pointOf = new Map(ctx.points.map((p) => [p.id, p]));
+  const hub = hubPoint(ctx.points), defaultLab = defaultLabPoint(ctx.points);
+  const orders = new Map(ctx.orders.map((o) => [o.id, o]));
+  const byCode = new Map(ctx.transfers.map((t) => [t.code, t]));
+  return requests.map((request) => {
+    const journey = journeyOf(request, supply, evidence.get(request.id));
+    const { current, since } = journey;
+    if (!current) return { request, journey, who: [], whoText: "", late: false };
+    const mine = [...new Set(journey.lines.flatMap((l) => l.legs).flatMap((l) => l.codes))].flatMap((c) => byCode.get(c) ?? []);
+    const linked = journey.lines.flatMap((l) => (l.decided && l.state ? [l.state.link] : []));
+    const lab = pointOf.get(linked.map((l) => orders.get(l.lab_purchase_id ?? "")?.lab_point_id).find(Boolean) ?? "") ?? defaultLab;
+    const places: StepPlaces = {
+      hub: hub && { id: hub.id, name: hub.name }, lab: lab && { id: lab.id, name: lab.name },
+      dests: waitingPlaces(journey, mine.map((t) => ({ status: t.status, dests: destsOf(t, pointOf) })), ctx.points),
+    };
+    // la fecha prometida de lo que se espera: de la orden, de la importación o del traslado que va en camino
+    const dates = current === "production" ? linked.map((l) => orders.get(l.lab_purchase_id ?? "")?.promised_at)
+      : current === "import" ? linked.map((l) => ctx.imports.find((i) => i.id === l.import_id)?.eta)
+      : current === "arrival" ? mine.filter((t) => t.status === "transit").map((t) => t.eta) : [];
+    const due = dates.filter((d): d is string => !!d).sort()[0] ?? null;
+    const role = stepInfo(current).role;
+    return { request, journey, who: whoList(role, people, places), whoText: whoDoes(role, people, places), late: stepLate(current, since, due, today) };
+  });
+}
+
+/** Qué solicitudes cubre cada orden o importación, por su id. Vacío si todavía no hay ninguna unida. */
+export async function coveredRequests(): Promise<Map<string, Share[]>> {
+  const [requests, ctx] = await Promise.all([listRequests(), flowContext()]);
+  const out = new Map<string, Share[]>();
+  for (const [key, s] of contextSupply(requests, ctx)) {
+    const ref = s.link.lab_purchase_id ?? s.link.import_id;
+    if (s.cancelled || !ref) continue;
+    out.set(ref, [...(out.get(ref) ?? []), {
+      key, who: requests.find((r) => r.id === s.link.request_id)?.store_name ?? "Otra solicitud", units: Object.values(s.made).reduce((a, b) => a + b, 0), mine: false, request_id: s.link.request_id,
+    }]);
+  }
   return out;
 }

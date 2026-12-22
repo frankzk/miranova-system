@@ -3,7 +3,7 @@ import { RowLink } from "@/components/client";
 import { IconCheck, IconPlus } from "@/components/icons";
 import { CostChecks } from "@/components/import-cost-checks";
 import { NewImportForm } from "@/components/import-forms";
-import { ImportsSubnav } from "@/components/imports-subnav";
+import { SupplyNav, supplyTitle } from "@/components/supply-nav";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
 import { listAccounts } from "@/lib/accounts";
@@ -14,7 +14,7 @@ import { ARRIVED, costChecklist, customsStage, importChecklist, isActive, isLate
 import { listImports, listSuppliers, type ImportSummary } from "@/lib/imports-data";
 import { trackPlace } from "@/lib/track-place";
 import { trackAlert, trackStatusInfo } from "@/lib/tracking17";
-import { can, comprasViews, importAmounts, importsAccess, IMPORTS_ANY } from "@/lib/permissions";
+import { can, importAmounts, importsAccess, IMPORTS_ANY } from "@/lib/permissions";
 import { createImport } from "./actions";
 import "./imports.css";
 
@@ -80,7 +80,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
   return (
     <div className="page im-page">
       <PageHead
-        title="Importaciones"
+        title={supplyTitle(user, "Importaciones")}
         sub={<>
           {fmtInt(active.length)} {active.length === 1 ? "activa" : "activas"}
           {money && active.length > 0 && <> · {fmtMoney(inTransit, "USD")} en camino</>}
@@ -97,7 +97,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
           )
         }
       />
-      <ImportsSubnav money={money} views={comprasViews(user)} />
+      <SupplyNav user={user} />
 
       <nav className="tabs" aria-label="Importaciones">
         {views.map((v) => (

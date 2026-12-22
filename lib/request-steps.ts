@@ -9,6 +9,8 @@ import { isDecided, supplyKey, type SupplyState } from "./request-supply.ts";
 import { requestLines, type RequestLine, type StoreRequest } from "./store-requests.ts";
 
 const HUB = "GT";
+/** Cómo se dice cuando le toca a la empresa. */
+export const MIRANOVA = "Miranova";
 
 export const STEPS = [
   { id: "request", label: "Solicitud", role: "miranova", pill: "Por repartir", tone: "accent" },
@@ -117,30 +119,54 @@ export type StepPlaces = {
 };
 
 /**
- * El nombre de quien tiene que hacer un paso. Si su usuario todavía no existe, se dice el lugar ("Bodega Alex El
+ * Quién tiene que hacer un paso, por su nombre. Si su usuario todavía no existe, se dice el lugar ("Bodega Alex El
  * Salvador"). Al laboratorio siempre se le dice por su nombre.
  */
-export function whoDoes(role: StepRole, users: readonly StepPerson[], places: StepPlaces): string {
+export function whoList(role: StepRole, users: readonly StepPerson[], places: StepPlaces): string[] {
   const active = users.filter((u) => u.active !== false);
-  const at = (test: (u: StepPerson, id: string) => boolean, p: { id: string; name: string } | null, fallback: string) =>
-    !p ? fallback : listNames([...new Set(active.filter((u) => test(u, p.id)).map((u) => firstName(u.name)))]) || p.name;
+  const uniq = (names: string[]) => [...new Set(names)];
+  const at = (test: (u: StepPerson, id: string) => boolean, p: { id: string; name: string } | null, fallback: string): string[] => {
+    if (!p) return [fallback];
+    const names = uniq(active.filter((u) => test(u, p.id)).map((u) => firstName(u.name)));
+    return names.length ? names : [p.name];
+  };
   switch (role) {
-    case "miranova": return "Miranova";
-    case "lab": return places.lab?.name ?? "El laboratorio";
-    case "customs": return listNames([...new Set(active.filter((u) => !u.is_owner && u.permissions.includes("imports_customs")).map((u) => firstName(u.name)))]) || "Aduana";
+    case "miranova": return [MIRANOVA];
+    case "lab": return [places.lab?.name ?? "El laboratorio"];
+    case "customs": {
+      const names = uniq(active.filter((u) => !u.is_owner && u.permissions.includes("imports_customs")).map((u) => firstName(u.name)));
+      return names.length ? names : ["Aduana"];
+    }
     case "hub": return at(receivesAt, places.hub, "La bodega de Guatemala");
     case "dispatch": return at(dispatchesFrom, places.hub, "Quien despacha");
     case "bodega": {
-      const who = [...new Set(places.dests.map((d) => at(receivesAt, d, d.name)))];
-      return who.length > 3 ? "Las bodegas de destino" : listNames(who) || "La bodega de destino";
+      const names = uniq(places.dests.flatMap((d) => at(receivesAt, d, d.name)));
+      return names.length ? names : ["La bodega de destino"];
     }
   }
 }
 
+/** Lo mismo en una frase: "Mario y Alex". */
+export function whoDoes(role: StepRole, users: readonly StepPerson[], places: StepPlaces): string {
+  const names = whoList(role, users, places);
+  return names.length > 3 ? "Las bodegas de destino" : listNames(names);
+}
+
+/** Días que un paso puede esperar antes de darse por atrasado, si no tiene una fecha prometida. */
+export const STEP_DAYS: Record<StepId, number> = { request: 3, decide: 3, production: 15, import: 30, hub: 2, transfer: 3, arrival: 7, entry: 1 };
+
+/** ¿Va atrasado? Si tiene fecha prometida (de la orden, la importación o el traslado), cuando pasa; si no, por los días que lleva. */
+export function stepLate(step: StepId, since: string | null, due: string | null, today: string): boolean {
+  if (due && (step === "production" || step === "import" || step === "arrival")) return due.slice(0, 10) < today;
+  return !!since && daysSince(since, today) > STEP_DAYS[step];
+}
+
+const daysSince = (since: string, today: string) => Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / 86_400_000);
+
 /** "hoy", "hace 1 día", "hace 12 días". */
 export function agoText(since: string | null, today: string): string {
   if (!since) return "";
-  const d = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / 86_400_000);
+  const d = daysSince(since, today);
   return !(d > 0) ? "hoy" : d === 1 ? "hace 1 día" : `hace ${d} días`;
 }
 

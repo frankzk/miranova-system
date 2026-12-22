@@ -158,6 +158,7 @@ export async function setRequestStatus(_prev: RequestFormState, form: FormData):
   if (error) return fail(`No se pudo cambiar: ${error.message}`);
   if (!data?.length) return fail(GONE);
   revalidatePath("/requests");
+  revalidatePath(`/requests/${id}`);
   revalidatePath("/imports/transfers");
   return { ok: true, msg: requestStatus(status).label };
 }

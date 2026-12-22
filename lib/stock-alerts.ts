@@ -506,7 +506,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function urgentAlertEmail(
   alerts: readonly StockAlert[], kind: "new" | "reminder", link: string, countryName: (c: string) => string = (c) => c,
 ): { subject: string; html: string; text: string } {
-  const url = `${link.replace(/\/$/, "")}/requests`;
+  const url = `${link.replace(/\/$/, "")}/requests?v=alertas`;
   const one = alerts[0];
   const what = alerts.length === 1 ? `${one.name} (${countryName(one.country)})` : `${alerts.length} productos`;
   const subject = kind === "new" ? `Inventario muy urgente · ${what}` : `Sigue sin respuesta · inventario muy urgente · ${what}`;
@@ -516,7 +516,7 @@ export function urgentAlertEmail(
   const stores = (a: StockAlert) => (a.stores > 0 ? `Lo venden ${plural(a.stores, "tienda", "tiendas")}${a.storeNames.length ? `: ${a.storeNames.slice(0, 3).join(", ")}` : ""}.` : "");
   const html = `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#f6f8fa;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0a2540">
 <div style="max-width:640px;margin:0 auto;padding:24px 16px">
-<p style="margin:0 0 4px;font-size:13px;color:#5f6b7a">Miranova · Solicitudes · Alertas de inventario</p>
+<p style="margin:0 0 4px;font-size:13px;color:#5f6b7a">Miranova · Abastecimiento · Alertas de inventario</p>
 <h1 style="margin:0 0 6px;font-size:22px;line-height:1.3">${kind === "new" ? "Inventario muy urgente" : "Alertas muy urgentes sin respuesta"}</h1>
 <p style="margin:0 0 20px;font-size:14px;color:#425466">${esc(lead)}</p>
 <div style="background:#ffffff;border:1px solid #e3e8ee;border-radius:10px;margin:0 0 16px;overflow:hidden">
@@ -527,7 +527,7 @@ ${alerts.map((a, i) => `<div style="padding:12px 16px;${i ? "border-top:1px soli
 <p style="margin:2px 0 0;font-size:13px;color:#5f6b7a">${esc(alertDetail(a))}. ${esc(stores(a))}</p>
 </div>`).join("\n")}
 </div>
-<p style="margin:20px 0 8px"><a href="${esc(url)}" style="display:inline-block;background:#635bff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 16px;border-radius:8px">Confirmar o descartar en Solicitudes</a></p>
+<p style="margin:20px 0 8px"><a href="${esc(url)}" style="display:inline-block;background:#635bff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 16px;border-radius:8px">Confirmar o descartar las alertas</a></p>
 <p style="margin:20px 0 6px;font-size:13px;font-weight:600;color:#425466">Para pegar en el grupo de WhatsApp</p>
 <pre style="margin:0;padding:12px 14px;background:#ffffff;border:1px solid #e3e8ee;border-radius:10px;font-family:inherit;font-size:13px;line-height:1.45;white-space:pre-wrap;color:#0a2540">${esc(alerts.map((a) => alertMessage(a, countryName)).join("\n\n"))}</pre>
 <p style="margin:16px 0 0;font-size:12px;color:#8792a2">Este aviso llega cuando una alerta pasa a muy urgente y se repite cada ${STOCK_ALERT.repeatHours} horas mientras nadie la confirme o la descarte.</p>

@@ -85,7 +85,7 @@ export default async function CoveragePage({ searchParams }: { searchParams: Pro
                     </LinkProductForm>
                   </div>
                 ) : (
-                  <div className="sub">Se parece a: {d.options.map((o) => `«${o.name}»`).join(", ")}. Lo confirma quien usa Solicitudes.</div>
+                  <div className="sub">Se parece a: {d.options.map((o) => `«${o.name}»`).join(", ")}. Lo confirma quien lleva las solicitudes.</div>
                 )}
               </li>
             ))}
@@ -183,7 +183,7 @@ export default async function CoveragePage({ searchParams }: { searchParams: Pro
         )}
       </div>
       <p className="panel-note subtle">
-        Alertan en Solicitudes los productos que venden {STOCK_ALERT.minPerDay} o más al día; los que venden desde {STOCK_ALERT.low.minPerDay} salen ahí como «Por agotarse» cuando les quedan {STOCK_ALERT.low.days} días o menos.
+        Alertan en Abastecimiento los productos que venden {STOCK_ALERT.minPerDay} o más al día; los que venden desde {STOCK_ALERT.low.minPerDay} salen ahí como «Por agotarse» cuando les quedan {STOCK_ALERT.low.days} días o menos.
         Lo privatizado que ninguna tienda usó en 14 días no cuenta para los días que alcanza. Punto de alerta: la venta diaria por los días de abastecimiento más {STOCK_ALERT.cushion} de colchón
         (laboratorio {STOCK_ALERT.lead.lab}, importación {STOCK_ALERT.lead.import}, traslado desde Guatemala {STOCK_ALERT.lead.transfer}). Los traslados con más de {STOCK_ALERT.staleDays} días sin llegada no cuentan como en camino.
       </p>

@@ -6,6 +6,7 @@ import { LabForm } from "@/components/lab-forms";
 import { DeliveryForm, SpecUpload } from "@/components/production-forms";
 import { CopyText } from "@/components/copy-text";
 import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
+import { CoveredRequests } from "@/components/covered-requests";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
@@ -16,6 +17,7 @@ import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
 import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice } from "@/lib/production";
 import { docsOf, getOrder } from "@/lib/production-data";
+import { coveredRequests, type Share } from "@/lib/request-page-data";
 import { orderDestinations } from "@/lib/request-supply-data";
 import { needsEntry } from "@/lib/drop-entry";
 import { orderEntries, type EntryRow } from "@/lib/drop-entry-data";
@@ -37,7 +39,10 @@ const when = (iso: string) => new Date(iso).toLocaleString("es-HN", { day: "nume
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const [user, { id }] = await Promise.all([requirePermission("imports"), params]);
   if (!UUID.test(id)) notFound();
-  const [order, points, fx] = await Promise.all([getOrder(id), listPoints(), defaultGtqRate().catch(() => 7.75)]);
+  const [order, points, fx, covered] = await Promise.all([
+    getOrder(id), listPoints(), defaultGtqRate().catch(() => 7.75),
+    coveredRequests().catch((e) => (console.error("orden: solicitudes que cubre", e), new Map<string, Share[]>())),
+  ]);
   if (!order) notFound();
   const money = can(user, "money");
   const today = todayIn();
@@ -64,7 +69,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="page im-page pr-page">
-      <p className="tr-back"><Link href="/imports/labs">← Laboratorios</Link></p>
+      <p className="tr-back"><Link href="/imports/labs">← Producción</Link></p>
       <PageHead
         title={<>{order.code && <span className="pr-code">{order.code}</span>} {order.product}</>}
         sub={<>
@@ -163,6 +168,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 </p>
               </>
             )}
+            {can(user, "requests") && <CoveredRequests shares={covered.get(order.id)} className="pr-covered" />}
             {order.notes && <p className="tr-notes"><b>Notas:</b> {order.notes}</p>}
           </div>
         </section>

@@ -291,6 +291,10 @@ export function matchesRequest(
 export const requestItems = (r: Pick<StoreRequest, "product" | "quantity"> & { items?: RequestItem[] }): RequestItem[] =>
   r.items?.length ? r.items : [{ product: r.product, quantity: r.quantity }];
 
+/** Por qué se descartó, según lo que quedó anotado en sus notas ("[22 dic 2026 · Frank] Descartada: ya no la quieren"). */
+export const dropReason = (r: Pick<StoreRequest, "notes">): string | null =>
+  r.notes?.split("\n").findLast((l) => l.includes("Descartada:"))?.split("Descartada:")[1]?.trim() || null;
+
 export type RequestLine = { product: string; quantity: number; byCountry: Record<string, number> };
 
 /** Los productos de una solicitud con su reparto por país; el mismo producto escrito dos veces se suma. */
@@ -407,9 +411,9 @@ export function storeSuggestions(
 
 /** Pestañas de la lista. */
 export const REQUEST_VIEWS = [
-  { id: "abiertas", label: "Abiertas", statuses: OPEN_STATUSES },
+  { id: "abiertas", label: "En curso", statuses: OPEN_STATUSES },
   { id: "espera", label: "En espera", statuses: ["on_hold"] },
-  { id: "atendidas", label: "Ingresadas a Drop", statuses: ["done"] },
+  { id: "atendidas", label: "Terminadas", statuses: ["done"] },
   { id: "descartadas", label: "Descartadas", statuses: ["dropped"] },
   { id: "todas", label: "Todas", statuses: null },
 ] as const satisfies readonly { id: string; label: string; statuses: readonly RequestStatus[] | null }[];

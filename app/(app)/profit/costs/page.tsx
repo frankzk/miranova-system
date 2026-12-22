@@ -201,7 +201,7 @@ export default async function ProfitCostsPage({ searchParams }: { searchParams: 
             </table>
           </div>
           <p className="pf-help">
-            El costo real sale de lo cargado en Compras: la compra, el flete y los impuestos de la última importación que llegó, y lo que costó el último
+            El costo real sale de lo cargado en Abastecimiento: la compra, el flete y los impuestos de la última importación que llegó, y lo que costó el último
             traslado a cada país, repartido entre las unidades buenas. “Usar en la ficha” lo deja en dólares; los demás costos de la ficha no cambian.
           </p>
         </section>

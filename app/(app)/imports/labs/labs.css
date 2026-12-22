@@ -35,3 +35,5 @@
   .lab-dist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lab-parts { max-width: none; }
 }
+/* el estado se lee completo aunque la fila tenga mucho texto */
+.lab-table td[data-slot="status"] .select { min-width: 136px; }

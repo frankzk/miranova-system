@@ -18,7 +18,7 @@ import { catalogChoices } from "@/lib/imports-data";
 import { moneySymbol, toUsd } from "@/lib/money";
 import { marketAccounts } from "@/lib/profit-data";
 import {
-  byDestination, dayLabel, delayAction, delayText, destinationsFor, lineLabel, goodUnits, hasIssues, lateDays, shipChecklist, shortage, totals, transferCostSummary, transferDocLabel, transferStatus,
+  byDestination, dayLabel, delayAction, delayText, destinationsFor, lineLabel, goodUnits, hasIssues, lateDays, shipChecklist, shortage, sourceRequest, totals, transferCostSummary, transferDocLabel, transferStatus,
 } from "@/lib/transfers";
 import { getTransfer, listPoints, listTransferCosts } from "@/lib/transfers-data";
 import { transferEntries, type EntryRow } from "@/lib/drop-entry-data";
@@ -210,7 +210,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
                             {i.image_url ? <img src={i.image_url} alt="" loading="lazy" /> : <span className="im-noimg" aria-hidden />}
                             <div>
                               <span className="strong">{i.name}</span>{i.variant && <span className="tr-variant">{i.variant}</span>}
-                              <div className="sub">{[i.kind === "maquila" ? "Maquilado" : "Importado", i.sku && `SKU ${i.sku}`, i.source && (i.source.startsWith("lab:") ? "de Laboratorios" : "de una solicitud")].filter(Boolean).join(" · ")}</div>
+                              <div className="sub">{[i.kind === "maquila" ? "Maquilado" : "Importado", i.sku && `SKU ${i.sku}`, i.source?.startsWith("lab:") && "de una orden de producción"].filter(Boolean).join(" · ")}{sourceRequest(i.source) && <> · {can(user, "requests") ? <Link className="link" href={`/requests/${sourceRequest(i.source)}`}>ver su solicitud</Link> : "de una solicitud"}</>}</div>
                               {i.received_note && <div className="sub tr-note">{i.received_note}</div>}
                             </div>
                           </div>

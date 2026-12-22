@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { IconPlus } from "@/components/icons";
-import { ImportsSubnav } from "@/components/imports-subnav";
+import { SupplyNav, supplyTitle } from "@/components/supply-nav";
 import { SideSheet } from "@/components/side-sheet";
 import { DeleteSupplierForm, SupplierForm } from "@/components/supplier-forms";
 import { PageHead } from "@/components/ui";
@@ -8,7 +8,7 @@ import { requirePermission } from "@/lib/auth";
 import { fmtInt, fmtMoney } from "@/lib/format";
 import { supplierStats } from "@/lib/import-reports";
 import { listSuppliers, reportData } from "@/lib/imports-data";
-import { can, comprasViews } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { deleteSupplier, saveSupplier } from "./actions";
 import "../imports.css";
 
@@ -25,7 +25,7 @@ export default async function SuppliersPage() {
   return (
     <div className="page im-page">
       <PageHead
-        title="Proveedores"
+        title={supplyTitle(user, "Proveedores")}
         sub={<>{fmtInt(suppliers.length)} {suppliers.length === 1 ? "proveedor" : "proveedores"} · contacto, condiciones, qué les compras y cuánto tardan</>}
         actions={
           <SideSheet trigger={<><IconPlus /> Nuevo proveedor</>} triggerClass="btn btn-primary" title="Nuevo proveedor" sub="También puedes crearlo desde “Nueva importación”">
@@ -33,7 +33,7 @@ export default async function SuppliersPage() {
           </SideSheet>
         }
       />
-      <ImportsSubnav money={money} views={comprasViews(user)} />
+      <SupplyNav user={user} />
 
       <div className="table-wrap">
         {suppliers.length === 0 ? (
