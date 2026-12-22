@@ -2,10 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { registerDelivery, removeEvidencePhoto, saveLabReception, saveSpec, startLabUpload } from "@/app/(app)/produccion/actions";
+import { confirmOrder, registerDelivery, removeEvidencePhoto, saveLabReception, saveSpec, startLabUpload } from "@/app/(app)/produccion/actions";
 import { putSigned } from "@/lib/client-upload";
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
-import { MAX_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT, type DeliveryDest } from "@/lib/production";
+import { MAX_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT, SPEC_REQUIRED, type DeliveryDest } from "@/lib/production";
 import { IconCheck, IconUpload } from "./icons";
 import { PhotoPicker } from "./photo-picker";
 import { useSheet } from "./side-sheet";
@@ -42,7 +42,7 @@ async function uploadSpec(orderId: string, file: File): Promise<{ ok: true; path
 // ─── Compras: ficha técnica ───
 
 /** Sube la ficha técnica de una orden y la guarda. Sirve también al crear la orden desde una solicitud. */
-export async function sendSpec(orderId: string, file: File): Promise<{ ok: boolean; msg: string }> {
+async function sendSpec(orderId: string, file: File): Promise<{ ok: boolean; msg: string }> {
   const up = await uploadSpec(orderId, file);
   if (!up.ok) return up;
   const form = new FormData();
@@ -67,7 +67,7 @@ export function SpecUpload({ orderId, first }: { orderId: string; first: boolean
   }
   return (
     <div className="im-docup">
-      <label className={first ? "btn btn-primary" : "btn"}>
+      <label className={first && SPEC_REQUIRED ? "btn btn-primary" : "btn"}>
         <IconUpload /> {busy ? "Subiendo…" : first ? "Subir la ficha técnica" : "Subir otra versión"}
         <input type="file" accept={IMPORT_FILE_ACCEPT} hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) send(f); e.target.value = ""; }} />
       </label>
@@ -78,6 +78,18 @@ export function SpecUpload({ orderId, first }: { orderId: string; first: boolean
 }
 
 // ─── Entrega del laboratorio ───
+
+/** El laboratorio confirma la orden completa; Compras también puede, a su nombre. */
+export function ConfirmOrderForm({ id, forLab = false }: { id: string; forLab?: boolean }) {
+  const [state, run] = useActionState(confirmOrder, null);
+  return (
+    <form action={run} className="pr-confirm-form" onSubmit={(e) => { if (forLab && !window.confirm("¿Confirmarla a nombre del laboratorio? Después ya no se cambian el producto, las unidades ni el reparto.")) e.preventDefault(); }}>
+      <input type="hidden" name="id" value={id} />
+      <SubmitButton className={forLab ? "btn btn-sm" : "btn btn-primary bd-cta"} pending="Confirmando…">{forLab ? "Confirmar por el laboratorio" : "Confirmar la orden"}</SubmitButton>
+      {state && !state.ok && <p className="im-msg" data-ok="false" role="alert">{state.msg}</p>}
+    </form>
+  );
+}
 
 /**
  * Registrar una entrega (puede ser parcial): cuántas unidades van, la cortesía, el número de lote, en cuántas

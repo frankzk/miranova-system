@@ -1,6 +1,8 @@
 // Compras › Laboratorios: compras locales a laboratorios (en quetzales) y cómo se reparten las
 // unidades entre las cuentas. Sin base de datos ni Next: sirve en servidor, cliente y pruebas.
 
+import type { ProductSpecs } from "./product-specs.ts";
+
 export const LAB_STATUSES = [
   { id: "requested", label: "Solicitado", tone: "neutral" },
   { id: "in_progress", label: "En proceso", tone: "warning" },
@@ -62,7 +64,32 @@ export type LabPurchase = {
   viability_by?: string | null;
   /** Para cuándo promete el laboratorio la entrega (YYYY-MM-DD). */
   promised_at?: string | null;
+  // ── una orden con varios productos es una fila por producto, con el mismo grupo (lib/order-draft.ts) ──
+  group_id?: string | null;
+  line?: number;
+  /** Tipo de solicitud (lib/store-requests.ts REQUEST_TYPES) y quién la pidió. */
+  request_type?: string | null;
+  requested_by?: string | null;
+  /** Tienda, si el producto es exclusivo de una: no la ve el laboratorio. */
+  store_name?: string | null;
+  /** El producto definido en Solicitudes y sus características tal como se pidieron en esta orden. */
+  product_id?: string | null;
+  specs?: ProductSpecs;
+  photo_path?: string | null;
+  /** Cuándo la confirmó el laboratorio: desde ahí, un cambio se pide como una orden nueva. */
+  confirmed_at?: string | null;
+  confirmed_by?: string | null;
 };
+
+/** Las filas que son la misma orden, en el orden de sus productos. Una orden de un solo producto es ella sola. */
+export const sameOrder = <T extends Pick<LabPurchase, "id" | "group_id" | "line">>(rows: readonly T[], one: Pick<LabPurchase, "id" | "group_id">): T[] =>
+  rows.filter((r) => r.id === one.id || (!!one.group_id && r.group_id === one.group_id)).sort((a, b) => (a.line ?? 1) - (b.line ?? 1));
+
+/** La foto del producto de una orden, tal como se pidió (la ve también el laboratorio). */
+export const orderPhotoUrl = (o: Pick<LabPurchase, "id" | "photo_path">) => (o.photo_path ? `/api/labs/photo/${o.id}?v=${o.photo_path.slice(9, 17)}` : null);
+
+/** El código de la orden completa: "OP-2026-004-2" es el segundo producto de OP-2026-004. */
+export const orderBase = (code: string | null | undefined): string | null => code?.replace(/^(OP-\d{4}-\d+)-\d+$/, "$1") ?? null;
 
 /** Lo que se edita en el formulario de la compra (lo de la orden de producción se guarda aparte). */
 export type LabFields = Pick<

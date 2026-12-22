@@ -4,6 +4,7 @@
 // cliente y pruebas.
 
 import { dispatchesFrom, receivesAt, type Permission } from "./permissions.ts";
+import { anyProduct, type ProductState } from "./product-specs.ts";
 import { FLOW, type FlowLeg, type RequestEvidence } from "./request-flow.ts";
 import { isDecided, supplyKey, type SupplyState } from "./request-supply.ts";
 import { requestLines, type RequestLine, type StoreRequest } from "./store-requests.ts";
@@ -14,6 +15,7 @@ export const MIRANOVA = "Miranova";
 
 export const STEPS = [
   { id: "request", label: "Solicitud", role: "miranova", pill: "Por repartir", tone: "accent" },
+  { id: "product", label: "Producto", role: "miranova", pill: "Producto por definir", tone: "accent" },
   { id: "decide", label: "Cómo se atiende", role: "miranova", pill: "Por decidir", tone: "accent" },
   { id: "production", label: "Producción", role: "lab", pill: "En producción", tone: "info" },
   { id: "import", label: "Importación", role: "customs", pill: "En camino a Guatemala", tone: "info" },
@@ -34,6 +36,8 @@ export type JourneyLine = RequestLine & {
   /** Es de antes de que existiera «Cómo se atiende», pero ya se envió: se siguió por el nombre del producto. */
   inferred: boolean;
   legs: FlowLeg[];
+  /** Si ya se sabe exactamente qué producto es. */
+  what: ProductState;
 };
 
 export type Journey = {
@@ -54,16 +58,16 @@ const min = (days: (string | null | undefined)[]) => days.filter((d): d is strin
 
 /**
  * En qué va una solicitud. Un estado puesto a mano por un dueño (En tránsito o más adelante) da por hechos los pasos
- * anteriores, igual que en la lista.
+ * anteriores, igual que en la lista. `product` dice de cada producto si ya existe o si falta definirlo.
  */
-export function journeyOf(r: StoreRequest, supply: ReadonlyMap<string, SupplyState>, e: RequestEvidence | undefined): Journey {
+export function journeyOf(r: StoreRequest, supply: ReadonlyMap<string, SupplyState>, e: RequestEvidence | undefined, product: (name: string) => ProductState = anyProduct): Journey {
   const at = rank(r);
   const lines: JourneyLine[] = requestLines(r).map((l) => {
     const key = supplyKey(r.id, l.product);
     const state = supply.get(key) ?? null;
     const legs = (e?.legs ?? []).filter((x) => supplyKey(r.id, x.product) === key);
     const decided = isDecided(state ?? undefined);
-    return { ...l, key, state, legs, decided, inferred: !decided && !state && (at >= FLOW.indexOf("in_progress") || (legs.length > 0 && legs.every(shippedAll))) };
+    return { ...l, key, state, legs, decided, what: product(l.product), inferred: !decided && !state && (at >= FLOW.indexOf("in_progress") || (legs.length > 0 && legs.every(shippedAll))) };
   });
   const decided = lines.every((l) => l.decided || l.inferred);
   const states = lines.flatMap((l) => (l.decided ? [l.state!] : []));
@@ -76,6 +80,7 @@ export function journeyOf(r: StoreRequest, supply: ReadonlyMap<string, SupplySta
   const all: [StepId, boolean, boolean][] = [
     // paso, si esta solicitud lo tiene, si ya está hecho
     ["request", true, lines.every((l) => Object.values(l.byCountry).reduce((a, b) => a + b, 0) >= l.quantity) || past("in_progress")],
+    ["product", true, lines.every((l) => l.what.ready || l.decided || l.inferred)],
     ["decide", true, decided],
     ["production", lab.length > 0, lab.every((s) => s.dispatched >= s.needed) || past("in_progress")],
     ["import", imp.length > 0, imp.every((s) => s.dispatched >= s.needed) || past("in_progress")],
@@ -93,6 +98,7 @@ export function journeyOf(r: StoreRequest, supply: ReadonlyMap<string, SupplySta
   const hubOn = max([...states.map((s) => s.received_on), decidedOn]);
   const since: Record<StepId, string | null> = {
     request: r.requested_at,
+    product: r.requested_at,
     decide: r.requested_at,
     production: decidedOn,
     import: decidedOn,
@@ -153,7 +159,7 @@ export function whoDoes(role: StepRole, users: readonly StepPerson[], places: St
 }
 
 /** Días que un paso puede esperar antes de darse por atrasado, si no tiene una fecha prometida. */
-export const STEP_DAYS: Record<StepId, number> = { request: 3, decide: 3, production: 15, import: 30, hub: 2, transfer: 3, arrival: 7, entry: 1 };
+export const STEP_DAYS: Record<StepId, number> = { request: 3, product: 3, decide: 3, production: 15, import: 30, hub: 2, transfer: 3, arrival: 7, entry: 1 };
 
 /** ¿Va atrasado? Si tiene fecha prometida (de la orden, la importación o el traslado), cuando pasa; si no, por los días que lleva. */
 export function stepLate(step: StepId, since: string | null, due: string | null, today: string): boolean {

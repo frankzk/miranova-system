@@ -2,6 +2,7 @@
 // para saber qué traer, y las oportunidades de clientes potenciales que todavía no son tiendas
 // (maquila, desarrollo de producto). Sin base de datos ni Next: sirve en servidor, cliente y pruebas.
 
+import type { ProductKind, ProductSpecs } from "./product-specs.ts";
 import { normalizePhone } from "./store-contacts.ts";
 
 // En el orden del recorrido. Los ids de siempre se conservan (pending, in_progress, done) para no tocar los datos:
@@ -65,6 +66,9 @@ export type RequestProduct = {
   photo: string | null;
   /** el producto de Drop con el que se vinculó (null = todavía sin vincular) */
   linked: DropProductRef | null;
+  /** Se produce o se importa, y sus características (lib/product-specs.ts); null si todavía no se define. */
+  kind?: ProductKind | null;
+  specs?: ProductSpecs;
 };
 
 /** Un producto del catálogo de Drop, para vincular o mostrar. */

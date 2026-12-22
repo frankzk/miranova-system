@@ -2,10 +2,11 @@ import "server-only";
 import { listAccounts } from "./accounts";
 import { storeDirectory } from "./contacts";
 import { COUNTRIES } from "./countries";
+import { isProductKind, parseSpecs } from "./product-specs";
 import { listProducts } from "./queries";
 import { db } from "./supabase";
 import {
-  isProspect, isRequestStatus, isRequestType, norm, prospectSuggestions, REQUEST_PHOTO_TYPES, requestItems, requestPhotoUrl, storeSuggestions, withOwnStore, type DropProductRef, type ProspectSuggestion,
+  isProspect, isRequestPhotoPath, isRequestStatus, isRequestType, MAX_REQUEST_PHOTO_BYTES, norm, prospectSuggestions, REQUEST_PHOTO_TYPES, requestItems, requestPhotoUrl, storeSuggestions, withOwnStore, type DropProductRef, type ProspectSuggestion,
   type RequestItem, type RequestProduct, type StoreRequest, type StoreSuggestion,
 } from "./store-requests";
 
@@ -100,11 +101,12 @@ export async function requestFormOptions(requests: readonly StoreRequest[], crea
 
 export const REQUEST_BUCKET = "request-files";
 
-type ProductRow = { id: string; name: string; photo_path: string | null; account_id: string | null; product_external_id: string | null };
+type ProductRow = { id: string; name: string; photo_path: string | null; account_id: string | null; product_external_id: string | null; kind?: string | null; specs?: unknown };
+const PRODUCT_COLS = "id, name, photo_path, account_id, product_external_id, kind, specs";
 
 /** El producto nuevo con ese id (o null), con su foto guardada. */
 export async function requestProductRow(id: string): Promise<ProductRow | null> {
-  const { data, error } = await db().from("request_products").select("id, name, photo_path, account_id, product_external_id").eq("id", id).maybeSingle();
+  const { data, error } = await db().from("request_products").select(PRODUCT_COLS).eq("id", id).maybeSingle();
   if (error) {
     if (missingTable(error)) return null;
     throw error;
@@ -118,7 +120,7 @@ export async function requestProductRow(id: string): Promise<ProductRow | null> 
  * Sin la migración, ninguno.
  */
 export async function listRequestProducts(): Promise<RequestProduct[]> {
-  const { data, error } = await db().from("request_products").select("id, name, photo_path, account_id, product_external_id").order("name").limit(5000);
+  const { data, error } = await db().from("request_products").select(PRODUCT_COLS).order("name").limit(5000);
   if (error) {
     if (missingTable(error)) return [];
     throw error;
@@ -143,6 +145,8 @@ export async function listRequestProducts(): Promise<RequestProduct[]> {
       id: r.id,
       name: r.name,
       photo: requestPhotoUrl(r.id, r.photo_path),
+      kind: isProductKind(r.kind) ? r.kind : null,
+      specs: parseSpecs(r.specs),
       linked: r.account_id && r.product_external_id
         ? { account_id: r.account_id, external_id: r.product_external_id, name: p?.name ?? "Ya no está en el catálogo", sku: p?.sku ?? null, image_url: p?.image_url ?? null, account_name: accountName.get(r.account_id) ?? "" }
         : null,
@@ -190,6 +194,29 @@ export async function storedPhoto(path: string): Promise<{ contentType: string; 
   const { data, error } = await db().storage.from(REQUEST_BUCKET).info(path);
   if (error || !data) return null;
   return { contentType: String(data.contentType ?? "").toLowerCase(), size: Number(data.size ?? 0) };
+}
+
+/**
+ * Revisa una foto recién subida antes de guardarla en un producto: que exista, que sea una imagen y que no sea de
+ * otro producto. Devuelve qué pasa, o null si sirve. La que no sirve se borra.
+ */
+export async function photoProblem(path: string): Promise<string | null> {
+  if (!isRequestPhotoPath(path)) return "Ruta de la foto no válida.";
+  const info = await storedPhoto(path);
+  if (!info) return "La foto no llegó a guardarse; vuelve a elegirla.";
+  if (!REQUEST_PHOTO_TYPES[info.contentType] || info.size > MAX_REQUEST_PHOTO_BYTES) {
+    await removePhotos([path]).catch(() => {});
+    return "La foto debe ser JPG, PNG o WEBP de hasta 10 MB.";
+  }
+  const { data: taken } = await db().from("request_products").select("id").eq("photo_path", path).limit(1);
+  return taken?.length ? "Esa foto ya es de otro producto; vuelve a elegirla." : null;
+}
+
+/** Quita la foto que se reemplazó, salvo que una orden de producción la tenga: ahí queda tal como se pidió. */
+export async function dropOldPhoto(path: string | null | undefined): Promise<void> {
+  if (!path) return;
+  const { data } = await db().from("lab_purchases").select("id").eq("photo_path", path).limit(1);
+  if (!data?.length) await removePhotos([path]).catch(() => {});
 }
 
 export async function removePhotos(paths: string[]): Promise<void> {
