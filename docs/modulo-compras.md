@@ -739,7 +739,8 @@ Cuando una bodega cuenta lo que recibió (la llegada de un traslado o, en la bod
 Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts-data.ts`, pantalla en
 `components/stock-alerts-panel.tsx` (se dibuja arriba de `/requests`). Tablas `stock_alerts` y `product_origins`.
 
-- **Qué productos alertan.** Solo los de las cuentas de Drop que venden 25 u./día o más en ese país. La venta diaria es
+- **Qué productos alertan.** Solo los de las cuentas de Drop que venden 15 u./día o más en ese país (25 hasta el 21 de
+  diciembre de 2026). La venta diaria es
   la más alta entre el promedio de 7 días y el de 14. Un producto agotado con pedidos esperando se mide con la mejor
   semana de sus últimos 30 días, porque sin existencia deja de vender.
 - **Punto de alerta.** Venta diaria × (días de abastecimiento + 3 de colchón). Días: laboratorio 15, importación 30,

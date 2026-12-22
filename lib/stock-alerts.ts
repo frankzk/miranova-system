@@ -3,7 +3,7 @@
 // "Alerta de inventario", con de dónde reponerlo y cuánto pedir.
 //
 // Reglas (acordadas con Miranova, dic 2026):
-//   · solo productos que venden 25 u./día o más en ese país (el mayor entre 7 y 14 días);
+//   · solo productos que venden 15 u./día o más en ese país (el mayor entre 7 y 14 días);
 //   · punto de alerta = venta diaria × (días de abastecimiento + 3 de colchón);
 //   · abastecimiento: laboratorio 15 días, importación 30, traslado desde Guatemala 5; por producto se
 //     puede fijar otro número;
@@ -24,7 +24,7 @@ import { addDays, daysBetween, demand, niceUp, perDay, perDay7, productKey, type
 
 export const STOCK_ALERT = {
   /** venta mínima por día para que un producto genere alerta */
-  minPerDay: 25,
+  minPerDay: 15,
   /** días de abastecimiento según de dónde viene */
   lead: { lab: 15, import: 30, transfer: 5 },
   /** días de colchón que se suman al abastecimiento */
@@ -273,7 +273,7 @@ export function paceBefore(daily: readonly number[] | null | undefined): number 
 export const lowPace = (row: AlertInput["row"]): number => (usableStock(row) <= 0 ? Math.max(demand(row), paceBefore(row.daily)) : demand(row));
 
 /**
- * El aviso "Por agotarse" de un producto que no tiene alerta: vende poco para la regla de 25 al día, pero a las
+ * El aviso "Por agotarse" de un producto que no tiene alerta: vende poco para la regla de las alertas, pero a las
  * tiendas les queda para 7 días o menos. Las cantidades se calculan igual que en una alerta y con toda la
  * existencia: lo privatizado sin uso también se va a vender, así que no se pide de más.
  */

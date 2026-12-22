@@ -28,9 +28,9 @@ test("días de abastecimiento: laboratorio 15, importación 30, y lo fijado a ma
   assert.equal(newLeadDays("lab", 0), 15);
 });
 
-test("solo alertan los productos que venden 25 al día o más", () => {
-  assert.equal(stockAlert(input(24, 10, { country: "CR" }), 0, TODAY), null);
-  assert.ok(stockAlert(input(25, 10, { country: "CR" }), 0, TODAY));
+test("solo alertan los productos que venden 15 al día o más", () => {
+  assert.equal(stockAlert(input(14, 10, { country: "CR" }), 0, TODAY), null);
+  assert.ok(stockAlert(input(15, 10, { country: "CR" }), 0, TODAY));
 });
 
 test("cuenta el mayor entre 7 y 14 días: un producto que subió esta semana ya alerta", () => {
@@ -169,15 +169,15 @@ test("el detalle dice lo que hay, a qué ritmo se vende y el punto que se cruzó
 });
 
 test("un producto agotado con pedidos esperando alerta con el ritmo de antes de agotarse", () => {
-  // vendía 40 al día; se agotó hace 5 días y el promedio bajó a menos de 25
+  // vendía 40 al día; se agotó hace 10 días y el promedio ya bajó de 15
   const i = input(0, 0, { country: "CR" });
-  i.row = { ...i.row, out14: 320, pending_orders: 12, daily: [...Array(16).fill(0), ...Array(8).fill(40), 0, 0, 0, 0, 0, 0] };
+  i.row = { ...i.row, out14: 120, pending_orders: 12, daily: [...Array(11).fill(0), ...Array(8).fill(40), ...Array(11).fill(0)] };
   assert.equal(Math.round(peakPace(i.row.daily)), 40);
   const a = stockAlert(i, 0, TODAY)!;
   assert.ok(a.soldOut);
   assert.equal(Math.round(a.rate), 40);
   assert.match(alertDetail(a), /^Agotado, 12 pedidos esperando · vendía 40 u\.\/día/);
-  // sin pedidos esperando, o si nunca llegó a 25 al día, no alerta
+  // sin pedidos esperando, o si nunca llegó a 15 al día, no alerta
   assert.equal(stockAlert({ ...i, row: { ...i.row, pending_orders: 0 } }, 0, TODAY), null);
   const slow = input(0, 0, { country: "CR" });
   slow.row = { ...slow.row, out14: 100, pending_orders: 3, daily: [...Array(20).fill(10), ...Array(10).fill(0)] };
@@ -278,7 +278,7 @@ const bracelets = (stores: { name: string | null; units: number; out14: number }
   country: "GT", incoming: 0, stores: 2, storeNames: ["Vital Market", "Vitalea Gt"],
 });
 
-test("por agotarse: las pulseras no llegan a 25 al día, pero a las tiendas solo les quedan 3", () => {
+test("por agotarse: las pulseras no llegan a 15 al día, pero a las tiendas solo les quedan 3", () => {
   const i = bracelets();
   assert.equal(stockAlert(i, 0, TODAY), null);
   assert.equal(usableStock(i.row), 3);
