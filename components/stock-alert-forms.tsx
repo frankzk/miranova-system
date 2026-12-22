@@ -85,8 +85,8 @@ export function AlertSupplyForm({
   );
 }
 
-/** Copia el mensaje de la alerta para pegarlo en el grupo de WhatsApp. */
-export function CopyAlertMessage({ text }: { text: string }) {
+/** Copia el mensaje de la alerta (o de toda la lista) para pegarlo en el grupo de WhatsApp. */
+export function CopyAlertMessage({ text, label = "Copiar para WhatsApp" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
@@ -104,7 +104,7 @@ export function CopyAlertMessage({ text }: { text: string }) {
         }
       }}
     >
-      {done ? "Copiado" : "Copiar para WhatsApp"}
+      {done ? "Copiado" : label}
       <span className="sr-only" role="status">{done ? "Mensaje copiado" : ""}</span>
     </button>
   );

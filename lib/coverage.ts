@@ -4,21 +4,22 @@
 
 import { demand } from "./inventory.ts";
 import {
-  alertAction, alertPoint, equivalenceKey, fedByHub, hubKeyOf, hubSurplus, newLeadDays, peakPace, STOCK_ALERT, stockAlerts,
+  alertAction, alertPoint, equivalenceKey, fedByHub, hubKeyOf, hubSurplus, newLeadDays, peakPace, STOCK_ALERT, stockAlerts, usableStock,
   type AlertInput, type HubStock, type StockAlert,
 } from "./stock-alerts.ts";
 
-export type CoverageState = "very_urgent" | "urgent" | "out" | "low" | "ok" | "idle";
+export type CoverageState = "very_urgent" | "urgent" | "out" | "soon" | "low" | "ok" | "idle";
 export const COVERAGE_STATE: Record<CoverageState, { label: string; tone: string; hint: string }> = {
   very_urgent: { label: "Alerta muy urgente", tone: "danger", hint: "Tiene una alerta de inventario y lo venden 2 tiendas o más" },
   urgent: { label: "Alerta urgente", tone: "warning", hint: "Tiene una alerta de inventario" },
-  out: { label: "Agotado", tone: "danger", hint: `Sin existencia; no alerta porque vende menos de ${STOCK_ALERT.minPerDay} al día` },
-  low: { label: "Bajo el punto", tone: "warning", hint: `Lo que hay más lo que viene no alcanza mientras llega una reposición; no alerta porque vende menos de ${STOCK_ALERT.minPerDay} al día` },
+  out: { label: "Agotado", tone: "danger", hint: `A las tiendas no les queda nada que vender. Avisa en Solicitudes si vendía ${STOCK_ALERT.low.minPerDay} o más al día` },
+  soon: { label: "Por agotarse", tone: "warning", hint: `A las tiendas les queda para ${STOCK_ALERT.low.days} días o menos; tiene su aviso en Solicitudes` },
+  low: { label: "Bajo el punto", tone: "warning", hint: "Lo que hay más lo que viene no alcanza mientras llega una reposición, pero todavía no se agota" },
   ok: { label: "Al día", tone: "success", hint: "Alcanza para esperar una reposición" },
   idle: { label: "Sin venta", tone: "neutral", hint: "No salió nada en los últimos 14 días" },
 };
 /** Los estados en los que falta producto, del más grave al menos. */
-export const SHORT_STATES: readonly CoverageState[] = ["very_urgent", "urgent", "out", "low"];
+export const SHORT_STATES: readonly CoverageState[] = ["very_urgent", "urgent", "out", "soon", "low"];
 
 export type CoverageInput = AlertInput & { bodega: string; exclusive: number };
 
@@ -33,9 +34,11 @@ export type CoverageRow = {
   stock: number;
   /** de la existencia, lo privatizado a tiendas */
   exclusive: number;
+  /** de lo privatizado, lo que ninguna tienda usó en 14 días: no cuenta para los días que alcanza */
+  idle: number;
   /** venta diaria (la mayor entre 7 y 14 días) */
   rate: number;
-  /** días que alcanza la existencia sola (null si no vende) */
+  /** días que alcanza lo que se puede vender, sin lo que viene (null si no vende) */
   daysLeft: number | null;
   incoming: number;
   refs: string[];
@@ -51,7 +54,7 @@ export type CoverageRow = {
   action: string | null;
 };
 
-const ORDER: Record<CoverageState, number> = { very_urgent: 0, urgent: 1, out: 2, low: 3, ok: 4, idle: 5 };
+const ORDER: Record<CoverageState, number> = { very_urgent: 0, urgent: 1, out: 2, soon: 3, low: 4, ok: 5, idle: 6 };
 
 /** Una fila por producto y país, ordenadas por producto y, dentro, por lo que más urge. */
 export function coverage(inputs: readonly CoverageInput[], hub: ReadonlyMap<string, HubStock>, today: string): CoverageRow[] {
@@ -60,20 +63,21 @@ export function coverage(inputs: readonly CoverageInput[], hub: ReadonlyMap<stri
     const r = i.row;
     const alert = alerts.get(`${r.account_id}:${r.external_id}`) ?? null;
     const stock = Math.max(0, r.stock);
+    const usable = usableStock(r);
     const incoming = Math.max(0, i.incoming);
     const rate = demand(r);
     const available = fedByHub(i.country) ? hubSurplus(hub.get(hubKeyOf(i))) : 0;
     const lead = available > 0 ? STOCK_ALERT.lead.transfer : newLeadDays(i.origin, i.manualLead);
     const point = rate > 0 ? alertPoint(rate, lead) : null;
     const state: CoverageState = alert
-      ? alert.urgency
+      ? alert.urgency !== "low" ? alert.urgency : usable <= 0 ? "out" : "soon"
       : stock <= 0 && (rate > 0 || (r.pending_orders ?? 0) > 0 || peakPace(r.daily) > 0) ? "out"
       : rate <= 0 ? "idle"
-      : stock + incoming <= point! ? "low" : "ok";
+      : usable + incoming <= point! ? "low" : "ok";
     return {
       account_id: r.account_id, account_name: r.account_name, external_id: r.external_id, code: r.code ?? null, name: r.name, country: i.country.toUpperCase(), bodega: i.bodega,
-      stock, exclusive: Math.max(0, i.exclusive), rate, daysLeft: rate > 0 ? stock / rate : null, incoming, refs: [...(i.refs ?? [])],
-      coverDays: rate > 0 ? (stock + incoming) / rate : null,
+      stock, exclusive: Math.max(0, i.exclusive), idle: stock - usable, rate, daysLeft: rate > 0 ? usable / rate : null, incoming, refs: [...(i.refs ?? [])],
+      coverDays: rate > 0 ? (usable + incoming) / rate : null,
       point: alert ? alert.point : point, pointDays: alert ? alert.pointDays : point === null ? null : lead + STOCK_ALERT.cushion,
       state, hub: alert ? alert.hubAvailable : available, action: alert ? alertAction(alert) : null,
     };
