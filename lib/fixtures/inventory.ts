@@ -49,6 +49,23 @@ function inventoryStatus(args: Row, ctx: FixtureCtx) {
     t.stock = t.public_stock + 48;
     t.exclusive_unknown = ["name:Velora Honduras"];
   }
+  // "Por agotarse" (lib/stock-alerts.ts), con números parecidos a los reales de dic 2026: las pulseras de Guatemala
+  // venden 3 al día, con 50 privatizadas a una tienda que no las usa y 3 para las demás; el suplemento de El
+  // Salvador se agotó hace 11 días y Guatemala tiene 400
+  const only = (id: string) => rows.find((r) => r.external_id === id);
+  const bracelets = only("p-gt2");
+  if (bracelets) {
+    bracelets.daily = [0, 4, 2, 4, 3, 2, 3, 0, 10, 2, 4, 14, 7, 1, 0, 2, 1, 6, 0, 6, 6, 0, 7, 2, 1, 8, 0, 5, 0, 3];
+    Object.assign(bracelets, {
+      out14: 45, out30: 103, pending_orders: 5, stock: 53, exclusive: 50,
+      exclusive_stores: [{ seller_id: "name:Vital Market", name: "Vital Market", units: 50, out14: 0, at: new Date(Date.now() - 28 * ctx.DAY).toISOString() }],
+    });
+  }
+  const roots = only("p-sv3");
+  if (roots) {
+    roots.daily = [0, 0, 0, 0, 0, 0, 0, 0, 9, 5, 10, 2, 1, 5, 0, 44, 33, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    Object.assign(roots, { out14: 43, out30: 119, pending_orders: 1 });
+  }
   return rows;
 }
 

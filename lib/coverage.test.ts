@@ -31,6 +31,20 @@ test("cobertura: cada producto con su estado, del que alerta al que no vende", (
   assert.equal(rows.find((r) => r.name === "Quieto")!.daysLeft, null);
 });
 
+test("cobertura: por agotarse, y lo privatizado sin uso no alarga los días", () => {
+  const quiet = input("Quieta", 5, 60, { exclusive: 50 });
+  quiet.row = { ...quiet.row, exclusive_stores: [{ name: "Vital Market", units: 50, out14: 0 }] };
+  const [r] = coverage([quiet], new Map(), TODAY);
+  assert.equal(r.state, "soon");
+  assert.equal(r.stock, 60);
+  assert.equal(r.idle, 50);
+  assert.equal(r.daysLeft, 2);
+  assert.match(r.action!, /^ver si se liberan 50 u\. de Vital Market/);
+  // todo lo que queda está quieto: para las tiendas está agotado
+  quiet.row = { ...quiet.row, stock: 50 };
+  assert.equal(coverage([quiet], new Map(), TODAY)[0].state, "out");
+});
+
 test("cobertura: lo que viene alarga los días, y con producto en Guatemala el punto es el del traslado", () => {
   const hub = new Map<string, HubStock>([[equivalenceKey("Cinturón"), { stock: 900, rate: 0 }]]);
   const [r] = coverage([input("Cinturón", 10, 90, { incoming: 60, refs: ["TR-2026-030"] })], hub, TODAY);

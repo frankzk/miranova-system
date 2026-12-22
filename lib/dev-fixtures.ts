@@ -194,6 +194,21 @@ CATALOG.push({
   raw: { sku: "CINTURON.HEBILLA", warehouse: "BOXFUL" }, raw_sku: "CINTURON.HEBILLA", raw_warehouse: "BOXFUL",
 });
 
+// para el aviso "Por agotarse" (lib/fixtures/inventory.ts): las pulseras de Guatemala, casi todas privatizadas a una
+// tienda, y un suplemento agotado en El Salvador que Guatemala tiene
+for (const [i, [account, external, name, sku, price, stock, currency]] of ([
+  [1, "p-gt2", "Pulsera Magnética de Cobre Con Cristales Verdes", "37890415", 89.89, 3, "GTQ"],
+  [1, "p-gt3", "SUPER HUMAN VITAL ROOTS 30 ml.", "VITAL.ROOTS", 95, 400, "GTQ"],
+  [2, "p-sv3", "SUPER HUMAN VITAL ROOTS 30 ml.", "VITAL.ROOTS", 11.5, 0, "USD"],
+] as const).entries()) {
+  CATALOG.push({
+    id: `99999999-0000-4000-8000-0000000004${i}0`, account_id: ACCOUNTS[account].id, external_id: external, code: `ID-PA${i}0C`, name, sku,
+    status: "Activo", price, suggested_price: null, stock, image_url: null, variants_count: 0, currency,
+    created_at_platform: new Date(Date.now() - (60 + i) * DAY).toISOString(), updated_at: new Date().toISOString(),
+    raw: { sku, warehouse: "BOXFUL" }, raw_sku: sku, raw_warehouse: "BOXFUL",
+  });
+}
+
 // un producto con variantes (color × talla), como las manda Drop en raw.variants
 CATALOG.push({
   id: "99999999-0000-4000-8000-000000000099", account_id: ACCOUNTS[0].id, external_id: "p-bra", code: "ID-V1H5N",

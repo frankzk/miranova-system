@@ -29,6 +29,7 @@ export default async function CoveragePage({ searchParams }: { searchParams: Pro
   const countryName = (c: string) => countryByCode(c)?.name ?? c;
   const short = report.rows.filter((r) => SHORT_STATES.includes(r.state));
   const alerts = report.rows.filter((r) => r.state === "very_urgent" || r.state === "urgent").length;
+  const soon = report.rows.filter((r) => r.state === "soon").length;
   const canLink = can(user, "requests");
 
   const query = (patch: Record<string, string | undefined>) => {
@@ -50,7 +51,8 @@ export default async function CoveragePage({ searchParams }: { searchParams: Pro
         sub={<>
           {fmtInt(report.rows.length)} productos con existencia o movimiento
           {alerts > 0 && <> · <span className="im-alert-text">{fmtInt(alerts)} en alerta</span></>}
-          {short.length - alerts > 0 && <> · {fmtInt(short.length - alerts)} agotados o bajo el punto</>}
+          {soon > 0 && <> · {fmtInt(soon)} por agotarse</>}
+          {short.length - alerts - soon > 0 && <> · {fmtInt(short.length - alerts - soon)} agotados o bajo el punto</>}
           {" "}· cuánto hay en cada país, para cuántos días alcanza y qué viene en camino
         </>}
         actions={can(user, "export") && report.rows.length > 0 && (
@@ -152,6 +154,7 @@ export default async function CoveragePage({ searchParams }: { searchParams: Pro
                       <td className="num" data-label="Existencia">
                         <span className="strong">{u(r.stock)}</span>
                         {r.exclusive > 0 && <div className="sub">{fmtInt(r.exclusive)} privatizadas</div>}
+                        {r.idle > 0 && <div className="sub" title="Privatizadas a una tienda que no despachó ninguna en 14 días: no cuentan para los días que alcanza">{fmtInt(r.idle)} sin uso</div>}
                       </td>
                       <td className="num" data-label="Vende por día">{r.rate > 0 ? rate(r.rate) : <span className="subtle">0</span>}</td>
                       <td className="num" data-label="Le alcanza">
@@ -180,7 +183,8 @@ export default async function CoveragePage({ searchParams }: { searchParams: Pro
         )}
       </div>
       <p className="panel-note subtle">
-        Alertan en Solicitudes los productos que venden {STOCK_ALERT.minPerDay} o más al día. Punto de alerta: la venta diaria por los días de abastecimiento más {STOCK_ALERT.cushion} de colchón
+        Alertan en Solicitudes los productos que venden {STOCK_ALERT.minPerDay} o más al día; los que venden desde {STOCK_ALERT.low.minPerDay} salen ahí como «Por agotarse» cuando les quedan {STOCK_ALERT.low.days} días o menos.
+        Lo privatizado que ninguna tienda usó en 14 días no cuenta para los días que alcanza. Punto de alerta: la venta diaria por los días de abastecimiento más {STOCK_ALERT.cushion} de colchón
         (laboratorio {STOCK_ALERT.lead.lab}, importación {STOCK_ALERT.lead.import}, traslado desde Guatemala {STOCK_ALERT.lead.transfer}). Los traslados con más de {STOCK_ALERT.staleDays} días sin llegada no cuentan como en camino.
       </p>
     </div>

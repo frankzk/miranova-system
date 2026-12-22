@@ -750,8 +750,8 @@ Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts
   reparto al país, en la proporción que falta recibir) y traslados. Un traslado con más de 15 días sin llegada
   registrada no cuenta: casi siempre ya llegó y nadie lo cerró.
 - **De dónde se repone.** Guatemala abastece a Honduras y El Salvador (entre ellos no). Si a Drop Guatemala le sobra el
-  mismo producto (mismo nombre), la alerta sugiere el traslado y usa 5 + 3 días; "le sobra" es su existencia menos lo
-  que necesita para su propia venta. Lo que sobra se reparte una vez, primero al país con menos días. Costa Rica y
+  mismo producto (mismo nombre), la alerta sugiere el traslado y usa 5 + 3 días; "le sobra" es su existencia para
+  todas las tiendas (lo privatizado a tiendas de Guatemala no se manda) menos lo que necesita para su propia venta. Lo que sobra se reparte una vez, primero al país con menos días. Costa Rica y
   Guatemala reciben del proveedor. Hoy el panel solo conoce lo que está en Drop Guatemala, no lo que espera en bodega.
 - **Urgencia.** Muy urgente si lo vendieron 2 tiendas o más en los últimos 7 días; urgente si fue una o ninguna.
 - **Cuánto pedir.** Lo necesario para que al llegar haya 60 días de venta más el colchón, descontando lo que para
@@ -761,6 +761,15 @@ Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts
   Por enviar) y ofrece el atajo: armar el traslado o crear la orden de producción ya llena
   (`/imports/labs?producto=…&cantidad=…&pais=…#nueva`). Una confirmada no vuelve a salir mientras su solicitud siga
   abierta. Descartar pide un motivo; no vuelve hasta que el producto reciba una entrada de 20 u. o más.
+- **"Por agotarse"** (urgencia `low`, función `lowStock`). Un aviso aparte para lo que no llega a una alerta: vende 3
+  u./día o más y lo que las tiendas pueden vender, más lo que viene, alcanza para 7 días o menos. "Lo que pueden vender"
+  es la existencia menos lo privatizado que su tienda no despachó en 14 días (`usableStock`). Lo agotado se mide con el
+  promedio de los 14 días que terminan en su última venta (`paceBefore`), no con la mejor semana. Sugiere, en este orden,
+  liberar lo privatizado sin uso, trasladar desde Guatemala (solo si da al menos para 7 días) y reponer; las cantidades
+  se calculan como en una alerta y con toda la existencia. Sin origen marcado dice «reponer», sin suponer laboratorio.
+  Se guarda en `stock_alerts` y sigue el mismo ciclo (confirmar, descartar, resolverse solo); si el producto se dispara
+  pasa a alerta, aunque se haya descartado como aviso. No manda correo. En Solicitudes es una lista debajo de las
+  alertas (5 a la vista y el resto plegado), con un botón que copia toda la lista para WhatsApp.
 - **Permiso.** `requests`: quien usa Solicitudes confirma y descarta.
 - **Avisos.** Cuando una alerta pasa a muy urgente les llega un correo a los dueños del panel (su usuario es su
   correo; si ninguno lo tiene, a quienes reciben el resumen de la mañana), con qué hacer, el enlace a Solicitudes y el
@@ -770,8 +779,8 @@ Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts
   «Ya lo pedí» siguen contando como en camino.
 - **Cobertura** (`/products/coverage`, lógica en `lib/coverage.ts`). Una fila por producto de Drop con existencia o
   movimiento, por país y bodega: existencia, privatizadas, venta diaria, días que alcanza, lo que viene, punto de
-  alerta y estado (alerta muy urgente o urgente, agotado, bajo el punto, al día, sin venta). Por defecto muestra lo que
-  falta. Excel con los mismos filtros en `/api/export/coverage`.
+  alerta y estado (alerta muy urgente o urgente, agotado, por agotarse, bajo el punto, al día, sin venta). Lo privatizado
+  sin uso se ve aparte y no cuenta para los días que alcanza. Por defecto muestra lo que falta. Excel con los mismos filtros en `/api/export/coverage`.
 - **Equivalencias.** Dos productos de países distintos son el mismo si se llaman igual (sin tildes, mayúsculas ni
   signos). Los de Honduras y El Salvador que se parecen a uno de Guatemala sin llamarse igual (mismo SKU, o la mitad
   o más de las palabras del nombre) salen en Cobertura para confirmarlos una vez: «es el mismo que…» o «no es el

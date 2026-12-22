@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  alertAction, alertDetail, alertMessage, alertPoint, alertUrgency, dueNotices, equivalenceKey, hubSurplus, isStale, newLeadDays, peakPace, reconcileAlerts, stockAlert, stockAlerts, toOrder, urgentAlertEmail,
-  type AlertInput, type HubStock, type StoredAlert,
+  alertAction, alertDetail, alertMessage, alertPoint, alertUrgency, dueNotices, equivalenceKey, hubSurplus, idleStock, isStale, lowMessage, lowStock, newLeadDays, paceBefore, peakPace, reconcileAlerts, stockAlert, stockAlerts, toOrder, urgentAlertEmail,
+  usableStock, type AlertInput, type HubStock, type StoredAlert,
 } from "./stock-alerts.ts";
 
 const TODAY = "2026-12-20";
@@ -265,4 +265,121 @@ test("el correo de las muy urgentes dice qué hacer, enlaza a Solicitudes y trae
   const again = urgentAlertEmail([a, a], "reminder", "https://panel.example");
   assert.equal(again.subject, "Sigue sin respuesta · inventario muy urgente · 2 productos");
   assert.match(again.html, /más de 24 horas abiertas/);
+});
+
+// ─── "Por agotarse" ───
+
+/** Las pulseras con cristales verdes de Guatemala, como estaban el 21 de diciembre de 2026. */
+const bracelets = (stores: { name: string | null; units: number; out14: number }[] = [{ name: "Vital Market", units: 50, out14: 0 }], stock = 53): AlertInput => ({
+  row: {
+    account_id: "gt", account_name: "Drop Guatemala", external_id: "wb34s", code: "ID-WB34S", name: "Pulsera Magnética de Cobre Con Cristales Verdes", stock, out14: 45, ret14: 0, pending_orders: 5,
+    daily: [0, 4, 2, 4, 3, 2, 3, 0, 10, 2, 4, 14, 7, 1, 0, 2, 1, 6, 0, 6, 6, 0, 7, 2, 1, 8, 0, 5, 0, 3], exclusive_stores: stores,
+  },
+  country: "GT", incoming: 0, stores: 2, storeNames: ["Vital Market", "Vitalea Gt"],
+});
+
+test("por agotarse: las pulseras no llegan a 25 al día, pero a las tiendas solo les quedan 3", () => {
+  const i = bracelets();
+  assert.equal(stockAlert(i, 0, TODAY), null);
+  assert.equal(usableStock(i.row), 3);
+  assert.deepEqual(idleStock(i.row), [{ name: "Vital Market", units: 50 }]);
+  const a = lowStock(i, 0, TODAY)!;
+  assert.equal(a.urgency, "low");
+  assert.equal(a.stock, 53);
+  assert.equal(a.usable, 3);
+  assert.equal(alertDetail(a), "3 u. para menos de 1 día · 3 u./día · 5 pedidos por despachar · privatizadas sin uso: 50 u. de Vital Market");
+  // sin origen marcado no se supone que sale del laboratorio; las 50 quietas se descuentan de lo que se pide
+  assert.equal(alertAction(a), "ver si se liberan 50 u. de Vital Market y reponer 210 u.");
+});
+
+test("por agotarse: lo privatizado cuenta si la tienda lo está usando", () => {
+  // las mismas 50, pero la tienda despacha de ahí: 53 u. a 3 al día alcanzan para 16 días
+  assert.equal(lowStock(bracelets([{ name: "Vital Market", units: 50, out14: 12 }]), 0, TODAY), null);
+});
+
+test("por agotarse: desde 3 al día y con 7 días o menos", () => {
+  const cr = { country: "CR" };
+  assert.equal(lowStock(input(2.9, 5, cr), 0, TODAY), null);
+  assert.equal(lowStock(input(3, 22, cr), 0, TODAY), null);
+  const a = lowStock(input(3, 21, cr), 0, TODAY)!;
+  assert.equal(a.point, 21);
+  assert.equal(a.pointDays, 7);
+  assert.equal(a.daysLeft, 7);
+  // lo que viene cuenta: si con eso pasa de 7 días, no avisa
+  assert.equal(lowStock(input(3, 10, { ...cr, incoming: 12 }), 0, TODAY), null);
+});
+
+test("por agotarse: lo agotado sigue en la lista con el ritmo que traía", () => {
+  // vendía 8 al día y lleva 10 días en cero: el promedio de 14 días ya no lo dice
+  const i = input(0, 0, { country: "CR" });
+  i.row.daily = [...Array(20).fill(8), ...Array(10).fill(0)];
+  i.row.out14 = 32;
+  const a = lowStock(i, 0, TODAY)!;
+  assert.equal(a.rate, 8);
+  assert.equal(a.soldOut, true);
+  assert.equal(alertDetail(a), "Agotado · vendía 8 u./día");
+  // nunca vendió lo suficiente: no avisa
+  i.row.daily = [...Array(20).fill(2), ...Array(10).fill(0)];
+  assert.equal(lowStock(i, 0, TODAY), null);
+});
+
+test("por agotarse: para lo agotado usa los 14 días antes de la última venta, no la mejor semana", () => {
+  // VITAL ROOTS de El Salvador: dos días de 44 y 33 en una semana, y 5 al día el resto
+  const daily = [0, 0, 0, 0, 0, 0, 0, 0, 9, 5, 10, 2, 1, 5, 0, 44, 33, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  assert.equal(paceBefore(daily), 8.5);
+  assert.ok(peakPace(daily) > 13);
+  assert.equal(paceBefore([]), 0);
+  assert.equal(paceBefore([0, 0, 5]), 0);
+});
+
+test("por agotarse: no sugiere un traslado que no alcanza ni para 7 días", () => {
+  const stock = (n: number) => new Map([[equivalenceKey("Gotas de magnesio"), hub(n)]]);
+  const [small] = stockAlerts([input(10, 0)], stock(69), TODAY);
+  assert.equal(small.transfer, 0);
+  assert.equal(alertAction(small), "reponer 630 u.");
+  const [enough] = stockAlerts([input(10, 0)], stock(70), TODAY);
+  assert.equal(enough.transfer, 70);
+});
+
+test("por agotarse: con producto en Guatemala sugiere el traslado, después de atender las alertas", () => {
+  const stock = new Map([[equivalenceKey("Gotas de magnesio"), hub(900)]]);
+  const [a] = stockAlerts([input(10, 30)], stock, TODAY);
+  assert.equal(a.urgency, "low");
+  assert.equal(alertAction(a), "trasladar 630 u. desde Guatemala");
+  // si El Salvador tiene una alerta del mismo producto, se lleva primero lo que sobra
+  const sv = input(25, 100, { country: "SV" });
+  sv.row = { ...sv.row, account_id: "sv" };
+  const both = stockAlerts([input(10, 30), sv], stock, TODAY);
+  assert.deepEqual(both.map((x) => [x.country, x.urgency, x.transfer > 0]), [["SV", "urgent", true], ["HN", "low", false]]);
+});
+
+test("por agotarse: un producto con alerta no sale dos veces y la lista va al final", () => {
+  const strong = input(30, 40, { country: "CR", stores: 1 });
+  const weak = input(5, 0, { country: "CR", stores: 4 });
+  weak.row = { ...weak.row, external_id: "p2" };
+  const list = stockAlerts([weak, strong], new Map(), TODAY);
+  assert.deepEqual(list.map((x) => [x.external_id, x.urgency]), [["p1", "urgent"], ["p2", "low"]]);
+});
+
+test("por agotarse: descartarlo no calla la alerta si después se dispara, y no manda correo", () => {
+  const low = lowStock(input(5, 10, { country: "CR" }), 0, TODAY)!;
+  const strong = stockAlert(input(30, 10, { country: "CR", stores: 3 }), 0, TODAY)!;
+  const base = {
+    id: "a1", account_id: "hn", product_external_id: "p1", product_name: low.name, country: "CR", status: "dismissed" as const, urgency: "low" as const, data: low,
+    first_seen_at: "2026-12-10T12:00:00Z", last_seen_at: "2026-12-10T12:00:00Z", notified_at: null, reminded_at: null, request_id: null, closed_at: "2026-12-11T12:00:00Z", closed_by: null, dismiss_reason: "ya no se repone",
+  };
+  const ctx = { restocks: () => [], openRequests: new Set<string>() };
+  assert.deepEqual(reconcileAlerts([low], [base], ctx).open, []);
+  assert.deepEqual(reconcileAlerts([strong], [base], ctx).open, [strong]);
+  // descartada como alerta, no vuelve como aviso cuando la venta baja
+  assert.deepEqual(reconcileAlerts([low], [{ ...base, urgency: "very_urgent" }], ctx).open, []);
+  assert.deepEqual(dueNotices([{ ...base, status: "open" }], Date.now()), { fresh: [], remind: [] });
+});
+
+test("por agotarse: un solo mensaje de WhatsApp con toda la lista, por país", () => {
+  const gt = lowStock(bracelets(), 0, TODAY)!;
+  const cr = lowStock(input(5, 10, { country: "CR", origin: "import" }), 0, TODAY)!;
+  const text = lowMessage([gt, cr], (c) => ({ GT: "Guatemala", CR: "Costa Rica" })[c] ?? c);
+  assert.match(text, /^🟡 POR AGOTARSE\n\nGuatemala\n• Pulsera/);
+  assert.match(text, /\n\nCosta Rica\n• Gotas de magnesio: 10 u\. para 2 días · 5 u\.\/día\. Qué hacer: importar \d+ u\.$/);
 });

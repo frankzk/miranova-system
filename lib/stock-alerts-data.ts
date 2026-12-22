@@ -13,7 +13,7 @@ import { listProducts } from "./queries";
 import { digestRecipients } from "./restock-digest-send";
 import { OPEN_STATUSES, OWN_STORE } from "./store-requests";
 import {
-  alertAction, alertDetail, byUrgency, dueNotices, equivalenceKey, HUB, isStale, ORIGIN, peakPace, reconcileAlerts, STOCK_ALERT, stockAlerts, urgentAlertEmail,
+  alertAction, alertDetail, byUrgency, dueNotices, equivalenceKey, HUB, isStale, lowPace, ORIGIN, peakPace, reconcileAlerts, STOCK_ALERT, stockAlerts, urgentAlertEmail,
   type AlertInput, type HubStock, type Origin, type StockAlert, type StoredAlert,
 } from "./stock-alerts";
 import { db } from "./supabase";
@@ -38,8 +38,9 @@ async function manualOrigins(): Promise<Map<string, Origin>> {
   return new Map(((data ?? []) as OriginRow[]).map((r) => [productKey(r.account_id, r.product_external_id), r.origin]));
 }
 
+/** Vende lo suficiente para una alerta o, al menos, para el aviso "Por agotarse". */
 const isHot = (r: InventoryRow) =>
-  demand(r) >= STOCK_ALERT.minPerDay || (r.stock <= 0 && r.pending_orders > 0 && peakPace(r.daily) >= STOCK_ALERT.minPerDay);
+  lowPace(r) >= STOCK_ALERT.low.minPerDay || (r.stock <= 0 && r.pending_orders > 0 && peakPace(r.daily) >= STOCK_ALERT.minPerDay);
 
 /** Un producto que no se mueve ni tiene existencia no dice nada en el reporte de cobertura. */
 const isAlive = (r: InventoryRow) => r.stock > 0 || r.out30 > 0 || r.pending_orders > 0;
@@ -150,14 +151,15 @@ async function load(all: boolean): Promise<Loaded> {
     };
   });
 
-  // lo que Drop Guatemala tiene de cada producto, por su nombre (la equivalencia entre países)
+  // lo que Drop Guatemala tiene de cada producto, por su nombre (la equivalencia entre países); lo privatizado a sus
+  // tiendas no cuenta: es de ellas y no se puede mandar a otro país
   const hub = new Map<string, HubStock>();
   for (const r of rows) {
     if (country.get(r.account_id) !== HUB) continue;
     const key = equivalenceKey(r.name);
     const d = describe(r);
     const prev = hub.get(key);
-    hub.set(key, { stock: (prev?.stock ?? 0) + Math.max(0, r.stock), rate: (prev?.rate ?? 0) + demand(r), origin: prev?.origin ?? d.origin, manualLead: prev?.manualLead ?? d.manualLead, name: r.name });
+    hub.set(key, { stock: (prev?.stock ?? 0) + Math.max(0, r.public_stock), rate: (prev?.rate ?? 0) + demand(r), origin: prev?.origin ?? d.origin, manualLead: prev?.manualLead ?? d.manualLead, name: r.name });
   }
 
   return { inputs, hub, restocks, today, country, rows, links };
@@ -291,13 +293,13 @@ export async function confirmAlert(id: string, units: number, userId: string, us
   const a = alert.data;
   const now = new Date().toISOString();
   const today = todayHN();
-  const how = [a.transfer > 0 && "Traslado desde Guatemala", a.order > 0 && ORIGIN[a.origin].label].filter(Boolean).join(" y ");
+  const how = [a.transfer > 0 && "Traslado desde Guatemala", a.order > 0 && (a.urgency !== "low" || a.originKnown) && ORIGIN[a.origin].label].filter(Boolean).join(" y ");
   const { data, error } = await db()
     .from("store_requests")
     .insert({
       client_kind: "store", request_type: "product", store_name: OWN_STORE, owner_name: userName || null, contact_phone: null, contact_email: null,
       countries: [a.country], product: a.name, quantity: units,
-      notes: `Alerta de inventario: ${alertDetail(a)}. Sugerido: ${alertAction(a)}.${how ? ` Vía: ${how}.` : ""}`.slice(0, 1000),
+      notes: `${a.urgency === "low" ? "Por agotarse" : "Alerta de inventario"}: ${alertDetail(a)}. Sugerido: ${alertAction(a).replace(/\.$/, "")}.${how ? ` Vía: ${how}.` : ""}`.slice(0, 1000),
       requested_at: today, arrival_at: null, origin_country: a.transfer > 0 && a.order === 0 ? "Guatemala" : null,
       status: "pending", created_by: userId, created_at: now, updated_at: now,
     })

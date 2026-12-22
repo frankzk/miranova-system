@@ -18,6 +18,7 @@ import { baseText, isSurge, runsOutText, surgePace, type SurgePace } from "@/lib
 import { can, importsAccess } from "@/lib/permissions";
 import { getScope } from "@/lib/scope";
 import { storeHref } from "@/lib/store-links";
+import type { Urgency } from "@/lib/stock-alerts";
 import { listOpenAlerts } from "@/lib/stock-alerts-data";
 import { cancelRestockOrder, saveLeadTime, sendDigestNow } from "./actions";
 import "./inventory.css";
@@ -68,7 +69,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     // alertas de inventario abiertas en Solicitudes: el producto que tiene una se pide desde allá
     listOpenAlerts().catch((e) => (console.error("inventario: alertas", e), [])),
   ]);
-  const alerted = new Set(alerts.map((a) => `${a.account_id}:${a.product_external_id}`));
+  const alerted = new Map(alerts.map((a) => [`${a.account_id}:${a.product_external_id}`, a.urgency]));
   const countryOf = new Map(accounts.map((a) => [a.id, a.country]));
   const today = todayHN();
   const canStores = can(user, "stores");
@@ -322,7 +323,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       {sel && (
         <ProductDrawer
           r={sel} p={planOf(sel)} hot={surgeOf(sel)} today={today} closeHref={closeHref} canImports={importsAccess(user) !== null}
-          canRequest={can(user, "requests")} hasAlert={alerted.has(`${sel.account_id}:${sel.external_id}`)} country={countryOf.get(sel.account_id) ?? ""}
+          canRequest={can(user, "requests")} alert={alerted.get(`${sel.account_id}:${sel.external_id}`) ?? null} country={countryOf.get(sel.account_id) ?? ""}
           storeName={(id, name) => nameOf(sel.account_id, id, name)} storeLink={canStores ? (id) => storeHref(sel.account_id, id) : null}
         />
       )}
@@ -330,11 +331,11 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   );
 }
 
-function ProductDrawer({ r, p, hot, today, closeHref, canImports, canRequest, hasAlert, country, storeName, storeLink }: {
+function ProductDrawer({ r, p, hot, today, closeHref, canImports, canRequest, alert, country, storeName, storeLink }: {
   /** puede usar Solicitudes: ahí se pide la reposición */
   canRequest: boolean;
-  /** el producto tiene una alerta de inventario abierta en Solicitudes */
-  hasAlert: boolean;
+  /** el producto tiene una alerta de inventario (o un aviso "Por agotarse") abierta en Solicitudes */
+  alert: Urgency | null;
   country: string;
   r: InventoryRow;
   p: ReorderPlan;
@@ -440,10 +441,12 @@ function ProductDrawer({ r, p, hot, today, closeHref, canImports, canRequest, ha
 
         <div className="section">
           <h3>Pedir reposición</h3>
-          {hasAlert ? (
+          {alert ? (
             <>
-              <p className="muted">Este producto tiene una alerta de inventario abierta en Solicitudes: confírmala allá para que pase a solicitud.</p>
-              {canRequest && <p><Link className="btn btn-primary btn-sm" href="/requests#alertas">Ver la alerta en Solicitudes</Link></p>}
+              <p className="muted">
+                {alert === "low" ? "Este producto está «Por agotarse» en Solicitudes: confírmalo allá para que pase a solicitud." : "Este producto tiene una alerta de inventario abierta en Solicitudes: confírmala allá para que pase a solicitud."}
+              </p>
+              {canRequest && <p><Link className="btn btn-primary btn-sm" href={alert === "low" ? "/requests#por-agotarse" : "/requests#alertas"}>{alert === "low" ? "Ver el aviso en Solicitudes" : "Ver la alerta en Solicitudes"}</Link></p>}
             </>
           ) : (
             <>
