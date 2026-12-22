@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useId, useState, useTransition } from "react";
 import { decideSupply, resumeRequest, undoSupply, type DecideState } from "@/app/(app)/requests/[id]/actions";
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
+import { SPEC_REQUIRED } from "@/lib/production";
 import { HOLD_REASONS } from "@/lib/request-flow";
 import { norm } from "@/lib/store-requests";
 import type { Candidate } from "@/lib/request-page-data";
@@ -63,7 +64,7 @@ export function DecideForm(p: DecideProps) {
     e.preventDefault();
     if (!mode) return setState({ ok: false, msg: "Elige cómo se atiende." });
     const fresh = mode === "lab" && joined === "new";
-    if (fresh && !file) return setState({ ok: false, msg: `Adjunta la ficha técnica: sin ella, ${p.labName} no ve la orden.` });
+    if (SPEC_REQUIRED && fresh && !file) return setState({ ok: false, msg: `Adjunta la ficha técnica: sin ella, ${p.labName} no ve la orden.` });
     const problem = fresh && file ? importFileProblem(file.type, file.name, file.size) : null;
     if (problem) return setState({ ok: false, msg: problem });
     if (mode === "drop" && !window.confirm("¿Descartar la solicitud? La puedes recuperar después.")) return;
@@ -145,12 +146,12 @@ export function DecideForm(p: DecideProps) {
             </label>
           </div>
           <div className="field">
-            <span id={`${uid}-spec`}>Ficha técnica</span>
+            <span id={`${uid}-spec`}>Ficha técnica{!SPEC_REQUIRED && <> <span className="hint">opcional</span></>}</span>
             <label className="btn rs-file">
               {file ? `Cambiar: ${file.name}` : "Adjuntar la ficha técnica"}
               <input type="file" className="sr-only" accept={IMPORT_FILE_ACCEPT} aria-labelledby={`${uid}-spec`} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setState(null); }} />
             </label>
-            <small>El documento o la foto que le dice a {p.labName} qué producir: fórmula, presentación, envase y etiqueta. Sin ella no ve la orden.</small>
+            <small>El documento o la foto que le dice a {p.labName} qué producir: fórmula, presentación, envase y etiqueta. {SPEC_REQUIRED ? "Sin ella no ve la orden." : "Puedes crear la orden sin ella y subirla después."}</small>
           </div>
         </>}
         {send(joined === "new" ? "Crear la orden" : "Sumarla a la orden")}

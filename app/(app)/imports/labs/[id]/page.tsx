@@ -15,7 +15,7 @@ import { fmtInt, todayIn } from "@/lib/format";
 import { LAB_DESTINATIONS, labStatus } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
-import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice } from "@/lib/production";
+import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice, SPEC_REQUIRED, specMissing } from "@/lib/production";
 import { docsOf, getOrder } from "@/lib/production-data";
 import { coveredRequests, type Share } from "@/lib/request-page-data";
 import { orderDestinations } from "@/lib/request-supply-data";
@@ -52,7 +52,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const pointName = (pid: string) => points.find((x) => x.id === pid)?.name ?? "Bodega borrada";
   const specs = docsOf(order, "spec");
   const cancelled = order.status === "cancelled";
-  const canDeliver = !cancelled && order.has_spec && p.pending > 0;
+  const canDeliver = !cancelled && !specMissing(order.has_spec) && p.pending > 0;
   const dests = canDeliver ? await orderDestinations(order, points) : [];
   const parts = LAB_DESTINATIONS.filter((d) => (order.distribution[d.id] ?? 0) > 0);
   const byCountry = countryAllocation(order.distribution);
@@ -89,7 +89,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         </>}
       />
 
-      {!order.has_spec && !cancelled && (
+      {specMissing(order.has_spec) && !cancelled && (
         <div className="banner" data-tone="danger" role="status">
           <span><b>Falta la ficha técnica.</b> Mientras no la subas, el laboratorio no ve esta orden ni puede registrar entregas.</span>
         </div>
@@ -130,7 +130,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         <section className="panel" aria-labelledby="pr-spec">
           <div className="panel-head">
             <h2 id="pr-spec">Ficha técnica</h2>
-            <span className="aside">{specs.length ? "El laboratorio la ve en su orden" : <span className="im-alert-text">Obligatoria</span>}</span>
+            <span className="aside">{specs.length ? "El laboratorio la ve en su orden" : SPEC_REQUIRED ? <span className="im-alert-text">Obligatoria</span> : "Opcional"}</span>
           </div>
           <div className="panel-body">
             {specs.length > 0 && (
@@ -180,7 +180,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <span className="aside">{order.deliveries.length ? `${order.deliveries.length} ${order.deliveries.length === 1 ? "entrega" : "entregas"} · ${fmtInt(p.dispatched)} u. despachadas` : "El laboratorio puede entregar por partes"}</span>
         </div>
         {order.deliveries.length === 0 ? (
-          <p className="panel-body muted">{order.has_spec ? "Todavía no hay entregas. El laboratorio las registra desde su usuario, con lote, cajas, fotos y la cortesía si la hay; también puedes registrarlas tú." : "Sube la ficha técnica para que el laboratorio pueda empezar."}</p>
+          <p className="panel-body muted">{!specMissing(order.has_spec) ? "Todavía no hay entregas. El laboratorio las registra desde su usuario, con lote, cajas, fotos y la cortesía si la hay; también puedes registrarlas tú." : "Sube la ficha técnica para que el laboratorio pueda empezar."}</p>
         ) : (
           <ul className="pr-deliveries">
             {order.deliveries.map((d) => {

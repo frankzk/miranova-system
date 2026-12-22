@@ -216,8 +216,17 @@ export function withCourtesy(distribution: Distribution, split: Distribution): D
   return out;
 }
 
-/** ¿El laboratorio ya la puede ver? Con ficha técnica y sin cancelar. */
-export const visibleToLab = (order: Pick<LabPurchase, "status">, hasSpec: boolean) => hasSpec && order.status !== "cancelled";
+/**
+ * ¿La orden tiene que llevar ficha técnica? Por ahora no (pedido de Miranova, dic 2026): se puede subir, pero sin
+ * ella el laboratorio igual ve la orden y registra sus entregas. Con `true` vuelve a ser obligatoria en todo el panel.
+ */
+export const SPEC_REQUIRED: boolean = false;
+
+/** ¿Le falta la ficha técnica a la orden? Siempre no mientras sea opcional. */
+export const specMissing = (hasSpec: boolean, required = SPEC_REQUIRED) => required && !hasSpec;
+
+/** ¿El laboratorio ya la puede ver? Sin cancelar y, si la ficha técnica es obligatoria, con ella. */
+export const visibleToLab = (order: Pick<LabPurchase, "status">, hasSpec: boolean, required = SPEC_REQUIRED) => !specMissing(hasSpec, required) && order.status !== "cancelled";
 
 /** La bodega del laboratorio que se propone para una orden nueva: el origen de lo maquilado en Guatemala. */
 export const defaultLabPoint = (points: readonly TransferPoint[]): TransferPoint | null =>

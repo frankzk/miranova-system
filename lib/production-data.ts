@@ -84,7 +84,7 @@ export async function getOrder(id: string): Promise<(Order & { events: LabEvent[
   };
 }
 
-/** Las órdenes que ve un laboratorio: las de sus bodegas, con ficha técnica, sin cancelar ni marcadas "no viable". */
+/** Las órdenes que ve un laboratorio: las de sus bodegas, sin cancelar (y con ficha técnica si es obligatoria) ni marcadas "no viable". */
 export async function listLabOrders(labPointIds: readonly string[]): Promise<Order[]> {
   if (!labPointIds.length) return [];
   return (await listOrders()).filter((o) => !!o.lab_point_id && labPointIds.includes(o.lab_point_id) && visibleToLab(o, o.has_spec));

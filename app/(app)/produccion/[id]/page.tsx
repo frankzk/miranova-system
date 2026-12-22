@@ -63,7 +63,8 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
       </dl>
 
       <section className="bd-step" aria-labelledby="pr-spec">
-        <div className="bd-step-head"><h2 id="pr-spec">Ficha técnica</h2></div>
+        <div className="bd-step-head"><h2 id="pr-spec">{specs.length ? "Ficha técnica" : "Qué se pidió"}</h2></div>
+        {!specs.length && <p className="bd-hint">Esta orden no trae ficha técnica. Si te falta un dato del producto, pregúntale a Miranova.</p>}
         {specs.map((d, i) => (
           <p className="pr-spec" key={d.id}>
             <a href={`/api/labs/doc/${d.id}`} target="_blank" rel="noreferrer">{d.filename ?? `Ficha técnica ${i + 1}`}</a>

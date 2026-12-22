@@ -45,7 +45,7 @@ export default async function ProductionPage() {
           <section aria-labelledby="pr-open-h">
             <h2 className="bd-h" id="pr-open-h">Por entregar <span className="c">{open.length}</span></h2>
             {open.length === 0 ? (
-              <div className="panel"><p className="bd-empty">No hay órdenes pendientes. Cuando Miranova te pida una producción y suba su ficha técnica, aparece aquí.</p></div>
+              <div className="panel"><p className="bd-empty">No hay órdenes pendientes. Cuando Miranova te pida una producción, aparece aquí.</p></div>
             ) : (
               <ul className="bd-cards">
                 {open.map((o) => {

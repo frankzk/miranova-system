@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt } from "@/lib/format";
 import { homeFor } from "@/lib/permissions";
-import { hubPoint, progressText, receptionText } from "@/lib/production";
+import { hubPoint, progressText, receptionText, visibleToLab } from "@/lib/production";
 import { listOrders } from "@/lib/production-data";
 import { dayLabel, totals, transferStatus } from "@/lib/transfers";
 import { listPoints, listTransfers } from "@/lib/transfers-data";
@@ -26,8 +26,8 @@ export default async function MovementsPage() {
   if (!mine || !hub) redirect(homeFor(user));
   const [orders, transfers] = await Promise.all([listOrders(), listTransfers()]);
   const name = (id: string | null | undefined) => points.find((p) => p.id === id)?.name ?? "—";
-  // producción que viene: órdenes con ficha técnica que el laboratorio todavía no termina de entregar
-  const coming = orders.filter((o) => o.has_spec && o.status !== "cancelled" && !o.progress.complete);
+  // producción que viene: órdenes que el laboratorio ya ve y todavía no termina de entregar
+  const coming = orders.filter((o) => visibleToLab(o, o.has_spec) && !o.progress.complete);
   const received = orders.flatMap((o) => o.deliveries.filter((d) => d.dest_point_id === hub.id && !d.transfer_id && d.reception).map((d) => ({ o, d })))
     .sort((a, b) => b.d.reception!.arrived_at.localeCompare(a.d.reception!.arrived_at)).slice(0, 30);
   const leaving = transfers.filter((t) => t.origin_id === hub.id && (t.status === "preparing" || t.status === "transit"));
