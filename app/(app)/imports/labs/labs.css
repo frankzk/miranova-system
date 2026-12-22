@@ -37,3 +37,5 @@
 }
 /* el estado se lee completo aunque la fila tenga mucho texto */
 .lab-table td[data-slot="status"] .select { min-width: 136px; }
+.lab-locked { margin: 16px 0 14px; padding: 10px 12px; border-radius: var(--r); background: var(--info-bg); color: var(--info); font-size: var(--t-sm); }
+.lab-form .input:read-only:not([type="date"]) { background: var(--bg-app); color: var(--ink-2); }

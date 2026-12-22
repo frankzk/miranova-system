@@ -150,10 +150,10 @@ export function statusAfter(order: Pick<LabPurchase, "status">, p: Pick<OrderPro
   return order.status === "requested" ? "requested" : "in_progress";
 }
 
-/** OP-2026-001, OP-2026-002… (el siguiente del año). */
+/** OP-2026-001, OP-2026-002… (el siguiente del año). Los productos de una orden llevan su número detrás: OP-2026-003-1, OP-2026-003-2. */
 export function nextOrderCode(year: number, existing: readonly (string | null | undefined)[]): string {
   const prefix = `OP-${year}-`;
-  const max = existing.filter((c): c is string => !!c && c.startsWith(prefix)).map((c) => Number(c.slice(prefix.length)) || 0).reduce((a, b) => Math.max(a, b), 0);
+  const max = existing.filter((c): c is string => !!c && c.startsWith(prefix)).map((c) => Number.parseInt(c.slice(prefix.length), 10) || 0).reduce((a, b) => Math.max(a, b), 0);
   return `${prefix}${String(max + 1).padStart(3, "0")}`;
 }
 
@@ -228,9 +228,11 @@ export const specMissing = (hasSpec: boolean, required = SPEC_REQUIRED) => requi
 /** ¿El laboratorio ya la puede ver? Sin cancelar y, si la ficha técnica es obligatoria, con ella. */
 export const visibleToLab = (order: Pick<LabPurchase, "status">, hasSpec: boolean, required = SPEC_REQUIRED) => !specMissing(hasSpec, required) && order.status !== "cancelled";
 
-/** La bodega del laboratorio que se propone para una orden nueva: el origen de lo maquilado en Guatemala. */
-export const defaultLabPoint = (points: readonly TransferPoint[]): TransferPoint | null =>
-  points.filter((p) => p.active && p.is_origin && p.country === HUB_COUNTRY && p.goods === "maquila").sort((a, b) => a.position - b.position)[0] ?? null;
+/** Los laboratorios a los que se les puede pedir una orden: los orígenes de lo maquilado en Guatemala. */
+export const labPoints = (points: readonly TransferPoint[]): TransferPoint[] =>
+  points.filter((p) => p.active && p.is_origin && p.country === HUB_COUNTRY && p.goods === "maquila").sort((a, b) => a.position - b.position);
+/** El que se propone para una orden nueva. */
+export const defaultLabPoint = (points: readonly TransferPoint[]): TransferPoint | null => labPoints(points)[0] ?? null;
 
 /** La bodega de Guatemala a donde el laboratorio entrega (de ahí salen los traslados a los demás países). */
 export const hubPoint = (points: readonly TransferPoint[]): TransferPoint | null => defaultOrigin(points, "import", HUB_COUNTRY);

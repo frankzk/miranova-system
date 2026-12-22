@@ -195,6 +195,33 @@ export async function removeSpec(_prev: ProductionState, form: FormData): Promis
   return { ok: true, msg: "Ficha técnica quitada." };
 }
 
+// ─── La orden la confirma el laboratorio ───
+
+/** Deja confirmada la orden completa (todos sus productos). Lo que ya estaba confirmado no cambia. */
+async function confirmLines(order: FullOrder, userId: string, note: string): Promise<{ ids: string[]; error?: string }> {
+  const q = db().from("lab_purchases").update({ confirmed_at: new Date().toISOString(), confirmed_by: userId }).is("confirmed_at", null).neq("status", "cancelled");
+  const { data, error } = await (order.group_id ? q.eq("group_id", order.group_id) : q.eq("id", order.id)).select("id");
+  if (error) return { ids: [], error: error.message };
+  const ids = ((data ?? []) as { id: string }[]).map((x) => x.id);
+  if (ids.length) await db().from("lab_events").insert(ids.map((id) => ({ purchase_id: id, note, by_user: userId, at: new Date().toISOString() })));
+  for (const id of ids) refresh(id);
+  return { ids };
+}
+
+/**
+ * El laboratorio confirma la orden: los productos, sus características, las unidades y el reparto quedan así. Desde
+ * ahí, un cambio se pide como una orden nueva. Compras la puede confirmar por él (si avisó por otro lado).
+ */
+export async function confirmOrder(_prev: ProductionState, form: FormData): Promise<ProductionState> {
+  const g = await orderGate(field(form, "id"), { lab: true });
+  if (!g.ok) return g;
+  const { order, user, full } = g;
+  if (order.status === "cancelled") return no("La orden está cancelada.");
+  const r = await confirmLines(order, user.id, full ? "Orden confirmada a nombre del laboratorio" : "El laboratorio confirmó la orden");
+  if (r.error) return no(`No se pudo confirmar: ${r.error}`);
+  return { ok: true, msg: "Orden confirmada." };
+}
+
 // ─── Entregas del laboratorio ───
 
 /**
@@ -275,6 +302,8 @@ export async function registerDelivery(_prev: ProductionState, form: FormData): 
 
   await logEvent(order.id, user.id,
     `Entrega ${number}: ${n(c.row.qty)} u.${c.row.courtesy_qty ? ` + ${n(c.row.courtesy_qty)} de cortesía` : ""} · lote ${c.row.lot} · ${n(c.row.boxes)} ${c.row.boxes === 1 ? "caja" : "cajas"} → ${c.dest.name}${c.dest.direct ? ` (directo con ${RAULITO})` : ""}`);
+  // si entrega sin haberla confirmado, con eso queda confirmada
+  await confirmLines(order, user.id, "Orden confirmada con su primera entrega");
   await syncStatus(order.id);
   refresh(order.id);
   // el laboratorio va al rótulo de las cajas de esa entrega

@@ -879,6 +879,25 @@ En el menú, «Compras» y «Solicitudes» pasaron a ser una entrada: **Abasteci
 - **Ida y vuelta.** Cada orden, importación y reparto por enviar dice para qué solicitudes es y enlaza a su página.
 - **El estado a mano** se cambia desde «Editar», en la página de la solicitud.
 
+### 6.25 El paso «Producto» y la orden con varios productos
+
+**Paso «Producto»** (`lib/product-specs.ts`, `components/product-step.tsx`). Va entre «Solicitud» y «Cómo se atiende»: mientras un producto no esté definido, no se produce ni se importa (lo revisan también `createOrder` y `decideSupply`).
+
+- **Ya existe** si está en el catálogo de Drop con ese nombre, si ya se pidió en una orden o una importación, o si alguien eligió cuál es (`request_products.account_id` + `product_external_id`). Pasa directo; sus características son opcionales. Se compara el nombre completo sin mayúsculas ni tildes; si solo se parece (o es un exclusivo abreviado, como «AURE PRODUCTO EXCLUSIVO»), se propone y elige una persona.
+- **Nuevo que produce el laboratorio** (`kind = 'lab'`): foto, contenido por unidad, tipo de frasco, etiqueta, color de cápsula o líquido, color de tapa y vencimiento, todo obligatorio. Observaciones, opcional.
+- **Nuevo que se importa** (`kind = 'import'`): foto y descripción; el enlace del proveedor es opcional. La descripción pasa a las notas de la importación.
+- Se puede guardar a medias: queda en el mismo paso y dice qué falta.
+- Las solicitudes que ya iban en camino antes de este paso no se devuelven.
+
+**La orden** (`lib/order-draft.ts`, `components/order-builder.tsx`, `createOrder`). Una orden lleva uno o varios productos, de esta solicitud, de otras que también estén por decidir, o uno que ya existe y no está en ninguna (se agrega a esta solicitud para poder seguirlo).
+
+- Cabecera: tipo de solicitud, laboratorio, solicitado por, fecha de solicitud y entrega prometida.
+- Por producto: tienda si es exclusivo, costo por unidad en quetzales (solo con permiso de Dinero), observaciones, unidades por destino y lo que ya hay en Guatemala. Se produce lo que falta. Las unidades se pueden subir (el resto queda para existencia), no bajar de lo pedido.
+- En la base es una fila de `lab_purchases` por producto, con el mismo `group_id`; el código lleva el número del producto detrás (`OP-2026-004-1`, `OP-2026-004-2`). Así cada producto conserva sus entregas, su reparto y su solicitud. Las características y la foto se copian en la orden tal como se pidieron.
+- El laboratorio ve las características y la foto (`/api/labs/photo/[id]`), nunca la tienda ni el costo.
+
+**Confirmación.** El laboratorio confirma la orden completa (`confirmOrder`); registrar la primera entrega también la confirma. Hasta ahí Compras la puede cambiar; después, el producto, las unidades y el reparto quedan fijos (`lockedChange`) y un cambio se pide como una orden nueva. Tampoco se borra: se cancela. A una orden confirmada solo se le suma otra solicitud si su reparto ya alcanza.
+
 ## 7. Integraciones
 
 ### 7.1 Paqueteras

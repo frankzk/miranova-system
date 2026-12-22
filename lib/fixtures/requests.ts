@@ -26,6 +26,9 @@ const store_requests: Row[] = [
   // Guatemala, y otra sale completa de lo que ya hay
   row(6, { days: 9, store_name: "Tienda Bella", owner_name: "Sofía Luna", countries: ["HN", "SV"], product: "Drenaje linfático Maya Verra", quantity: 350, status: "lab_requested" }),
   row(7, { days: 4, store_name: "Miranova", countries: ["SV"], product: "Cinturón sin hebilla", quantity: 200, status: "gt_received" }),
+  // el paso «Producto»: uno que no existe (hay que definirlo) y otro que está en Drop con otro nombre
+  row(8, { days: 1, store_name: "Miranova", countries: ["HN", "SV", "GT"], product: "Magnesio en cápsulas", quantity: 2300, notes: "Lo pidió Miriam para las tres cuentas" }),
+  row(9, { days: 2, store_name: "Tienda Bella", owner_name: "Sofía Luna", countries: ["HN"], product: "Drenaje Linfático en Gotas", quantity: 600 }),
 ];
 
 const DRENAJE_ORDER = "f0000000-0000-4000-8000-000000000001";
@@ -55,6 +58,11 @@ store_request_items.push({
 store_request_items.push({
   id: "e1000000-0000-4000-8000-000000000004", request_id: store_requests[5].id, position: 0, product: "Drenaje linfático Maya Verra", quantity: 350,
   country_quantities: { HN: 250, SV: 100 }, created_at: at(9),
+});
+
+store_request_items.push({
+  id: "e1000000-0000-4000-8000-000000000005", request_id: store_requests[7].id, position: 0, product: "Magnesio en cápsulas", quantity: 2300,
+  country_quantities: { HN: 1000, SV: 800, GT: 500 }, created_at: at(1),
 });
 
 // productos nuevos (lo que piden y todavía no está en Drop): la crema del cliente potencial, sin

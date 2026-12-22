@@ -89,3 +89,42 @@
 /* entrada a Drop de lo recibido en la bodega de Guatemala (orden de producción, vista de Compras) */
 .pr-entry { margin: 8px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); }
 .pr-entry .sub, p.pr-entry.sub { font-size: var(--t-xs); color: var(--ink-3); margin: 4px 0 0; }
+
+/* características de un producto: su foto y cada dato con su nombre */
+.ps-view { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; }
+.ps-view:not(:has(> a)) { grid-template-columns: minmax(0, 1fr); }
+.ps-view > a { display: block; border-radius: var(--r); }
+.ps-view img { width: 112px; height: 112px; object-fit: cover; border-radius: var(--r); border: 1px solid var(--line); background: var(--bg-app); display: block; }
+.ps-view > div { display: grid; gap: 8px; min-width: 0; }
+.ps-view p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.ps-view .sub { font-size: var(--t-sm); color: var(--ink-3); }
+.ps-view dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr)); gap: 8px 14px; margin: 0; }
+.ps-view dt { font-size: var(--t-xs); color: var(--ink-3); }
+.ps-view dd { margin: 1px 0 0; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+
+/* una orden con varios productos */
+.pr-lines { list-style: none; margin: 0; padding: 0; display: grid; }
+.pr-lines li + li { border-top: 1px solid var(--line); }
+.pr-lines a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; color: var(--ink); border-radius: var(--r-sm); }
+.pr-lines a:hover { background: var(--bg-app); }
+.pr-lines a[aria-current="page"] { background: var(--accent-soft); }
+.pr-lines .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-lines b { font-weight: 600; }
+.pr-lines .sub { font-size: var(--t-sm); color: var(--ink-3); }
+.pr-lines-n { flex: none; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: var(--t-sm); }
+.pr-siblings, .bd-card .pr-lines, .pr-confirm .pr-lines { border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-surface); overflow: hidden; }
+.pr-siblings { margin-bottom: 14px; }
+.pr-group { margin-bottom: 16px; }
+.pr-group .pr-lines { padding: 4px; }
+.pr-confirm { border-color: var(--accent); }
+.pr-confirm-form { display: grid; gap: 8px; }
+.banner .pr-confirm-form { margin-left: auto; flex: none; }
+.pr-sub { margin: 14px 0 8px; font-size: var(--t-md); font-weight: 600; }
+.pr-sub .sub { font-weight: 400; color: var(--ink-3); font-size: var(--t-sm); }
+.pr-excl { margin: 10px 0 0; }
+
+@media (max-width: 560px) {
+  .ps-view img { width: 84px; height: 84px; }
+  .banner:has(.pr-confirm-form) { flex-wrap: wrap; }
+  .banner .pr-confirm-form { margin-left: 0; width: 100%; }
+}
