@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   boxLabels, cleanDelivery, cleanLabReception, countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, hubReception, nextOrderCode, orderCourtesy, orderProgress, progressText, raulitoCost,
-  receptionText, replaceLines, replaceNotice, statusAfter, visibleToLab, withCourtesy,
+  receptionText, replaceLines, replaceNotice, specMissing, statusAfter, visibleToLab, withCourtesy,
   type DeliveryView,
 } from "./production.ts";
 import type { TransferPoint } from "./transfers.ts";
@@ -48,12 +48,18 @@ test("avance de la orden: lo que falta o llega dañado queda por reponer en la s
   assert.equal(statusAfter({ status: "cancelled" }, done), "cancelled");
 });
 
-test("lo que ve el laboratorio: reparto por país y solo órdenes con ficha técnica", () => {
+test("lo que ve el laboratorio: reparto por país y las órdenes sin cancelar, con o sin ficha técnica", () => {
   assert.deepEqual(countryAllocation({ miranova_gt: 400, dropi_gt: 100, miranova_hn: 300, mireva_hn: 100, miranova_sv: 100 }), [
     { country: "GT", qty: 500 }, { country: "HN", qty: 400 }, { country: "SV", qty: 100 },
   ]);
   assert.equal(visibleToLab({ status: "requested" }, true), true);
-  assert.equal(visibleToLab({ status: "requested" }, false), false);
+  // la ficha técnica es opcional (SPEC_REQUIRED); si vuelve a ser obligatoria, sin ella no la ve
+  assert.equal(visibleToLab({ status: "requested" }, false), true);
+  assert.equal(visibleToLab({ status: "cancelled" }, false), false);
+  assert.equal(visibleToLab({ status: "requested" }, false, true), false);
+  assert.equal(visibleToLab({ status: "requested" }, true, true), true);
+  assert.equal(specMissing(false), false);
+  assert.equal(specMissing(false, true), true);
   assert.equal(visibleToLab({ status: "cancelled" }, true), false);
   assert.equal(nextOrderCode(2026, ["OP-2026-001", "OP-2026-007", null, "OP-2025-040"]), "OP-2026-008");
   assert.equal(nextOrderCode(2027, []), "OP-2027-001");

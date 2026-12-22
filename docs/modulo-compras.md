@@ -839,7 +839,7 @@ hay que hacer o un recordatorio para WhatsApp (sin la tienda ni precios). Crear 
 lleva a su página.
 
 - **Cómo se atiende** (tabla `request_supply`, una fila por producto de la solicitud; lógica en `lib/request-supply.ts`).
-  Producir con el laboratorio (crea la orden ahí mismo, con su ficha técnica, o se suma a una abierta), importar (igual),
+  Producir con el laboratorio (crea la orden ahí mismo, con su ficha técnica si la hay, o se suma a una abierta), importar (igual),
   ya está todo en Guatemala, dejar en espera o descartar. Antes la solicitud y su orden se relacionaban solo por el
   parecido del nombre; con la decisión la unión es real.
 - **La regla.** Si una parte ya está en Guatemala (`hub_units`), se produce o se importa solo lo que falta (`units`), todo

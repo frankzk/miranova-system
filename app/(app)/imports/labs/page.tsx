@@ -11,7 +11,7 @@ import { inLabView, LAB_DESTINATIONS, LAB_VIEWS, labTotals, matchesLab } from "@
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
 import { coveredRequests, type Share } from "@/lib/request-page-data";
-import { progressText } from "@/lib/production";
+import { progressText, specMissing } from "@/lib/production";
 import { listOrders } from "@/lib/production-data";
 import { listProducts } from "@/lib/queries";
 import { deleteLabPurchase, saveLabPurchase, setLabStatus } from "./actions";
@@ -83,7 +83,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
                 <IconDownload /> Descargar Excel
               </a>
             )}
-            <SideSheet hash="nueva" trigger={<><IconPlus /> Nueva orden</>} triggerClass="btn btn-primary" title="Nueva orden de producción" sub="Producto, cantidades y reparto por cuenta; después subes la ficha técnica">
+            <SideSheet hash="nueva" trigger={<><IconPlus /> Nueva orden</>} triggerClass="btn btn-primary" title="Nueva orden de producción" sub="Producto, cantidades y reparto por cuenta; después puedes subir la ficha técnica">
               {form()}
             </SideSheet>
           </>
@@ -115,7 +115,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
             <p>
               {all.length
                 ? "Cambia de pestaña o la búsqueda."
-                : "Crea cada orden con “Nueva orden”: producto, cantidad solicitada y cortesía, y cómo se reparte entre Miranova, Mireva y Dropi. Después le subes la ficha técnica y el laboratorio registra sus entregas."}
+                : "Crea cada orden con “Nueva orden”: producto, cantidad solicitada y cortesía, y cómo se reparte entre Miranova, Mireva y Dropi. Después le puedes subir la ficha técnica, y el laboratorio registra sus entregas."}
             </p>
           </div>
         ) : (
@@ -146,7 +146,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
                           {r.boxes !== null && <> · {fmtInt(r.boxes)} {r.boxes === 1 ? "caja" : "cajas"}</>}
                         </div>
                         {can(user, "requests") && <CoveredRequests shares={covered.get(r.id)} />}
-                        {r.status !== "cancelled" && !r.has_spec && <div className="sub im-alert-text">Falta la ficha técnica: el laboratorio no la ve</div>}
+                        {r.status !== "cancelled" && specMissing(r.has_spec) && <div className="sub im-alert-text">Falta la ficha técnica: el laboratorio no la ve</div>}
                         {r.deliveries.length > 0 && <div className="sub">{r.deliveries.length} {r.deliveries.length === 1 ? "entrega" : "entregas"} · {progressText(r.progress).toLowerCase()}</div>}
                         {r.notes && <div className="sub rq-notes" title={r.notes}>{r.notes}</div>}
                       </td>

@@ -8,7 +8,7 @@ import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_B
 import { can, permissionLabel, producesAt } from "@/lib/permissions";
 import {
   canCountDelivery, cleanDelivery, cleanLabReception, isLabDocKind, MAX_LAB_PHOTOS, MIN_LAB_PHOTOS, orderCourtesy, RAULITO, RAULITO_GTQ_PER_UNIT,
-  raulitoCost, receptionText, statusAfter, visibleToLab, type LabDocKind,
+  raulitoCost, receptionText, SPEC_REQUIRED, specMissing, statusAfter, visibleToLab, type LabDocKind,
 } from "@/lib/production";
 import { docsOf, getHubDelivery, getOrder } from "@/lib/production-data";
 import { advanceRequestsQuietly } from "@/lib/request-flow-data";
@@ -20,7 +20,7 @@ import { insertTransferRow, listPoints, removeTransferFiles, signedTransferUploa
 // Órdenes de producción: lo que pasa después de crear la orden (Compras › Laboratorios). Tres papeles:
 //   Compras: sube la ficha técnica y puede hacer todo lo demás.
 //   El laboratorio (permiso de Laboratorio, con su bodega): registra cada entrega con lote, cajas y fotos, en
-//     las órdenes de su laboratorio que ya tienen ficha técnica.
+//     las órdenes de su laboratorio (con ficha técnica, si es obligatoria: SPEC_REQUIRED).
 //   La bodega de Guatemala (permiso de Bodega, con su bodega): recibe y cuenta las entregas que van a ella.
 // Cada acción revisa por su cuenta quién es y qué orden o entrega toca.
 
@@ -174,7 +174,7 @@ export async function saveSpec(_prev: ProductionState, form: FormData): Promise<
   }
   await logEvent(order.id, user.id, `Ficha técnica: se subió ${name || "un archivo"}`);
   refresh(order.id);
-  return { ok: true, msg: order.has_spec ? "Ficha técnica agregada." : "Ficha técnica subida: el laboratorio ya puede ver la orden." };
+  return { ok: true, msg: specMissing(order.has_spec) ? "Ficha técnica subida: el laboratorio ya puede ver la orden." : "Ficha técnica agregada." };
 }
 
 /** Quita una ficha técnica. Con el laboratorio ya trabajando la orden no puede quedarse sin ninguna. */
@@ -184,7 +184,7 @@ export async function removeSpec(_prev: ProductionState, form: FormData): Promis
   const { order, user } = g;
   const doc = docsOf(order, "spec").find((d) => d.id === field(form, "doc_id"));
   if (!doc) return no("Ese archivo ya no existe.");
-  if (docsOf(order, "spec").length === 1 && order.deliveries.length > 0) return no("La orden necesita su ficha técnica: sube la nueva antes de quitar esta.");
+  if (SPEC_REQUIRED && docsOf(order, "spec").length === 1 && order.deliveries.length > 0) return no("La orden necesita su ficha técnica: sube la nueva antes de quitar esta.");
   const { data } = await db().from("lab_documents").select("storage_path").eq("id", doc.id).maybeSingle();
   const { error } = await db().from("lab_documents").delete().eq("id", doc.id);
   if (error) return no(`No se pudo quitar: ${error.message}`);
@@ -208,7 +208,7 @@ export async function registerDelivery(_prev: ProductionState, form: FormData): 
   if (!g.ok) return g;
   const { order, user, full } = g;
   if (order.status === "cancelled") return no("La orden está cancelada.");
-  if (!order.has_spec) return no("Falta la ficha técnica de la orden: súbela antes de registrar entregas.");
+  if (specMissing(order.has_spec)) return no("Falta la ficha técnica de la orden: súbela antes de registrar entregas.");
   const points = await listPoints();
   const dests = await orderDestinations(order, points);
   const photos = photosIn(form);

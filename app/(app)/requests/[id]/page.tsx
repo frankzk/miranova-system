@@ -12,7 +12,7 @@ import { DROP_APPROVAL_NOTE, pointNeedsDropApproval } from "@/lib/drop-entry";
 import { fmtInt, todayIn } from "@/lib/format";
 import { statusInfo } from "@/lib/imports";
 import { can, IMPORTS_EDIT } from "@/lib/permissions";
-import { receptionText } from "@/lib/production";
+import { receptionText, SPEC_REQUIRED, specMissing } from "@/lib/production";
 import { suppliesDrop } from "@/lib/product-surge";
 import { holdText, type FlowLeg } from "@/lib/request-flow";
 import { requestPage, type LineView, type RequestPage, type TransferView } from "@/lib/request-page-data";
@@ -297,7 +297,7 @@ const DONE: Record<StepId, (c: BlockCtx) => [React.ReactNode, React.ReactNode]> 
       <Each lines={lines} several={c.several}>{(l) => (
         <>
           {l.order || l.import ? <Shares l={l} /> : l.state?.mode === "stock" ? <p>No hizo falta producir ni importar.</p> : <p>Se pidió antes de que existiera «Cómo se atiende».</p>}
-          {l.order && <div className="rs-proofs"><Proof ok={l.order.has_spec}>Ficha técnica</Proof>{l.order.promised_at && <Proof>Prometida para el {dayLabel(l.order.promised_at)}</Proof>}</div>}
+          {l.order && <div className="rs-proofs">{(SPEC_REQUIRED || l.order.has_spec) && <Proof ok={l.order.has_spec}>Ficha técnica</Proof>}{l.order.promised_at && <Proof>Prometida para el {dayLabel(l.order.promised_at)}</Proof>}</div>}
           {l.state && !l.legs.some((x) => x.country !== HUB_COUNTRY && (x.shipped > 0 || x.preparing.length > 0)) && c.page.request.status !== "done" && <UndoSupplyForm id={c.page.request.id} product={l.product} code={l.state.code} />}
         </>
       )}</Each>
@@ -398,7 +398,7 @@ const NOW: Record<StepId, Block> = {
         const done = Math.min(p.good + p.in_transit, p.requested);
         return (
           <>
-            {!o.has_spec && (
+            {specMissing(o.has_spec) && (
               <div className="rs-spec">
                 <p><b>Falta la ficha técnica.</b> Mientras no la suban, {c.who("production")} no ve la orden.</p>
                 {c.canOrder && <SpecUpload orderId={o.id} first />}
@@ -413,7 +413,7 @@ const NOW: Record<StepId, Block> = {
           </>
         );
       }}</Each>
-      <p className="sub">{c.who("production")} lo registra desde su pantalla. Ve el producto, las unidades, el reparto por país y la ficha técnica; nunca la tienda ni el precio.</p>
+      <p className="sub">{c.who("production")} lo registra desde su pantalla. Ve el producto, las unidades, el reparto por país y la ficha técnica{SPEC_REQUIRED ? "" : " si la subieron"}; nunca la tienda ni el precio.</p>
       <Reminder c={c} step="production" />
     </>
   ),
