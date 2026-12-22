@@ -262,17 +262,6 @@ export async function listOpenAlerts(): Promise<StoredAlert[]> {
   return (rows ?? []).sort((a, b) => byUrgency(a.data, b.data));
 }
 
-/** Una alerta confirmada por su id, para mostrar qué sigue (null si no existe o no se confirmó). */
-export async function confirmedAlert(id: string): Promise<StoredAlert | null> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-  const { data, error } = await db().from("stock_alerts").select(COLS).eq("id", id).eq("status", "confirmed").maybeSingle();
-  if (error) {
-    if (missingTable(error)) return null;
-    throw error;
-  }
-  return (data as StoredAlert | null) ?? null;
-}
-
 /** Una alerta abierta por su id (null si ya no está abierta). */
 async function openAlert(id: string): Promise<StoredAlert | null> {
   const { data, error } = await db().from("stock_alerts").select(COLS).eq("id", id).eq("status", "open").maybeSingle();

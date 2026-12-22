@@ -2,7 +2,7 @@ import Link from "next/link";
 import { IconDownload, IconPlus, IconSearch } from "@/components/icons";
 import { DeleteRequestForm, LinkDropProduct, RequestForm, RequestStatusSelect } from "@/components/request-forms";
 import { SideSheet } from "@/components/side-sheet";
-import { ConfirmedAlert, LowStockPanel, StockAlertsPanel } from "@/components/stock-alerts-panel";
+import { LowStockPanel, StockAlertsPanel } from "@/components/stock-alerts-panel";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
@@ -17,7 +17,7 @@ import {
 } from "@/lib/store-requests";
 import { listRequestProducts, listRequests, requestCountries, requestFormOptions } from "@/lib/store-requests-data";
 import type { StoredAlert } from "@/lib/stock-alerts";
-import { confirmedAlert, listOpenAlerts } from "@/lib/stock-alerts-data";
+import { listOpenAlerts } from "@/lib/stock-alerts-data";
 import { deleteRequest, saveRequest, setRequestStatus } from "./actions";
 import "../imports/imports.css";
 import "./requests.css";
@@ -62,8 +62,6 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
   ]);
   const alerts = notices.filter((a) => a.urgency !== "low");
   const low = notices.filter((a) => a.urgency === "low");
-  // recién confirmada: se muestra qué sigue (armar el traslado o crear la orden)
-  const justConfirmed = typeof sp.confirmada === "string" ? await confirmedAlert(sp.confirmada).catch(() => null) : null;
   // lo que ya pasó con cada solicitud (órdenes, traslados, llegadas, entrada a Drop): para decir qué le falta
   const [options, evidence] = await Promise.all([
     requestFormOptions(all, newProducts),
@@ -140,12 +138,11 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
         }
       />
 
-      {justConfirmed && <ConfirmedAlert alert={justConfirmed} countryName={countryName} canOrder={can(user, "imports")} />}
       <StockAlertsPanel alerts={alerts} countryName={countryName} />
       <LowStockPanel alerts={low} countryName={countryName} />
 
       <p className="rq-how">
-        El estado de cada solicitud avanza solo cuando pasa lo que pide cada paso: la orden de producción o la importación, la recepción en Guatemala,
+        Abre una solicitud para decidir cómo se atiende y ver en qué va y a quién le toca. Su estado avanza solo cuando pasa lo que pide cada paso: la orden de producción o la importación, la recepción en Guatemala,
         el traslado enviado (con su manifiesto, la foto de la carga y el costo), la llegada que cuenta la bodega y la entrada a Drop. Si lo cambias a mano
         y falta algo, te dice qué falta. Lo que todavía no se puede atender va a <b>En espera</b>, con su motivo.
       </p>
@@ -275,7 +272,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                 {rows.map((r) => (
                   <tr key={r.id}>
                     <td data-slot="id">
-                      <div className="strong">{r.store_name}</div>
+                      <div className="strong"><Link className="rq-open" href={`/requests/${r.id}`}>{r.store_name}</Link></div>
                       {(isProspect(r) || r.request_type !== "product") && (
                         <div className="rq-tags">
                           {isProspect(r) && <span className="pill" data-tone="accent">Cliente potencial</span>}
@@ -324,6 +321,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                       )}
                     </td>
                     <td className="r nowrap">
+                      <Link className="btn btn-sm" href={`/requests/${r.id}`} aria-label={`Abrir la solicitud de ${r.store_name}`}>Abrir</Link>{" "}
                       <SideSheet trigger="Editar" triggerClass="btn btn-ghost btn-sm" title={r.store_name} sub={`Solicitud del ${day(r.requested_at, today)}`}>
                         {form(r)}
                         <div className="section im-recv-photos">

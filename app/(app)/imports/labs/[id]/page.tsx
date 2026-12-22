@@ -14,8 +14,9 @@ import { fmtInt, todayIn } from "@/lib/format";
 import { LAB_DESTINATIONS, labStatus } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
-import { accountCountry, countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, progressText, receptionText, replaceNotice } from "@/lib/production";
-import { docsOf, getOrder, sentForOrder } from "@/lib/production-data";
+import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice } from "@/lib/production";
+import { docsOf, getOrder } from "@/lib/production-data";
+import { orderDestinations } from "@/lib/request-supply-data";
 import { needsEntry } from "@/lib/drop-entry";
 import { orderEntries, type EntryRow } from "@/lib/drop-entry-data";
 import { dayLabel, HUB_COUNTRY } from "@/lib/transfers";
@@ -47,7 +48,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const specs = docsOf(order, "spec");
   const cancelled = order.status === "cancelled";
   const canDeliver = !cancelled && order.has_spec && p.pending > 0;
-  const dests = canDeliver ? deliveryDestinations(order, points, await sentForOrder(order.id)) : [];
+  const dests = canDeliver ? await orderDestinations(order, points) : [];
   const parts = LAB_DESTINATIONS.filter((d) => (order.distribution[d.id] ?? 0) > 0);
   const byCountry = countryAllocation(order.distribution);
   // la cortesía que llega a la bodega de Guatemala se reparte sola: al destino con más unidades (o por igual si empatan)

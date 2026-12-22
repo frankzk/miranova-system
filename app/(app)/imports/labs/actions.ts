@@ -6,7 +6,8 @@ import { authorizeAction } from "@/lib/auth";
 import { todayIn } from "@/lib/format";
 import { cleanLabPurchase, isLabStatus, LAB_DESTINATIONS, labStatus, type LabFields } from "@/lib/lab-purchases";
 import { can } from "@/lib/permissions";
-import { defaultLabPoint, nextOrderCode } from "@/lib/production";
+import { insertLabOrder } from "@/lib/lab-purchases-data";
+import { defaultLabPoint } from "@/lib/production";
 import { advanceRequestsQuietly } from "@/lib/request-flow-data";
 import { db } from "@/lib/supabase";
 import { listPoints, removeTransferFiles } from "@/lib/transfers-data";
@@ -61,26 +62,14 @@ export async function saveLabPurchase(_prev: LabFormState, form: FormData): Prom
     if (error) return fail(`No se pudo guardar: ${error.message}`);
     if (!data?.length) return fail(GONE);
   } else {
-    // una orden nueva lleva su código (OP-2026-001…) y el laboratorio que la produce; si dos se crean a la vez, se reintenta
     const lab = defaultLabPoint(await listPoints().catch(() => []));
-    const year = new Date().getFullYear();
-    let created: string | null = null;
-    let last = "";
-    for (let attempt = 0; attempt < 3 && !created; attempt++) {
-      const { data: codes } = await db().from("lab_purchases").select("code");
-      const code = nextOrderCode(year, ((codes ?? []) as { code: string | null }[]).map((x) => x.code));
-      const { data, error } = await db().from("lab_purchases").insert({ ...row, qty_courtesy: 0, code, lab_point_id: lab?.id ?? null, created_by: auth.user.id, created_at: now, updated_at: now }).select("id").single();
-      if (!error && data) created = (data as { id: string }).id;
-      else if (error && !/duplicate|unique/i.test(error.message)) return fail(`No se pudo guardar: ${error.message}`);
-      else last = error?.message ?? "";
-    }
-    if (!created) return fail(`No se pudo guardar${last ? `: ${last}` : ""}. Inténtalo de nuevo.`);
-    await db().from("lab_events").insert({ purchase_id: created, note: "Orden creada", by_user: auth.user.id, at: now });
+    const created = await insertLabOrder(row, lab?.id ?? null, auth.user.id);
+    if (!created.ok) return fail(created.msg);
     // las solicitudes de ese producto pasan solas a "Solicitado al laboratorio"
     await advanceRequestsQuietly();
     revalidatePath("/imports/labs");
     // a su página: ahí se sube la ficha técnica, que es lo que hace falta para que el laboratorio la vea
-    redirect(`/imports/labs/${created}`);
+    redirect(`/imports/labs/${created.id}`);
   }
   revalidatePath("/imports/labs");
   revalidatePath(`/imports/labs/${id}`);

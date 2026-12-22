@@ -552,6 +552,8 @@ export async function buildTransfer(_prev: TransferFormState, form: FormData): P
   for (const [n, source] of chosen.entries()) {
     const p = pending.find((x) => x.source === source);
     if (!p) return fail("Algo de lo marcado ya no está por enviar. Recarga la página.");
+    // lo que se está juntando en Guatemala no sale por partes; solo Miranova puede decidir que salga antes
+    if (!full && p.waiting) return fail(`${p.product} todavía no puede salir. ${p.waiting.public}.`);
     const kind = (full && field(form, `kind_${source}`)) || p.kind;
     // quien despacha no elige unidades: sale completo lo que falta enviar de ese reparto
     const qty = full ? field(form, `qty_${source}`) : String(p.pending);

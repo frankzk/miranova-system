@@ -12,32 +12,6 @@ import "./stock-alerts.css";
 
 const plural = (n: number, one: string, many: string) => `${fmtInt(n)} ${n === 1 ? one : many}`;
 
-/** Lo que sigue después de confirmar: el traslado ya aparece en "Por enviar" (lo arma quien despacha) y la orden de producción se abre llena. */
-export function ConfirmedAlert({ alert, countryName, canOrder }: { alert: StoredAlert; countryName: (c: string) => string; canOrder: boolean }) {
-  const a = alert.data;
-  const place = countryName(a.country);
-  // "Por agotarse" sin origen marcado: puede ser del laboratorio o importado, se ofrecen los dos caminos
-  const unsure = a.urgency === "low" && !a.originKnown;
-  const lab = `/imports/labs?${new URLSearchParams({ producto: a.name, cantidad: String(a.order), pais: a.country })}#nueva`;
-  return (
-    <div className="sa-next" role="status">
-      <div>
-        <strong>{a.name}</strong> pasó a solicitud de Miranova para {place}.
-        <span className="sub"> Queda en la lista de abajo como «Solicitado por el cliente», a nombre de «{OWN_STORE}».{a.transfer > 0 && ` Las ${fmtInt(a.transfer)} u. que salen de Guatemala ya están en «Por enviar»: quien despacha en Guatemala arma el traslado desde «Mis envíos».`}</span>
-      </div>
-      {canOrder ? (
-        <div className="sa-next-actions">
-          {a.transfer > 0 && <Link className="btn btn-primary btn-sm" href="/imports/transfers?s=enviar">Ver en «Por enviar»</Link>}
-          {a.order > 0 && a.origin === "lab" && <Link className="btn btn-primary btn-sm" href={lab}>Crear la orden de producción</Link>}
-          {a.order > 0 && (a.origin === "import" || unsure) && <Link className={unsure ? "btn btn-sm" : "btn btn-primary btn-sm"} href="/imports">Crear la importación</Link>}
-        </div>
-      ) : (
-        <span className="sub">Quien despacha en Guatemala arma el traslado; quien lleva Compras hace el pedido.</span>
-      )}
-    </div>
-  );
-}
-
 export function StockAlertsPanel({ alerts, countryName }: { alerts: StoredAlert[]; countryName: (c: string) => string }) {
   if (!alerts.length) return null;
   const very = alerts.filter((x) => x.urgency === "very_urgent").length;

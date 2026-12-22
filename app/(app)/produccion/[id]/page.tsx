@@ -8,8 +8,9 @@ import { requireLab } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt } from "@/lib/format";
 import { producesAt } from "@/lib/permissions";
-import { countryAllocation, deliveryDestinations, progressText, receptionText, replaceLines, visibleToLab } from "@/lib/production";
-import { docsOf, getOrder, sentForOrder } from "@/lib/production-data";
+import { countryAllocation, progressText, receptionText, replaceLines, visibleToLab } from "@/lib/production";
+import { docsOf, getOrder } from "@/lib/production-data";
+import { orderDestinations } from "@/lib/request-supply-data";
 import { dayLabel } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import { removeDelivery } from "../actions";
@@ -32,7 +33,7 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
   const points = await listPoints();
   const p = order.progress;
   const specs = docsOf(order, "spec");
-  const dests = p.pending > 0 ? deliveryDestinations(order, points, await sentForOrder(order.id)) : [];
+  const dests = p.pending > 0 ? await orderDestinations(order, points) : [];
   const pointName = (pid: string) => points.find((x) => x.id === pid)?.name ?? "Bodega";
   const byCountry = countryAllocation(order.distribution);
 

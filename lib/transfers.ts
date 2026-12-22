@@ -6,7 +6,8 @@
 import { LAB_DESTINATIONS, labStatus, type Distribution, type LabPurchase } from "./lab-purchases.ts";
 import { isMoneyCurrency, toUsd, type CurrencyRates, type MoneyCurrency } from "./money.ts";
 import { addDays, parseMoney } from "./profit.ts";
-import { norm, requestAllocation, requestItems, requestStatus, TO_SEND_STATUSES, type StoreRequest } from "./store-requests.ts";
+import { claimsByOrder, directByOrder, isDecided, publicWaitingText, supplyKey, unclaimedDistribution, waitingText, type SupplyState } from "./request-supply.ts";
+import { norm, requestLines, requestStatus, TO_SEND_STATUSES, type StoreRequest } from "./store-requests.ts";
 import { isWarehouse, type Warehouse } from "./warehouses.ts";
 
 export const TRANSFER_STATUSES = [
@@ -530,6 +531,13 @@ export type PendingRow = {
   /** Estado de la solicitud o de la compra ("Solicitado", "En tránsito"…). */
   state: string;
   date: string;
+  /** Se junta en la bodega de Guatemala y sale de ahí, sea importado o maquilado. */
+  from_hub?: boolean;
+  /**
+   * Por qué todavía no puede salir: falta juntar todo en Guatemala. `public` es para quien lo despacha (un externo).
+   * Sin esto, ya se puede enviar.
+   */
+  waiting?: { text: string; public: string } | null;
 };
 
 export const requestSource = (requestId: string, product: string, country: string) => `req:${requestId}:${norm(product)}:${country}`;
@@ -540,10 +548,13 @@ export const requestSource = (requestId: string, product: string, country: strin
  */
 export const publicPendingFrom = (r: Pick<PendingRow, "source" | "from">) => (r.source.startsWith("req:") ? "Solicitud" : r.from.split(" · ")[0]);
 
-/** Los repartos que salen de estas bodegas de origen (según de dónde sale cada clase de producto a cada país). */
+/** De qué bodega sale un reparto: lo que se junta en Guatemala, de esa bodega; lo demás, según su clase y su país. */
+export const pendingOrigin = (p: Pick<PendingRow, "kind" | "country" | "from_hub">, points: readonly TransferPoint[]) => defaultOrigin(points, p.from_hub ? "import" : p.kind, p.country);
+
+/** Los repartos que salen de estas bodegas de origen. */
 export function pendingFromOrigins(pending: readonly PendingRow[], points: readonly TransferPoint[], originIds: readonly string[]): PendingRow[] {
   return pending.filter((p) => {
-    const origin = defaultOrigin(points, p.kind, p.country);
+    const origin = pendingOrigin(p, points);
     return !!origin && originIds.includes(origin.id);
   });
 }
@@ -560,6 +571,9 @@ export const labName = (name: string | null | undefined) => {
  * Laboratorios (por cuenta, que tiene su bodega), menos lo que ya salió en traslados no cancelados con esa misma
  * clave, sin lo que se dio por enviado. Lo repartido a Guatemala ya está ahí: no cuenta. `courtesy`: por orden,
  * la cortesía que le toca a cada cuenta (lib/production.ts courtesySplit); se suma a lo repartido.
+ *
+ * `supply`: los productos con «Cómo se atiende» decidido (lib/request-supply.ts). Lo que su orden produce para una
+ * solicitud se envía por la solicitud y no otra vez por la orden, y no sale hasta que todo esté junto en Guatemala.
  */
 export function pendingToSend(input: {
   requests: readonly StoreRequest[];
@@ -569,49 +583,55 @@ export function pendingToSend(input: {
   sent: ReadonlyMap<string, number>;
   settled: ReadonlySet<string>;
   courtesy?: ReadonlyMap<string, Distribution>;
+  supply?: ReadonlyMap<string, SupplyState>;
 }): PendingRow[] {
   const out: PendingRow[] = [];
-  const add = (row: Omit<PendingRow, "sent" | "pending">) => {
+  const add = (row: Omit<PendingRow, "sent" | "pending">, already = 0) => {
     if (input.settled.has(row.source)) return;
-    const sent = input.sent.get(row.source) ?? 0;
+    const sent = (input.sent.get(row.source) ?? 0) + already;
     if (row.allocated - sent > 0) out.push({ ...row, sent, pending: row.allocated - sent });
   };
   for (const r of input.requests) {
     // ya salió hacia el destino (o terminó, o se descartó): no queda nada por enviar
     if (!(TO_SEND_STATUSES as readonly string[]).includes(r.status)) continue;
     // el mismo producto escrito dos veces en una solicitud se suma (como en Lo más pedido)
-    const merged = new Map<string, { product: string; byCountry: Record<string, number> }>();
-    for (const it of requestItems(r)) {
-      const k = norm(it.product);
-      const m = merged.get(k) ?? { product: it.product, byCountry: {} };
-      for (const [c, n] of Object.entries(requestAllocation(it, r.countries))) m.byCountry[c] = (m.byCountry[c] ?? 0) + n;
-      merged.set(k, m);
-    }
-    for (const m of merged.values()) {
+    for (const m of requestLines(r)) {
       for (const [country, qty] of Object.entries(m.byCountry)) {
         if (country === HUB_COUNTRY || !(qty > 0)) continue;
+        const st = input.supply?.get(supplyKey(r.id, m.product));
+        const wait = st ? waitingText(st) : null;
         add({
-          source: requestSource(r.id, m.product, country), kind: "import", product: m.product, country, dest_id: null, allocated: qty,
+          source: requestSource(r.id, m.product, country), kind: st?.mode === "lab" ? "maquila" : "import", product: m.product, country, dest_id: null, allocated: qty,
           from: `Solicitud de ${r.store_name}`, state: requestStatus(r.status).label, date: r.requested_at,
-        });
+          ...(st ? { from_hub: true, waiting: wait ? { text: wait, public: publicWaitingText(st) ?? wait } : null } : {}),
+        }, isDecided(st) ? st.direct[country] ?? 0 : 0);
       }
     }
   }
   const validAccount = new Set<string>(LAB_DESTINATIONS.map((d) => d.id));
+  // lo que ya es de una solicitud se envía por ella: no se cuenta otra vez en el reparto de su orden
+  const claims = claimsByOrder(input.supply?.values() ?? []);
+  const direct = directByOrder(input.supply?.values() ?? []);
   for (const l of input.labs) {
     // una orden cancelada no deja nada por enviar
     if (l.status === "cancelled") continue;
     const gift = input.courtesy?.get(l.id) ?? {};
-    for (const [account, qty] of Object.entries(l.distribution ?? {})) {
-      if (!validAccount.has(account) || !(Number(qty) > 0)) continue;
+    const own = unclaimedDistribution(l.distribution ?? {}, claims.get(l.id));
+    // de lo que el laboratorio mandó directo, lo de una solicitud ya se le contó a ella
+    const directLeft = { ...direct.get(l.id) };
+    for (const [account, qty] of Object.entries(own)) {
+      const extra = Number(gift[account as keyof Distribution] ?? 0);
+      if (!validAccount.has(account) || !(Number(qty) + extra > 0)) continue;
       const point = input.points.find((p) => p.active && p.is_destination && p.accounts.includes(account));
       if (!point || point.country === HUB_COUNTRY) continue;
+      const theirs = Math.min(directLeft[point.country] ?? 0, input.sent.get(labSource(l.id, account)) ?? 0);
+      if (theirs) directLeft[point.country] -= theirs;
       add({
         source: labSource(l.id, account), kind: "maquila", product: l.product, country: point.country, dest_id: point.id,
-        allocated: Number(qty) + Number(gift[account as keyof Distribution] ?? 0),
+        allocated: Number(qty) + extra,
         from: `${labName(l.lab_name)} · para ${LAB_DESTINATIONS.find((d) => d.id === account)?.label ?? account}`,
         state: labStatus(l.status).label, date: l.requested_at,
-      });
+      }, -theirs);
     }
   }
   return out.sort((a, b) => a.country.localeCompare(b.country) || a.date.localeCompare(b.date) || a.product.localeCompare(b.product, "es"));

@@ -585,14 +585,15 @@ export function BuildTransferForm({ action, country, countryName, rows, points }
   const [state, run] = useActionState(action, null);
   const dests = useMemo(() => points.filter((p) => p.active && p.is_destination && p.country === country).sort((a, b) => a.position - b.position), [points, country]);
   const origins = points.filter((p) => p.active && p.is_origin);
-  const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(rows.map((r) => [r.source, true])));
+  // lo que todavía se está juntando en Guatemala no va marcado: sale cuando esté completo
+  const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(rows.map((r) => [r.source, !r.waiting])));
   const [kinds, setKinds] = useState<Record<string, ItemKind>>(() => Object.fromEntries(rows.map((r) => [r.source, r.kind])));
   const [destOf, setDestOf] = useState<Record<string, string>>(() =>
     Object.fromEntries(rows.map((r) => [r.source, r.dest_id ?? defaultDest(points, country, r.kind)?.id ?? ""])),
   );
   // origen propuesto: si todo lo marcado es maquilado (y no va a El Salvador), Moi; si no, Bodega Drop Guatemala
   const chosen = rows.filter((r) => on[r.source]);
-  const allMaquila = chosen.length > 0 && chosen.every((r) => kinds[r.source] === "maquila");
+  const allMaquila = chosen.length > 0 && chosen.every((r) => kinds[r.source] === "maquila" && !r.from_hub);
   const suggested = defaultOrigin(points, allMaquila ? "maquila" : "import", country)?.id ?? origins[0]?.id ?? "";
   const [origin, setOrigin] = useState<string | null>(null);
   useCloseOnOk(state);
@@ -620,7 +621,7 @@ export function BuildTransferForm({ action, country, countryName, rows, points }
             <li key={r.source} data-off={!on[r.source] || undefined}>
               <label className="tr-build-check">
                 <input type="checkbox" name="source" value={r.source} checked={on[r.source]} onChange={(e) => setOn((cur) => ({ ...cur, [r.source]: e.target.checked }))} />
-                <span><b>{r.product}</b><span>{r.from} · faltan {r.pending.toLocaleString("en-US")}</span></span>
+                <span><b>{r.product}</b><span>{r.from} · faltan {r.pending.toLocaleString("en-US")}</span>{r.waiting && <span className="tr-waiting">{r.waiting.text}</span>}</span>
               </label>
               <div className="tr-build-fields">
                 <label className="field">

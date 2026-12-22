@@ -241,9 +241,10 @@ export type DeliveryDest = {
 /**
  * Destinos de una entrega: siempre la bodega de Guatemala y, si el reparto tiene unidades para una bodega de
  * Honduras a la que todavía le faltan, esa bodega directo con Raulito. `sent`: unidades ya enviadas por clave de
- * reparto (lib/transfers.ts sentBySource), para no mandar de más.
+ * reparto (lib/transfers.ts sentBySource), para no mandar de más. `held`: por cuenta, lo que tiene que pasar por la
+ * bodega de Guatemala (se junta allá con lo que ya había para una solicitud) o ya salió de allá: no va directo.
  */
-export function deliveryDestinations(order: Pick<LabPurchase, "id" | "distribution" | "lab_point_id">, points: readonly TransferPoint[], sent: ReadonlyMap<string, number>): DeliveryDest[] {
+export function deliveryDestinations(order: Pick<LabPurchase, "id" | "distribution" | "lab_point_id">, points: readonly TransferPoint[], sent: ReadonlyMap<string, number>, held: Distribution = {}): DeliveryDest[] {
   const out: DeliveryDest[] = [];
   const hub = hubPoint(points);
   if (hub && hub.id !== order.lab_point_id) out.push({ point_id: hub.id, name: hub.name, country: hub.country, direct: false, account: null, left: null });
@@ -252,7 +253,7 @@ export function deliveryDestinations(order: Pick<LabPurchase, "id" | "distributi
     if (!allocated || !DIRECT_COUNTRIES.includes(accountCountry(d.id))) continue;
     const point = points.find((p) => p.active && p.is_destination && p.accounts.includes(d.id));
     if (!point || point.id === order.lab_point_id) continue;
-    const left = allocated - (sent.get(`lab:${order.id}:${d.id}`) ?? 0);
+    const left = allocated - (sent.get(`lab:${order.id}:${d.id}`) ?? 0) - (held[d.id] ?? 0);
     if (left > 0) out.push({ point_id: point.id, name: point.name, country: point.country, direct: true, account: d.id, left });
   }
   return out;

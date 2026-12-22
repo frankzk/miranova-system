@@ -153,3 +153,7 @@
 .rq-drop-result .sub { font-size: var(--t-xs); color: var(--ink-3); }
 .rq-linked-now .grow, .rq-drop-result .grow { flex: 1; min-width: 0; }
 .rq-drop-result .strong { font-weight: 550; font-size: var(--t-sm); }
+
+/* cada solicitud abre su página, de inicio a fin */
+.rq-open { color: var(--accent-ink); }
+.rq-open:hover { text-decoration: underline; text-underline-offset: 3px; }

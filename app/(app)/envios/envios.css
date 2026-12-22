@@ -83,3 +83,10 @@
   .ev-line-actions { width: 100%; }
   .ev-page .tr-cost-form > .btn, .ev-page .im-form > .btn, .ev-page .tr-cost-doc .im-file { width: 100%; justify-self: stretch; }
 }
+
+/* lo que todavía se está juntando en la bodega: se ve, no se arma */
+.ev-wait-note { padding: 12px 16px; font-size: var(--t-sm); color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.ev-waiting { list-style: none; margin: 0; padding: 0; }
+.ev-waiting li { display: flex; flex-wrap: wrap; gap: 2px 16px; justify-content: space-between; padding: 11px 16px; }
+.ev-waiting li + li { border-top: 1px solid var(--line); }
+.ev-reason { font-size: var(--t-sm); color: var(--ink-3); }

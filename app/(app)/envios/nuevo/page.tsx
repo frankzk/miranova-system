@@ -16,8 +16,8 @@ export default async function NewDispatchPage({ searchParams }: { searchParams: 
   const [user, { c, o }] = await Promise.all([requireDispatch(), searchParams]);
   const { pending } = await dispatchBoard(user.point_ids);
   const group = pending.find((g) => g.country === (c ?? "").toUpperCase() && (!o || g.origin_id === o));
-  // nada por enviar a ese país (o ya lo armó otra persona): de vuelta a la lista
-  if (!group) redirect("/envios");
+  // nada que ya pueda salir a ese país (o ya lo armó otra persona): de vuelta a la lista
+  if (!group?.rows.length) redirect("/envios");
   const country = countryByCode(group.country)?.name ?? group.country;
 
   return (

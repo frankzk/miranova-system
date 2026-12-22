@@ -108,10 +108,13 @@ export async function saveRequest(_prev: RequestFormState, form: FormData): Prom
       await db().from("store_requests").delete().eq("id", newId);
       return fail(`No se pudieron guardar los productos: ${insErr.message}`);
     }
+    revalidatePath("/requests");
+    // a su página: ahí se decide cómo se atiende
+    redirect(`/requests/${newId}`);
   }
   revalidatePath("/requests");
-  const n = c.row.items.length;
-  return { ok: true, msg: id ? "Guardado." : `Solicitud de ${c.row.store_name} guardada${n > 1 ? ` (${n} productos)` : ""}.` };
+  revalidatePath(`/requests/${id}`);
+  return { ok: true, msg: "Guardado." };
 }
 
 /**
@@ -167,6 +170,7 @@ export async function deleteRequest(_prev: RequestFormState, form: FormData): Pr
   const { error } = await db().from("store_requests").delete().eq("id", id);
   if (error) return fail(`No se pudo borrar: ${error.message}`);
   revalidatePath("/requests");
+  if (field(form, "back")) redirect("/requests");
   return { ok: true, msg: "Solicitud borrada." };
 }
 
@@ -298,8 +302,8 @@ export async function confirmStockAlert(_prev: RequestFormState, form: FormData)
   if ("error" in r) return fail(r.error);
   revalidatePath("/requests");
   revalidatePath("/imports/transfers");
-  // la página muestra qué sigue: armar el traslado o crear la orden, ya llenos
-  redirect(`/requests?confirmada=${id}`);
+  // a la página de la solicitud: ahí se decide cómo se atiende, con lo que propuso la alerta ya lleno
+  redirect(`/requests/${r.request_id}`);
 }
 
 /** Descartar una alerta con su motivo: no vuelve hasta que el producto reciba inventario. */

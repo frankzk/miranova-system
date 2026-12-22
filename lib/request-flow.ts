@@ -4,7 +4,8 @@
 // y la entrada a Drop). Con eso mismo las solicitudes avanzan solas. Sin base de datos ni Next: sirve en
 // servidor, cliente y pruebas.
 
-import { norm, requestAllocation, requestItems, type RequestStatus, type StoreRequest } from "./store-requests.ts";
+import { isDecided, supplyKey, type SupplyState } from "./request-supply.ts";
+import { norm, requestLines, type RequestStatus, type StoreRequest } from "./store-requests.ts";
 
 /** País donde llega lo importado y se fabrica lo maquilado (lib/transfers.ts HUB_COUNTRY). */
 const HUB = "GT";
@@ -39,6 +40,10 @@ export type FlowShipment = {
   stage: "ordered" | "preparing" | "transit" | "arrived" | "entered";
   /** Día en que se movió por última vez (YYYY-MM-DD): lo anterior a la solicitud no cuenta para ella. */
   date: string | null;
+  /** La orden de producción o la importación de donde sale (también en un traslado directo del laboratorio). */
+  ref?: string | null;
+  /** Unidades buenas que contó la bodega (null: todavía no cuenta). */
+  good?: number | null;
 };
 
 /** Un producto de la solicitud para un país, con lo que ya tiene cubierto. */
@@ -50,12 +55,18 @@ export type FlowLeg = {
   shipped: number;
   arrived: number;
   entered: number;
+  /** De lo que ya llegó, las unidades buenas que contó la bodega (sin lo que faltó o llegó dañado). */
+  good: number;
+  /** Los traslados que ya salieron con lo suyo ("TR-2026-021"). */
+  codes: string[];
   /** Traslados armados sin enviar que la cubrirían ("TR-2026-021"). */
   preparing: string[];
   /** En camino, falta que la bodega registre su llegada ("TR-2026-021 → Bodega Alex El Salvador"). */
   waiting_arrival: string[];
   /** Contado por la bodega, falta ingresarlo en Drop. */
   waiting_entry: string[];
+  /** Desde cuándo se espera lo que sigue (YYYY-MM-DD): lo más viejo que va en camino o que falta ingresar en Drop. */
+  waiting_since: string | null;
 };
 
 export type RequestEvidence = {
@@ -64,7 +75,7 @@ export type RequestEvidence = {
   unallocated: number;
   /** Órdenes de producción o importaciones con alguno de sus productos ("OP-2026-001"). */
   ordered: string[];
-  /** La bodega de Guatemala ya recibió alguno de sus productos. */
+  /** Ya está en Guatemala lo que hace falta (con «Cómo se atiende» decidido: todo junto). */
   hub_received: boolean;
 };
 
@@ -91,38 +102,75 @@ const moved = (s: FlowShipment) => s.stage === "transit" || s.stage === "arrived
  * La prueba de cada solicitud. Lo que salió en un traslado armado desde "Por enviar" es de su solicitud (clave
  * exacta); lo demás se reparte por nombre de producto y país, de la solicitud más vieja a la más nueva, sin
  * contar dos veces la misma unidad y sin usar lo que se movió antes de que existiera la solicitud.
+ *
+ * `supply`: los productos que ya tienen decidido cómo se atienden (lib/request-supply.ts). Para esos, lo pedido y
+ * lo recibido en Guatemala sale de su orden o su importación, no del parecido del nombre.
  */
-export function flowEvidence(requests: readonly StoreRequest[], shipments: readonly FlowShipment[]): Map<string, RequestEvidence> {
+export function flowEvidence(requests: readonly StoreRequest[], shipments: readonly FlowShipment[], supply: ReadonlyMap<string, SupplyState> = new Map()): Map<string, RequestEvidence> {
   const out = new Map<string, RequestEvidence>();
   // lo que queda sin asignar de cada movimiento que no es de una solicitud en particular
   const left = shipments.map((s) => (s.source?.startsWith("req:") ? 0 : s.units));
+  // lo de una orden o una importación que ya es de una solicitud no lo puede tomar otra por el nombre; lo que el
+  // laboratorio mandó directo a otro país queda apartado para la suya
+  const direct = new Map<string, { shipment: FlowShipment; units: number }[]>();
+  for (const [key, st] of supply) {
+    const ref = st.link.lab_purchase_id ?? st.link.import_id;
+    if (st.cancelled || !ref) continue;
+    const reserve = (units: number, of: (s: FlowShipment) => boolean, take?: (shipment: FlowShipment, units: number) => void) => {
+      shipments.forEach((s, i) => {
+        const n = Math.min(left[i], units);
+        if (n <= 0 || s.ref !== ref || !of(s)) return;
+        left[i] -= n;
+        units -= n;
+        take?.(s, n);
+      });
+    };
+    reserve(st.needed, (s) => s.kind !== "transfer");
+    for (const [country, units] of Object.entries(st.direct)) {
+      const k = `${key}|${country}`;
+      reserve(units, (s) => s.kind === "transfer" && s.country === country && moved(s), (shipment, n) => direct.set(k, [...(direct.get(k) ?? []), { shipment, units: n }]));
+    }
+  }
   const order = [...requests].filter((r) => r.status !== "dropped" && r.status !== "on_hold")
     .sort((a, b) => a.requested_at.localeCompare(b.requested_at) || a.created_at.localeCompare(b.created_at));
   for (const r of order) {
-    const merged = new Map<string, { product: string; qty: number; byCountry: Record<string, number> }>();
-    for (const it of requestItems(r)) {
-      const k = norm(it.product);
-      const m = merged.get(k) ?? { product: it.product, qty: 0, byCountry: {} };
-      m.qty += it.quantity;
-      for (const [c, n] of Object.entries(requestAllocation(it, r.countries))) m.byCountry[c] = (m.byCountry[c] ?? 0) + n;
-      merged.set(k, m);
-    }
     const legs: FlowLeg[] = [];
     let unallocated = 0;
     const ordered = new Set<string>();
-    let hub_received = false;
-    for (const m of merged.values()) {
-      unallocated += Math.max(0, m.qty - Object.values(m.byCountry).reduce((a, b) => a + b, 0));
-      // lo pedido y lo recibido en Guatemala: basta con que exista algo de ese producto que no sea anterior a la solicitud
-      for (const s of shipments) {
-        if (s.kind === "transfer" || !sameProduct(m.product, s.product)) continue;
-        if (s.stage !== "ordered" && s.date && s.date < r.requested_at) continue;
-        ordered.add(s.code.split(" · ")[0]);
-        if (s.country === HUB && (s.stage === "arrived" || s.stage === "entered")) hub_received = true;
+    const hub: { decided: boolean; ok: boolean }[] = [];
+    for (const m of requestLines(r)) {
+      unallocated += Math.max(0, m.quantity - Object.values(m.byCountry).reduce((a, b) => a + b, 0));
+      const st = supply.get(supplyKey(r.id, m.product));
+      const own = isDecided(st) ? st : null;
+      if (own) {
+        if (own.code) ordered.add(own.code);
+        hub.push({ decided: true, ok: own.ready });
+      } else {
+        // lo pedido y lo recibido en Guatemala: basta con que exista algo de ese producto que no sea anterior a la solicitud
+        let ok = false;
+        for (const s of shipments) {
+          if (s.kind === "transfer" || !sameProduct(m.product, s.product)) continue;
+          if (s.stage !== "ordered" && s.date && s.date < r.requested_at) continue;
+          ordered.add(s.code.split(" · ")[0]);
+          if (s.country === HUB && (s.stage === "arrived" || s.stage === "entered")) ok = true;
+        }
+        hub.push({ decided: false, ok });
       }
       for (const [country, allocated] of Object.entries(m.byCountry)) {
         if (!(allocated > 0)) continue;
-        const leg: FlowLeg = { product: m.product, country, allocated, shipped: 0, arrived: 0, entered: 0, preparing: [], waiting_arrival: [], waiting_entry: [] };
+        const leg: FlowLeg = { product: m.product, country, allocated, shipped: 0, arrived: 0, entered: 0, good: 0, codes: [], preparing: [], waiting_arrival: [], waiting_entry: [], waiting_since: null };
+        // lo de Guatemala no viaja: lo que ya había más lo que va llegando de su orden o su importación
+        if (own && country === HUB) {
+          const had = own.fromHub[HUB] ?? 0, made = own.made[HUB] ?? 0;
+          leg.arrived = leg.shipped = leg.good = had + Math.min(made, own.received);
+          leg.entered = had + Math.min(made, own.entered);
+          if (leg.entered < leg.arrived) {
+            if (own.code) leg.waiting_entry.push(`${own.code} → la bodega de Guatemala`);
+            leg.waiting_since = own.received_on;
+          }
+          legs.push(leg);
+          continue;
+        }
         const key = sourceOf(r.id, m.product, country);
         let need = allocated;
         const take = (s: FlowShipment, units: number) => {
@@ -134,10 +182,13 @@ export function flowEvidence(requests: readonly StoreRequest[], shipments: reado
           }
           if (!moved(s)) return;
           leg.shipped += units;
+          if (!leg.codes.includes(s.code)) leg.codes.push(s.code);
+          if (s.stage !== "transit") leg.good += s.good == null ? units : Math.max(0, units - Math.max(0, s.units - s.good));
           if (s.stage === "transit" && !leg.waiting_arrival.includes(label)) leg.waiting_arrival.push(label);
           if (s.stage === "arrived" || s.stage === "entered") leg.arrived += units;
           if (s.stage === "arrived" && !leg.waiting_entry.includes(label)) leg.waiting_entry.push(label);
           if (s.stage === "entered") leg.entered += units;
+          else if (s.date && (!leg.waiting_since || s.date < leg.waiting_since)) leg.waiting_since = s.date;
         };
         // primero lo que es suyo (armado desde "Por enviar" con su clave)
         shipments.forEach((s) => {
@@ -145,8 +196,14 @@ export function flowEvidence(requests: readonly StoreRequest[], shipments: reado
           take(s, s.units);
           if (moved(s)) need -= s.units;
         });
-        // después, lo que se movió de ese producto a ese país sin ser de otra solicitud
+        for (const d of direct.get(`${supplyKey(r.id, m.product)}|${country}`) ?? []) {
+          take(d.shipment, d.units);
+          need -= d.units;
+        }
+        // después, lo que se movió de ese producto a ese país sin ser de otra solicitud (lo que sale por el reparto de
+        // una orden no es de una solicitud que ya tiene decidido de dónde sale lo suyo)
         shipments.forEach((s, i) => {
+          if (own && s.source?.startsWith("lab:")) return;
           if (need <= 0 || left[i] <= 0 || s.stage === "ordered" || s.country !== country || !sameProduct(m.product, s.product)) return;
           if (s.date && s.date < r.requested_at) return;
           const units = Math.min(left[i], need);
@@ -159,6 +216,8 @@ export function flowEvidence(requests: readonly StoreRequest[], shipments: reado
         legs.push(leg);
       }
     }
+    // con algo decidido, tiene que estar todo junto; si nada está decidido, basta con que haya llegado algo de lo suyo
+    const hub_received = hub.some((h) => h.decided) ? hub.every((h) => h.ok) : hub.some((h) => h.ok);
     out.set(r.id, { legs, unallocated, ordered: [...ordered], hub_received });
   }
   return out;
@@ -199,7 +258,7 @@ export function statusBlock(status: RequestStatus, e: RequestEvidence, countryNa
   const m = missingFor(status, e);
   if (!m) return null;
   switch (m.kind) {
-    case "order": return "Todavía no hay una orden de producción ni una importación con este producto. Créala en Compras y el estado cambia solo.";
+    case "order": return "Todavía no hay una orden de producción ni una importación para esta solicitud. Ábrela y elige cómo se atiende: el estado cambia solo.";
     case "hub": return "La bodega de Guatemala todavía no registra que recibió este producto (de una entrega del laboratorio o de una importación).";
     case "allocate": return "Primero reparte las unidades por país («Editar reparto»).";
     case "empty": return "La solicitud no tiene unidades para ningún país.";
@@ -228,7 +287,7 @@ function briefBlock(m: Missing, countryName: (c: string) => string): string {
   };
   const codes = (labels: string[]) => list(labels.map((x) => x.split(" → ")[0]).filter((x, i, all) => all.indexOf(x) === i));
   switch (m.kind) {
-    case "order": return "Falta la orden de producción o la importación.";
+    case "order": return "Falta decidir cómo se atiende.";
     case "hub": return "Falta que la bodega de Guatemala lo reciba.";
     case "allocate": return "Falta repartir las unidades por país («Editar reparto»).";
     case "empty": return "Sin unidades para ningún país.";

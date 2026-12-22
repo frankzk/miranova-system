@@ -291,6 +291,21 @@ export function matchesRequest(
 export const requestItems = (r: Pick<StoreRequest, "product" | "quantity"> & { items?: RequestItem[] }): RequestItem[] =>
   r.items?.length ? r.items : [{ product: r.product, quantity: r.quantity }];
 
+export type RequestLine = { product: string; quantity: number; byCountry: Record<string, number> };
+
+/** Los productos de una solicitud con su reparto por país; el mismo producto escrito dos veces se suma. */
+export function requestLines(r: Pick<StoreRequest, "product" | "quantity" | "countries"> & { items?: RequestItem[] }): RequestLine[] {
+  const merged = new Map<string, RequestLine>();
+  for (const it of requestItems(r)) {
+    const k = norm(it.product);
+    const m = merged.get(k) ?? { product: it.product, quantity: 0, byCountry: {} };
+    m.quantity += it.quantity;
+    for (const [c, n] of Object.entries(requestAllocation(it, r.countries))) m.byCountry[c] = (m.byCountry[c] ?? 0) + n;
+    merged.set(k, m);
+  }
+  return [...merged.values()];
+}
+
 /** Abierta y con la fecha de llegada ya pasada. */
 export const isOverdue = (r: Pick<StoreRequest, "status" | "arrival_at">, today: string) =>
   !!r.arrival_at && r.arrival_at < today && (OPEN_STATUSES as readonly string[]).includes(r.status);

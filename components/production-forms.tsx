@@ -41,6 +41,17 @@ async function uploadSpec(orderId: string, file: File): Promise<{ ok: true; path
 
 // ─── Compras: ficha técnica ───
 
+/** Sube la ficha técnica de una orden y la guarda. Sirve también al crear la orden desde una solicitud. */
+export async function sendSpec(orderId: string, file: File): Promise<{ ok: boolean; msg: string }> {
+  const up = await uploadSpec(orderId, file);
+  if (!up.ok) return up;
+  const form = new FormData();
+  form.set("id", orderId);
+  form.set("doc_path", up.path);
+  form.set("doc_name", file.name);
+  return (await saveSpec(null, form).catch(() => null)) ?? { ok: false, msg: "No se pudo guardar. Inténtalo de nuevo." };
+}
+
 /** Subir la ficha técnica de una orden (PDF, foto o Excel). Se guarda al elegir el archivo. */
 export function SpecUpload({ orderId, first }: { orderId: string; first: boolean }) {
   const router = useRouter();
@@ -49,19 +60,10 @@ export function SpecUpload({ orderId, first }: { orderId: string; first: boolean
   async function send(file: File) {
     setBusy(true);
     setMsg(null);
-    const up = await uploadSpec(orderId, file);
-    if (!up.ok) {
-      setBusy(false);
-      return setMsg(up);
-    }
-    const form = new FormData();
-    form.set("id", orderId);
-    form.set("doc_path", up.path);
-    form.set("doc_name", file.name);
-    const r = await saveSpec(null, form).catch(() => ({ ok: false, msg: "No se pudo guardar. Inténtalo de nuevo." }));
+    const r = await sendSpec(orderId, file);
     setBusy(false);
     setMsg(r);
-    if (r?.ok) router.refresh();
+    if (r.ok) router.refresh();
   }
   return (
     <div className="im-docup">
