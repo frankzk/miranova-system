@@ -205,7 +205,7 @@ export const transferTools: McpTool[] = [
   {
     name: "por_enviar",
     title: "Por enviar",
-    description: "Lo que falta mandar a cada país según lo repartido en Solicitudes y Laboratorios, menos lo que ya salió en traslados.",
+    description: "Lo que falta mandar a cada país según lo repartido en las solicitudes y las órdenes de producción, menos lo que ya salió en traslados.",
     inputSchema: { type: "object", properties: { pais: { type: "string", enum: COUNTRY_ENUM, description: "Solo este país (opcional)." } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (args) => {

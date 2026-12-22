@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CheckEntriesButton } from "@/components/drop-entry-forms";
 import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { RemoveButton } from "@/components/import-forms";
-import { ImportsSubnav } from "@/components/imports-subnav";
+import { SupplyNav, supplyTitle } from "@/components/supply-nav";
 import { PageHead } from "@/components/ui";
 import { requireAnyPermission } from "@/lib/auth";
 import { agoText, awaitsEntry, diffText, DROP_ENTRY_HOURS, entryOverdue, needsEntry } from "@/lib/drop-entry";
@@ -54,7 +54,7 @@ export default async function EntryPage() {
   return (
     <div className="page im-page tr-page de-page">
       <PageHead
-        title="Entrada a Drop"
+        title={supplyTitle(user, "Entrada a Drop")}
         sub={<>
           {total ? <>{fmtInt(total)} {total === 1 ? "recepción" : "recepciones"} por ingresar · {fmtInt(units)} u.</> : "Nada por ingresar"}
           {late > 0 && <> · <span className="im-alert-text">{late} con más de {DROP_ENTRY_HOURS} horas</span></>}
@@ -62,7 +62,7 @@ export default async function EntryPage() {
         </>}
         actions={edit && <CheckEntriesButton action={checkDropEntries} />}
       />
-      <ImportsSubnav money={can(user, "money")} views={views} />
+      <SupplyNav user={user} />
 
       <p className="de-how">
         Cuando una bodega registra su conteo, ingresa esas unidades buenas en Drop del país. El panel lee Drop cada 10 minutos y marca sola

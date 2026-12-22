@@ -252,16 +252,16 @@ test("avisos: correo al pasar a muy urgente y repetición a las 24 horas sin res
   assert.deepEqual(due.remind.map((a) => a.id), ["avisada-ayer", "repetida-ayer"]);
 });
 
-test("el correo de las muy urgentes dice qué hacer, enlaza a Solicitudes y trae el texto para WhatsApp", () => {
+test("el correo de las muy urgentes dice qué hacer, enlaza a las alertas y trae el texto para WhatsApp", () => {
   const a = stockAlert(input(25, 200, { country: "HN", stores: 2, storeNames: ["DC", "Valenza <hn>"] }), 0, TODAY)!;
   const mail = urgentAlertEmail([a], "new", "https://panel.example/", () => "Honduras");
   assert.equal(mail.subject, "Inventario muy urgente · Gotas de magnesio (Honduras)");
-  assert.match(mail.html, /href="https:\/\/panel\.example\/requests"/);
+  assert.match(mail.html, /href="https:\/\/panel\.example\/requests\?v=alertas"/);
   assert.match(mail.html, /Qué hacer: pedir al laboratorio 1,580 u\./);
   // los nombres de tiendas van escapados
   assert.match(mail.html, /Valenza &lt;hn&gt;/);
   assert.match(mail.text, /🔴 MUY URGENTE · Honduras/);
-  assert.match(mail.text, /Confirmar o descartar: https:\/\/panel\.example\/requests$/);
+  assert.match(mail.text, /Confirmar o descartar: https:\/\/panel\.example\/requests\?v=alertas$/);
   const again = urgentAlertEmail([a, a], "reminder", "https://panel.example");
   assert.equal(again.subject, "Sigue sin respuesta · inventario muy urgente · 2 productos");
   assert.match(again.html, /más de 24 horas abiertas/);

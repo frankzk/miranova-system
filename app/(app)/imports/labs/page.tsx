@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { IconDownload, IconPlus, IconSearch } from "@/components/icons";
-import { ImportsSubnav } from "@/components/imports-subnav";
+import { CoveredRequests } from "@/components/covered-requests";
+import { SupplyNav, supplyTitle } from "@/components/supply-nav";
 import { DeleteLabForm, LabForm, LabStatusSelect } from "@/components/lab-forms";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
@@ -8,7 +9,8 @@ import { requirePermission } from "@/lib/auth";
 import { fmtInt, todayIn } from "@/lib/format";
 import { inLabView, LAB_DESTINATIONS, LAB_VIEWS, labTotals, matchesLab } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
-import { can, comprasViews } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
+import { coveredRequests, type Share } from "@/lib/request-page-data";
 import { progressText } from "@/lib/production";
 import { listOrders } from "@/lib/production-data";
 import { listProducts } from "@/lib/queries";
@@ -17,7 +19,7 @@ import "../imports.css";
 import "../../requests/requests.css";
 import "./labs.css";
 
-export const metadata = { title: "Laboratorios" };
+export const metadata = { title: "Producción" };
 
 type SP = Record<string, string | string[] | undefined>;
 const one = (sp: SP, k: string) => {
@@ -33,12 +35,13 @@ const day = (ymd: string, today: string) =>
 const money2 = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default async function LabsPage({ searchParams }: { searchParams: Promise<SP> }) {
-  const [user, all, fx, catalog, sp] = await Promise.all([
+  const [user, all, fx, catalog, sp, covered] = await Promise.all([
     requirePermission("imports"),
     listOrders(),
     defaultGtqRate().catch(() => 7.75),
     listProducts().catch((e) => (console.error("laboratorios: productos", e), [])),
     searchParams,
+    coveredRequests().catch((e) => (console.error("producción: solicitudes que cubre", e), new Map<string, Share[]>())),
   ]);
   const money = can(user, "money");
   const today = todayIn();
@@ -66,7 +69,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
   return (
     <div className="page im-page lab-page">
       <PageHead
-        title="Laboratorios"
+        title={supplyTitle(user, "Producción")}
         sub={<>
           {fmtInt(active.length)} en curso
           {active.length > 0 && <> · {fmtInt(activeUnits)} unidades</>}
@@ -86,10 +89,10 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
           </>
         }
       />
-      <ImportsSubnav money={money} views={comprasViews(user)} />
+      <SupplyNav user={user} />
 
       <div className="rq-filters">
-        <nav className="tabs lab-tabs" aria-label="Compras a laboratorios">
+        <nav className="tabs lab-tabs" aria-label="Órdenes de producción">
           {LAB_VIEWS.map((v) => (
             <Link key={v.id} href={href({ v: v.id === "activas" ? undefined : v.id })} aria-current={view.id === v.id}>
               {v.label} <span className="c">{fmtInt(all.filter((r) => inLabView(r, v) && matchesLab(r, q)).length)}</span>
@@ -100,7 +103,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
           {view.id !== "activas" && <input type="hidden" name="v" value={view.id} />}
           <label className="input-icon">
             <IconSearch />
-            <input className="input" type="search" name="q" defaultValue={q} placeholder="Producto o laboratorio" aria-label="Buscar compras" />
+            <input className="input" type="search" name="q" defaultValue={q} placeholder="Producto o laboratorio" aria-label="Buscar órdenes" />
           </label>
         </form>
       </div>
@@ -108,7 +111,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
       <div className="table-wrap">
         {rows.length === 0 ? (
           <div className="empty">
-            <h3>{all.length ? "Nada con estos filtros" : "Aún no hay compras a laboratorios"}</h3>
+            <h3>{all.length ? "Nada con estos filtros" : "Aún no hay órdenes de producción"}</h3>
             <p>
               {all.length
                 ? "Cambia de pestaña o la búsqueda."
@@ -142,6 +145,7 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
                           {r.lab_name ?? "Laboratorio sin indicar"}
                           {r.boxes !== null && <> · {fmtInt(r.boxes)} {r.boxes === 1 ? "caja" : "cajas"}</>}
                         </div>
+                        {can(user, "requests") && <CoveredRequests shares={covered.get(r.id)} />}
                         {r.status !== "cancelled" && !r.has_spec && <div className="sub im-alert-text">Falta la ficha técnica: el laboratorio no la ve</div>}
                         {r.deliveries.length > 0 && <div className="sub">{r.deliveries.length} {r.deliveries.length === 1 ? "entrega" : "entregas"} · {progressText(r.progress).toLowerCase()}</div>}
                         {r.notes && <div className="sub rq-notes" title={r.notes}>{r.notes}</div>}

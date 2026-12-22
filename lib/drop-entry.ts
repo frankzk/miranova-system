@@ -352,7 +352,7 @@ export function lateEntryEmail(list: readonly LateEntry[], link: string, now: nu
   }));
   const html = `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#f6f8fa;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0a2540">
 <div style="max-width:640px;margin:0 auto;padding:24px 16px">
-<p style="margin:0 0 4px;font-size:13px;color:#5f6b7a">Miranova · Compras · Entrada a Drop</p>
+<p style="margin:0 0 4px;font-size:13px;color:#5f6b7a">Miranova · Abastecimiento · Entrada a Drop</p>
 <h1 style="margin:0 0 6px;font-size:22px;line-height:1.3">Falta ingresar en Drop</h1>
 <p style="margin:0 0 20px;font-size:14px;color:#425466">${list.length === 1 ? "Una bodega registró su conteo" : `${list.length} bodegas registraron su conteo`} hace más de ${DROP_ENTRY_HOURS} horas y Drop todavía no muestra la entrada.</p>
 <div style="background:#ffffff;border:1px solid #e3e8ee;border-radius:10px;margin:0 0 16px;overflow:hidden">

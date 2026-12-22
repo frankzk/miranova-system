@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { IconAccounts, IconBox, IconChart, IconChevronDown, IconHome, IconInbox, IconLogout, IconMenu, IconMoney, IconOrders, IconShip, IconStore, IconTarget, IconTrend } from "./icons";
+import { IconAccounts, IconBox, IconChart, IconChevronDown, IconHome, IconLogout, IconMenu, IconMoney, IconOrders, IconShip, IconStore, IconTarget, IconTrend } from "./icons";
 import type { Permission, PermissionFlags } from "@/lib/permissions";
 import { setScopeAction } from "@/lib/scope-actions";
 import { NavPending } from "./nav-pending";
@@ -19,8 +19,10 @@ const NAV: { href: string; label: string; icon: typeof IconHome; perm?: Permissi
   { href: "/orders", label: "Órdenes", icon: IconOrders, perm: "orders", match: (p: string) => p.startsWith("/orders") },
   { href: "/stores", label: "Tiendas", icon: IconStore, perm: "stores", match: (p: string) => p.startsWith("/stores") },
   { href: "/products", label: "Productos", icon: IconBox, perm: "products", match: (p: string) => p.startsWith("/products") },
-  { href: "/imports", label: "Compras", icon: IconShip, perm: "imports", alsoPerm: ["imports_view", "imports_only", "imports_only_view", "imports_customs"], match: (p: string) => p.startsWith("/imports") },
-  { href: "/requests", label: "Solicitudes", icon: IconInbox, perm: "requests", match: (p: string) => p.startsWith("/requests") },
+  {
+    href: "/requests", label: "Abastecimiento", icon: IconShip, perm: "requests", alsoPerm: ["imports", "imports_view", "imports_only", "imports_only_view", "imports_customs"],
+    match: (p: string) => p.startsWith("/requests") || p.startsWith("/imports"),
+  },
   { href: "/money", label: "Dinero", icon: IconMoney, perm: "money", match: (p: string) => p.startsWith("/money") },
   { href: "/reconciliation", label: "Conciliación bancaria", icon: IconMoney, perm: "reconciliation", match: (p: string) => p.startsWith("/reconciliation") },
   { href: "/profit/costs", label: "Costos de productos", icon: IconBox, perm: "product_costs", match: (p: string) => p.startsWith("/profit/costs") },
@@ -29,6 +31,12 @@ const NAV: { href: string; label: string; icon: typeof IconHome; perm?: Permissi
   { href: "/profit/statement", label: "Estado de resultados", icon: IconTrend, perm: "statement", match: (p: string) => p.startsWith("/profit/statement") || p.startsWith("/profit/expenses") },
   { href: "/profit/cash", label: "Flujo de caja", icon: IconMoney, perm: "statement", match: (p: string) => p.startsWith("/profit/cash") },
 ];
+
+/** Abastecimiento entra a la primera pestaña que ve la persona; quien solo tiene Importaciones ve ese nombre. */
+const supplyEntry = (perms: PermissionFlags) =>
+  perms.requests ? { href: "/requests", label: "Abastecimiento" }
+    : perms.imports || perms.imports_view ? { href: "/imports/transfers", label: "Abastecimiento" }
+      : { href: "/imports", label: "Importaciones" };
 
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
@@ -157,11 +165,10 @@ export function AppFrame({
             ...(!external && (perms.accounts || perms.users)
               ? [{ href: perms.accounts ? "/settings" : "/settings/users", label: "Ajustes", icon: IconAccounts, match: (p: string) => p.startsWith("/settings") }]
               : []),
-          ].filter((n) => !locked && (!("perm" in n) || !n.perm || perms[n.perm as Permission] || ("alsoPerm" in n && !!n.alsoPerm && n.alsoPerm.some((p) => perms[p])))).map(({ href, label, icon: Icon, match }) => (
+          ].filter((n) => !locked && (!("perm" in n) || !n.perm || perms[n.perm as Permission] || ("alsoPerm" in n && !!n.alsoPerm && n.alsoPerm.some((p) => perms[p])))).map((n) => (n.href === "/requests" ? { ...n, ...supplyEntry(perms) } : n)).map(({ href, label, icon: Icon, match }) => (
             <Link key={href} href={href} aria-current={match(pathname) ? "page" : undefined}>
               <Icon />
-              {/* quien solo tiene Importaciones no ve el resto de Compras */}
-              {href === "/imports" && !perms.imports && !perms.imports_view ? "Importaciones" : label}
+              {label}
               <NavPending />
               {href === "/orders" && attention > 0 && (
                 <span className="count" title="Órdenes con problemas">{attention}</span>

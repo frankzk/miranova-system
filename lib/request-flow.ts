@@ -260,7 +260,7 @@ export function statusBlock(status: RequestStatus, e: RequestEvidence, countryNa
   switch (m.kind) {
     case "order": return "Todavía no hay una orden de producción ni una importación para esta solicitud. Ábrela y elige cómo se atiende: el estado cambia solo.";
     case "hub": return "La bodega de Guatemala todavía no registra que recibió este producto (de una entrega del laboratorio o de una importación).";
-    case "allocate": return "Primero reparte las unidades por país («Editar reparto»).";
+    case "allocate": return "Primero reparte las unidades por país («Editar»).";
     case "empty": return "La solicitud no tiene unidades para ningún país.";
     case "hub_only": return "Esta solicitud es solo para Guatemala: no pasa por traslado. Cuando la bodega de Guatemala la reciba pasa a «Recibido y verificado en destino».";
     case "send": {
@@ -274,30 +274,6 @@ export function statusBlock(status: RequestStatus, e: RequestEvidence, countryNa
       return m.waiting.length
         ? `Falta ingresar en Drop lo que ya contó la bodega: ${list(m.waiting)}. Se marca solo cuando Drop registra la entrada.`
         : `Falta ingresar en Drop ${list(m.legs.map((l) => `${n(l.allocated - l.entered)} u. de ${l.product} (${countryName(l.country)})`))}.`;
-  }
-}
-
-/** Lo mismo en corto, para verlo debajo del estado en la lista. */
-function briefBlock(m: Missing, countryName: (c: string) => string): string {
-  const byCountry = (legs: FlowLeg[], left: (l: FlowLeg) => number) => {
-    const sum = new Map<string, number>();
-    for (const l of legs) sum.set(l.country, (sum.get(l.country) ?? 0) + left(l));
-    const parts = [...sum.entries()].map(([c, units]) => `${n(units)} u. a ${countryName(c)}`);
-    return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} y ${parts.at(-1)}`;
-  };
-  const codes = (labels: string[]) => list(labels.map((x) => x.split(" → ")[0]).filter((x, i, all) => all.indexOf(x) === i));
-  switch (m.kind) {
-    case "order": return "Falta decidir cómo se atiende.";
-    case "hub": return "Falta que la bodega de Guatemala lo reciba.";
-    case "allocate": return "Falta repartir las unidades por país («Editar reparto»).";
-    case "empty": return "Sin unidades para ningún país.";
-    case "hub_only": return "Solo para Guatemala: no pasa por traslado.";
-    case "send": {
-      const armed = [...new Set(m.legs.flatMap((l) => l.preparing))];
-      return `Falta enviar ${byCountry(m.legs, (l) => l.allocated - l.shipped)}.${armed.length ? ` ${list(armed)} ya ${armed.length === 1 ? "está armado" : "están armados"}, sin salir.` : ""}`;
-    }
-    case "arrival": return m.waiting.length ? `En camino: falta la llegada de ${codes(m.waiting)}.` : `Falta que lo reciba la bodega de ${list([...new Set(m.legs.map((l) => countryName(l.country)))])}.`;
-    case "entry": return m.waiting.length ? `Falta ingresar en Drop lo de ${codes(m.waiting)}.` : "Falta ingresarlo en Drop.";
   }
 }
 
@@ -315,23 +291,6 @@ export function autoStatus(r: Pick<StoreRequest, "status">, e: RequestEvidence):
   if (rank(r.status) < 0 || r.status === "done") return null;
   const target = reachable(e);
   return rank(target) > rank(r.status) ? target : null;
-}
-
-/** Qué falta para el siguiente paso, en corto, para verlo debajo del estado (null: nada que decir). */
-export function nextStep(r: Pick<StoreRequest, "status">, e: RequestEvidence, countryName: (c: string) => string = (c) => c): string | null {
-  const at = rank(r.status);
-  if (at < 0 || r.status === "done") return null;
-  if (e.unallocated > 0 && !e.legs.length) return briefBlock({ kind: "allocate" }, countryName);
-  // si ya hay un traslado armado o enviado, lo que importa decir es eso, no la orden
-  const moving = e.legs.some((l) => l.preparing.length > 0 || l.shipped > 0);
-  for (const s of FLOW.slice(at + 1)) {
-    // lo de solo Guatemala no pasa por "En tránsito"
-    if (s === "in_progress" && e.legs.length > 0 && e.legs.every((l) => l.country === HUB)) continue;
-    if (moving && (s === "lab_requested" || s === "gt_received")) continue;
-    const m = missingFor(s, e);
-    if (m) return briefBlock(m, countryName);
-  }
-  return null;
 }
 
 // ─── En espera ───

@@ -145,7 +145,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           <span className="label">En camino</span>
           <span className="value">{fmtInt(coming.length)}</span>
           <span className="foot">
-            {coming.length === 0 ? "Lo pedido en Compras y Solicitudes" : <>{u(comingUnits)}{late > 0 && <> · {late} {late === 1 ? "atrasado" : "atrasados"}</>}</>}
+            {coming.length === 0 ? "Lo pedido en Abastecimiento" : <>{u(comingUnits)}{late > 0 && <> · {late} {late === 1 ? "atrasado" : "atrasados"}</>}</>}
           </span>
         </div>
       </section>
@@ -444,16 +444,16 @@ function ProductDrawer({ r, p, hot, today, closeHref, canImports, canRequest, al
           {alert ? (
             <>
               <p className="muted">
-                {alert === "low" ? "Este producto está «Por agotarse» en Solicitudes: confírmalo allá para que pase a solicitud." : "Este producto tiene una alerta de inventario abierta en Solicitudes: confírmala allá para que pase a solicitud."}
+                {alert === "low" ? "Este producto está «Por agotarse» en Abastecimiento: confírmalo allá para que pase a solicitud." : "Este producto tiene una alerta de inventario abierta en Solicitudes: confírmala allá para que pase a solicitud."}
               </p>
-              {canRequest && <p><Link className="btn btn-primary btn-sm" href={alert === "low" ? "/requests#por-agotarse" : "/requests#alertas"}>{alert === "low" ? "Ver el aviso en Solicitudes" : "Ver la alerta en Solicitudes"}</Link></p>}
+              {canRequest && <p><Link className="btn btn-primary btn-sm" href={alert === "low" ? "/requests?v=alertas#por-agotarse" : "/requests?v=alertas"}>{alert === "low" ? "Ver el aviso" : "Ver la alerta"}</Link></p>}
             </>
           ) : (
             <>
-              <p className="muted">La reposición se pide desde Solicitudes, para que todo quede en un solo lugar. Lo que ya anotaste aquí se sigue contando como en camino.</p>
+              <p className="muted">La reposición se pide desde Abastecimiento, para que todo quede en un solo lugar. Lo que ya anotaste aquí se sigue contando como en camino.</p>
               {canRequest
                 ? <p><Link className="btn btn-primary btn-sm" href={`/requests?${new URLSearchParams({ producto: r.name, ...(p.qty > 0 ? { cantidad: String(p.qty) } : {}), ...(country ? { pais: country } : {}) })}#nueva`}>Pedir en Solicitudes{p.qty > 0 ? ` · ${u(p.qty)}` : ""}</Link></p>
-                : <p className="sub">Quien lleva Solicitudes registra el pedido.</p>}
+                : <p className="sub">Quien lleva las solicitudes registra el pedido.</p>}
             </>
           )}
         </div>

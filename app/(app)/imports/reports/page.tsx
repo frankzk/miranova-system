@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ImportsSubnav } from "@/components/imports-subnav";
+import { SupplyNav, supplyTitle } from "@/components/supply-nav";
 import { MonthBars } from "@/components/month-bars";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
@@ -8,7 +8,7 @@ import { countryByCode } from "@/lib/countries";
 import { fmtInt, fmtMoney, todayIn } from "@/lib/format";
 import { lastMonths, monthlySpend, moneyInTransit, supplierStats, unitCostHistory } from "@/lib/import-reports";
 import { listSuppliers, reportData } from "@/lib/imports-data";
-import { can, comprasViews } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import "../imports.css";
 
 export const metadata = { title: "Reportes de importaciones" };
@@ -32,8 +32,8 @@ export default async function ImportReportsPage() {
 
   return (
     <div className="page im-page">
-      <PageHead title="Reportes de importaciones" sub="Dinero en camino, gasto por mes, cómo cambia el costo por unidad y cómo rinde cada proveedor · USD" />
-      <ImportsSubnav money views={comprasViews(user)} />
+      <PageHead title={supplyTitle(user, "Reportes de importaciones")} sub="Dinero en camino, gasto por mes, cómo cambia el costo por unidad y cómo rinde cada proveedor · USD" />
+      <SupplyNav user={user} />
 
       <section className="metrics" aria-label="Resumen">
         <div className="metric">

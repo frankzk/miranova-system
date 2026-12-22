@@ -10,7 +10,9 @@ import { InvoiceReader } from "@/components/invoice-reader";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
 import { listAccounts } from "@/lib/accounts";
+import { CoveredRequests } from "@/components/covered-requests";
 import { requireAnyPermission } from "@/lib/auth";
+import { coveredRequests, type Share } from "@/lib/request-page-data";
 import { countryByCode, COUNTRIES } from "@/lib/countries";
 import { fmtInt, fmtMoney, todayIn } from "@/lib/format";
 import {
@@ -51,7 +53,8 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
   // paso de aduana y documentos: también quien hace la aduana
   const customs = customsAccess(user);
   const today = todayIn();
-  const [prices, { choices, foreign }, drop, suppliers, trackKey, aiKey] = await Promise.all([
+  const [covered, prices, { choices, foreign }, drop, suppliers, trackKey, aiKey] = await Promise.all([
+    can(user, "requests") ? coveredRequests().catch((e) => (console.error("importación: solicitudes que cubre", e), new Map<string, Share[]>())) : new Map<string, Share[]>(),
     salePrices(items), edit ? catalogChoices(imp.dest_country) : Promise.resolve({ choices: [], foreign: [] }), dropStates(items, today), listSuppliers(),
     trackingKeys().then((k) => trackingProvider(imp.carrier, available(k))),
     integrationKey("anthropic").then(Boolean),
@@ -123,6 +126,7 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
           {imp.supplier ?? "Sin proveedor"}
           {edit && supplier?.whatsapp && <> (<a href={`https://wa.me/${supplier.whatsapp.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>)</>}
           {" "}· {imp.origin ?? "Origen sin indicar"} → <b>{country}</b> · {transportLabel(imp.transport)}
+          <CoveredRequests shares={covered.get(imp.id)} className="im-covered" />
         </>}
         actions={<>
           {guide && <a className="btn" href={`/api/imports/doc/${guide.id}?dl=1`} title={guide.filename ?? "Guía"}><IconDownload /> Guía</a>}

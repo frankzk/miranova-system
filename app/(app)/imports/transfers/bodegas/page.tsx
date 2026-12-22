@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { IconPlus } from "@/components/icons";
-import { ImportsSubnav } from "@/components/imports-subnav";
+import { SupplyNav } from "@/components/supply-nav";
 import { SideSheet } from "@/components/side-sheet";
 import { PointForm } from "@/components/transfer-forms";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
-import { can, comprasViews } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
 import { GOODS } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
@@ -36,7 +36,7 @@ export default async function PointsPage() {
           </SideSheet>
         }
       />
-      <ImportsSubnav money={can(user, "money")} views={comprasViews(user)} />
+      <SupplyNav user={user} />
       {points.length === 0 ? (
         <div className="empty"><h3>Sin bodegas</h3><p>Falta preparar la base de datos de los traslados. Avísale al administrador.</p></div>
       ) : (
@@ -67,7 +67,7 @@ export default async function PointsPage() {
       )}
       <p className="panel-note subtle">
         «En Drop despacha» le pone nombre a la bodega de cada pedido en Órdenes y en su Excel (p. ej. en El Salvador, la Bodega de Alex despacha lo
-        guardado en la dirección del proveedor y Bodega Drop, lo guardado en la bodega de Drop). «Abastece a» sirve para «Por enviar»: lo repartido en Laboratorios a esa cuenta (p. ej. Mireva HN) va a esta bodega. Lo de Solicitudes es por país y
+        guardado en la dirección del proveedor y Bodega Drop, lo guardado en la bodega de Drop). «Abastece a» sirve para «Por enviar»: lo que una orden de producción reparte a esa cuenta (p. ej. Mireva HN) va a esta bodega. Lo de Solicitudes es por país y
         la bodega se elige al armar el traslado. Lo repartido a Guatemala no necesita traslado.
       </p>
     </div>

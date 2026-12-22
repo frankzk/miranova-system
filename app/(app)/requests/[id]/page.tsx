@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { CopyText } from "@/components/copy-text";
 import { IconCheck } from "@/components/icons";
 import { SpecUpload } from "@/components/production-forms";
-import { DeleteRequestForm, RequestForm } from "@/components/request-forms";
+import { DeleteRequestForm, RequestForm, RequestStatusSelect } from "@/components/request-forms";
 import { DecideForm, ResumeForm, UndoSupplyForm } from "@/components/request-supply-forms";
 import { SideSheet } from "@/components/side-sheet";
 import { requirePermission } from "@/lib/auth";
@@ -20,9 +20,9 @@ import { agoText, reminderText, stepInfo, whoDoes, type StepId } from "@/lib/req
 import { waitingText } from "@/lib/request-supply";
 import { requestFormOptions, listRequestProducts, requestCountries } from "@/lib/store-requests-data";
 import { formatPhone, whatsappChat } from "@/lib/store-contacts";
-import { isProspect, requestType } from "@/lib/store-requests";
+import { dropReason, isProspect, requestType } from "@/lib/store-requests";
 import { dayLabel, destinationsFor, HUB_COUNTRY, transitText } from "@/lib/transfers";
-import { deleteRequest, saveRequest } from "../actions";
+import { deleteRequest, saveRequest, setRequestStatus } from "../actions";
 import "../../imports/imports.css";
 import "../requests.css";
 import "./request.css";
@@ -68,6 +68,11 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
   const edit = (trigger: React.ReactNode, triggerClass = "btn") => (
     <SideSheet trigger={trigger} triggerClass={triggerClass} title={r.store_name} sub="Productos, unidades por país, fechas y notas">
       <RequestForm action={saveRequest} v={r} countries={countries} stores={options.stores} prospects={options.prospects} products={options.products} today={today} />
+      <div className="section im-recv-photos rs-manual">
+        <h3>Estado puesto a mano</h3>
+        <p className="sub">Avanza solo con lo que va pasando. Si lo cambias a mano y falta algo, te dice qué falta.</p>
+        <RequestStatusSelect key={r.status} action={setRequestStatus} id={r.id} status={r.status} />
+      </div>
       <div className="section im-recv-photos"><DeleteRequestForm action={deleteRequest} id={r.id} label={r.store_name} back /></div>
     </SideSheet>
   );
@@ -94,7 +99,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
         </div>
         <p className="rs-turn">
           {hold ? <>En espera: <b>{holdText(r) ?? "sin motivo anotado"}</b></>
-            : dropped ? <>Se descartó. {r.notes?.split("\n").findLast((l) => l.includes("Descartada:"))?.split("Descartada:")[1]?.trim() ?? ""}</>
+            : dropped ? <>Se descartó. {dropReason(r) ?? ""}</>
             : j.current ? <>Le toca a <b>{who(j.current)}</b> {!ago ? null : ago === "hoy" ? "desde hoy" : `desde ${ago}`}</>
             : <>Terminada: {fmtInt(legs.reduce((s, l) => s + l.good, 0) || r.quantity)} u. ya están en Drop.</>}
         </p>

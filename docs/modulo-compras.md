@@ -697,7 +697,7 @@ Tabla de países reconocidos: `lib/track-place.ts:12-28` (incluye PERU → PE).
 
 `pendingToSend` (`lib/transfers.ts:325-373`):
 
-- **De Solicitudes**: solo las abiertas (estado `pending` o `in_progress`). Por producto (normalizado; si se repite en la misma solicitud, se suma) y por país: las cantidades de `country_quantities`; si no hay reparto y la solicitud tiene un solo país, va toda a ese país. Clase "importado"; la bodega se elige al armar. Clave `req:<solicitud>:<producto>:<país>`.
+- **De Solicitudes**: solo las que todavía no salen (`TO_SEND_STATUSES`). Con «Cómo se atiende» decidido, esperan a que todo esté junto en Guatemala (6.23). Por producto (normalizado; si se repite en la misma solicitud, se suma) y por país: las cantidades de `country_quantities`; si no hay reparto y la solicitud tiene un solo país, va toda a ese país. Clase "importado"; la bodega se elige al armar. Clave `req:<solicitud>:<producto>:<país>`.
 - **De Laboratorios**: cada cuenta del reparto con unidades > 0 se asigna a la bodega de destino activa cuya lista de cuentas la incluye. Clase "maquilado"; bodega fija. Clave `lab:<compra>:<cuenta>`. Se incluyen compras en **cualquier** estado.
 - **Se excluye** lo de Guatemala (el país central ya tiene la mercadería) y lo "dado por enviado".
 - **Pendiente** = repartido − enviado, donde enviado = Σ cantidades de líneas con esa clave en traslados no cancelados (`sentBySource`). Solo filas con pendiente > 0.
@@ -857,6 +857,27 @@ lleva a su página.
 - **Solicitudes de antes.** Las que no tienen decisión siguen como estaban (por el nombre). Si ya se enviaron, el paso
   aparece hecho; si no, su página pide decidir y propone la orden abierta de ese producto.
 - **Pasos y turnos**: `lib/request-steps.ts`. Datos de la página: `lib/request-page-data.ts`.
+
+### 6.24 Abastecimiento: una sola sección
+
+En el menú, «Compras» y «Solicitudes» pasaron a ser una entrada: **Abastecimiento**. Las direcciones no cambiaron
+(`/requests` y `/imports/…`), así que los enlaces de antes siguen abriendo.
+
+- **Pestañas** (`components/supply-nav.tsx`): Solicitudes, Traslados, Producción (antes Laboratorios), Importaciones,
+  Entrada a Drop, Proveedores y Reportes. Cada quien ve las que su permiso abre; quien solo tiene Importaciones ve esa,
+  sin barra y con ese nombre en el menú.
+- **Casos abiertos** en cada pestaña (`lib/supply-counts.ts`), con la misma regla que su lista. Solicitudes: en curso (sin
+  las que están en espera). Traslados: en camino, armados que no salen y uno por cada país al que ya se le puede armar
+  un traslado. Producción: órdenes en curso. Importaciones: activas. Entrada a Drop: recepciones por ingresar. Llegan
+  después que la página, para no hacerla esperar; si una no se puede contar, su pestaña sale sin número.
+- **La lista de solicitudes** (`lib/request-board.ts`): cada fila dice a quién le toca, desde cuándo y cuánto lleva
+  recorrido, y abre su página. Primero lo que les toca a ustedes y después lo que espera a otros, con lo atrasado arriba.
+  Las etiquetas de arriba dejan ver lo de una sola persona. Atrasado: pasó la fecha prometida de la orden, la
+  importación o el traslado; sin fecha, más días en ese paso que `STEP_DAYS` (`lib/request-steps.ts`).
+- **Alertas** (alertas de inventario y «Por agotarse») y **Por producto** («Lo más pedido») son vistas aparte
+  (`?v=alertas`, `?v=productos`). En «En curso» un aviso dice cuántas alertas hay.
+- **Ida y vuelta.** Cada orden, importación y reparto por enviar dice para qué solicitudes es y enlaza a su página.
+- **El estado a mano** se cambia desde «Editar», en la página de la solicitud.
 
 ## 7. Integraciones
 

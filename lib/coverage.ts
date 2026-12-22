@@ -12,8 +12,8 @@ export type CoverageState = "very_urgent" | "urgent" | "out" | "soon" | "low" | 
 export const COVERAGE_STATE: Record<CoverageState, { label: string; tone: string; hint: string }> = {
   very_urgent: { label: "Alerta muy urgente", tone: "danger", hint: "Tiene una alerta de inventario y lo venden 2 tiendas o más" },
   urgent: { label: "Alerta urgente", tone: "warning", hint: "Tiene una alerta de inventario" },
-  out: { label: "Agotado", tone: "danger", hint: `A las tiendas no les queda nada que vender. Avisa en Solicitudes si vendía ${STOCK_ALERT.low.minPerDay} o más al día` },
-  soon: { label: "Por agotarse", tone: "warning", hint: `A las tiendas les queda para ${STOCK_ALERT.low.days} días o menos; tiene su aviso en Solicitudes` },
+  out: { label: "Agotado", tone: "danger", hint: `A las tiendas no les queda nada que vender. Avisa en Abastecimiento si vendía ${STOCK_ALERT.low.minPerDay} o más al día` },
+  soon: { label: "Por agotarse", tone: "warning", hint: `A las tiendas les queda para ${STOCK_ALERT.low.days} días o menos; tiene su aviso en Abastecimiento` },
   low: { label: "Bajo el punto", tone: "warning", hint: "Lo que hay más lo que viene no alcanza mientras llega una reposición, pero todavía no se agota" },
   ok: { label: "Al día", tone: "success", hint: "Alcanza para esperar una reposición" },
   idle: { label: "Sin venta", tone: "neutral", hint: "No salió nada en los últimos 14 días" },

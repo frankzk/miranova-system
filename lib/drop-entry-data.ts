@@ -291,6 +291,15 @@ export async function entryBoard(): Promise<{ rows: EntryRow[]; imports: LateEnt
   return { rows, imports: imports.sort((a, b) => a.received_at.localeCompare(b.received_at)) };
 }
 
+/** Cuántas recepciones esperan su entrada a Drop: las mismas que muestra la lista, sin compararlas con Drop. */
+export async function pendingEntryCount(): Promise<number> {
+  const since = new Date(Date.now() - LOOKBACK_DAYS * DAY).toISOString();
+  const ctx = await context();
+  const scope: Scope = { since, pending: true, light: true };
+  const [tr, lab, imp] = await Promise.all([transferReceptions(ctx, scope), labReceptions(ctx, scope), importEntries(ctx, since)]);
+  return [...tr, ...lab].filter((f) => awaitsEntry(f.reception)).length + imp.length;
+}
+
 /** Lo que recibió cada bodega de un traslado frente a Drop (clave: la bodega). */
 export async function transferEntries(transferId: string): Promise<Map<string, EntryRow>> {
   const { rows } = await checked({ transferId });
