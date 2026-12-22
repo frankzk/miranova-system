@@ -59,13 +59,6 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
     const s = p.toString();
     return s ? `/imports/labs?${s}` : "/imports/labs";
   };
-  // llega desde una alerta de inventario confirmada: la orden nueva se abre con el producto, la cantidad y el país
-  const preProduct = one(sp, "producto")?.trim().slice(0, 160);
-  const preQty = Number(one(sp, "cantidad"));
-  const preDest = LAB_DESTINATIONS.find((d) => d.id === `miranova_${(one(sp, "pais") ?? "").toLowerCase()}`)?.id;
-  const prefill = preProduct && Number.isSafeInteger(preQty) && preQty > 0
-    ? { product: preProduct, qty_requested: preQty, distribution: preDest ? { [preDest]: preQty } : {} }
-    : undefined;
   const form = (v?: Parameters<typeof LabForm>[0]["v"]) => (
     <LabForm action={saveLabPurchase} v={v} today={today} money={money} defaultFx={fx} labs={labs} products={products} />
   );
@@ -87,8 +80,8 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
                 <IconDownload /> Descargar Excel
               </a>
             )}
-            <SideSheet key={prefill ? `${prefill.product}:${prefill.qty_requested}` : "nueva"} hash="nueva" trigger={<><IconPlus /> Nueva orden</>} triggerClass="btn btn-primary" title="Nueva orden de producción" sub="Producto, cantidades y reparto por cuenta; después subes la ficha técnica">
-              {form(prefill)}
+            <SideSheet hash="nueva" trigger={<><IconPlus /> Nueva orden</>} triggerClass="btn btn-primary" title="Nueva orden de producción" sub="Producto, cantidades y reparto por cuenta; después subes la ficha técnica">
+              {form()}
             </SideSheet>
           </>
         }

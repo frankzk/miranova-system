@@ -121,10 +121,10 @@ export async function getHubDelivery(deliveryId: string, pointIds: readonly stri
   return order && delivery && order.status !== "cancelled" ? { order, delivery } : null;
 }
 
-/** Unidades ya enviadas por clave de reparto de una orden ("lab:<orden>:<cuenta>"), sin los traslados cancelados. */
-export async function sentForOrder(orderId: string): Promise<Map<string, number>> {
+/** Unidades ya enviadas por clave de reparto, de las claves que empiezan así, sin los traslados cancelados. */
+async function sentLike(prefix: string): Promise<Map<string, number>> {
   const out = new Map<string, number>();
-  const { data, error } = await db().from("transfer_items").select("transfer_id, source, qty").ilike("source", `lab:${orderId}:%`);
+  const { data, error } = await db().from("transfer_items").select("transfer_id, source, qty").ilike("source", `${prefix}%`);
   if (error || !data?.length) return out;
   const items = data as { transfer_id: string; source: string; qty: number }[];
   const { data: ts } = await db().from("transfers").select("id, status").in("id", [...new Set(items.map((i) => i.transfer_id))]);
@@ -132,6 +132,10 @@ export async function sentForOrder(orderId: string): Promise<Map<string, number>
   for (const i of items) if (!cancelled.has(i.transfer_id)) out.set(i.source, (out.get(i.source) ?? 0) + Number(i.qty));
   return out;
 }
+/** Lo que salió directo de una orden ("lab:<orden>:<cuenta>"). */
+export const sentForOrder = (orderId: string) => sentLike(`lab:${orderId}:`);
+/** Lo que salió para una solicitud ("req:<solicitud>:<producto>:<país>"). */
+export const sentForRequest = (requestId: string) => sentLike(`req:${requestId}:`);
 
 /** Los archivos de una clase de una orden (o de una entrega), del más viejo al más nuevo. */
 export const docsOf = (order: Pick<Order, "documents">, kind: LabDocument["kind"], deliveryId?: string) =>

@@ -108,7 +108,7 @@ test("solo para Guatemala: no pasa por traslado; sin reparto: primero hay que re
   assert.equal(reachable(of(gt, [hub("entered")])), "done");
   assert.equal(nextStep(gt, of(gt, [hub("arrived")]), name), "Falta ingresar en Drop lo de OP-2026-002 · entrega 1.");
   assert.equal(statusBlock("done", of(gt, [hub("arrived")]), name), "Falta ingresar en Drop lo que ya contó la bodega: OP-2026-002 · entrega 1 → Drop Guatemala. Se marca solo cuando Drop registra la entrada.");
-  assert.equal(nextStep(gt, of(gt, []), name), "Falta la orden de producción o la importación.");
+  assert.equal(nextStep(gt, of(gt, []), name), "Falta decidir cómo se atiende.");
   // varios países y sin repartir
   const loose = req({ items: [{ product: "Hepatex", quantity: 50 }] });
   assert.equal(statusBlock("done", of(loose, [])), "Primero reparte las unidades por país («Editar reparto»).");

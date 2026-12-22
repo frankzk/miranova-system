@@ -7,11 +7,12 @@ import { todayIn } from "@/lib/format";
 import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_BYTES } from "@/lib/imports";
 import { can, permissionLabel, producesAt } from "@/lib/permissions";
 import {
-  canCountDelivery, cleanDelivery, cleanLabReception, deliveryDestinations, isLabDocKind, MAX_LAB_PHOTOS, MIN_LAB_PHOTOS, orderCourtesy, RAULITO, RAULITO_GTQ_PER_UNIT,
+  canCountDelivery, cleanDelivery, cleanLabReception, isLabDocKind, MAX_LAB_PHOTOS, MIN_LAB_PHOTOS, orderCourtesy, RAULITO, RAULITO_GTQ_PER_UNIT,
   raulitoCost, receptionText, statusAfter, visibleToLab, type LabDocKind,
 } from "@/lib/production";
-import { docsOf, getHubDelivery, getOrder, sentForOrder } from "@/lib/production-data";
+import { docsOf, getHubDelivery, getOrder } from "@/lib/production-data";
 import { advanceRequestsQuietly } from "@/lib/request-flow-data";
+import { orderDestinations } from "@/lib/request-supply-data";
 import { db } from "@/lib/supabase";
 import { dayLabel } from "@/lib/transfers";
 import { insertTransferRow, listPoints, removeTransferFiles, signedTransferUpload, storedTransferFile } from "@/lib/transfers-data";
@@ -208,8 +209,8 @@ export async function registerDelivery(_prev: ProductionState, form: FormData): 
   const { order, user, full } = g;
   if (order.status === "cancelled") return no("La orden está cancelada.");
   if (!order.has_spec) return no("Falta la ficha técnica de la orden: súbela antes de registrar entregas.");
-  const [points, sent] = await Promise.all([listPoints(), sentForOrder(order.id)]);
-  const dests = deliveryDestinations(order, points, sent);
+  const points = await listPoints();
+  const dests = await orderDestinations(order, points);
   const photos = photosIn(form);
   const c = cleanDelivery(
     {

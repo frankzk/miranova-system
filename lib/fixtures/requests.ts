@@ -22,6 +22,22 @@ const store_requests: Row[] = [
     contact_phone: "50288887777", contact_email: "karla@nida.com", countries: ["GT", "SV"], product: "Crema hidratante facial NIDA 100 ml", quantity: 500,
     notes: "Quiere su marca en el envase; pide muestras antes de cotizar",
   }),
+  // con «Cómo se atiende» ya decidido: una espera lo que falta de su orden para juntarlo con lo que ya hay en
+  // Guatemala, y otra sale completa de lo que ya hay
+  row(6, { days: 9, store_name: "Tienda Bella", owner_name: "Sofía Luna", countries: ["HN", "SV"], product: "Drenaje linfático Maya Verra", quantity: 350, status: "lab_requested" }),
+  row(7, { days: 4, store_name: "Miranova", countries: ["SV"], product: "Cinturón sin hebilla", quantity: 200, status: "gt_received" }),
+];
+
+const DRENAJE_ORDER = "f0000000-0000-4000-8000-000000000001";
+const request_supply: Row[] = [
+  {
+    id: "e3000000-0000-4000-8000-000000000001", request_id: store_requests[5].id, product_key: "drenaje linfatico maya verra", mode: "lab", lab_purchase_id: DRENAJE_ORDER, import_id: null,
+    hub_units: 100, units: 250, decided_by: OWNER, decided_at: at(8),
+  },
+  {
+    id: "e3000000-0000-4000-8000-000000000002", request_id: store_requests[6].id, product_key: "cinturon sin hebilla", mode: "stock", lab_purchase_id: null, import_id: null,
+    hub_units: 200, units: 0, decided_by: OWNER, decided_at: at(3),
+  },
 ];
 
 // líneas de producto: ZONAHN pidió dos productos en la misma solicitud; las demás, uno
@@ -34,6 +50,11 @@ store_requests[0].quantity = 900;
 store_request_items.push({
   id: "e1000000-0000-4000-8000-000000000003", request_id: store_requests[1].id, position: 0, product: "Colágeno Hidrolizado", quantity: 1200,
   country_quantities: { HN: 300, SV: 200, CR: 100, GT: 600 }, created_at: at(3),
+});
+
+store_request_items.push({
+  id: "e1000000-0000-4000-8000-000000000004", request_id: store_requests[5].id, position: 0, product: "Drenaje linfático Maya Verra", quantity: 350,
+  country_quantities: { HN: 250, SV: 100 }, created_at: at(9),
 });
 
 // productos nuevos (lo que piden y todavía no está en Drop): la crema del cliente potencial, sin
@@ -49,4 +70,4 @@ const request_products: Row[] = [
   },
 ];
 
-export const fixtures: FixtureModule = { tables: { store_requests, store_request_items, request_products } };
+export const fixtures: FixtureModule = { tables: { store_requests, store_request_items, request_products, request_supply } };

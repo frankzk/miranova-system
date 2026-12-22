@@ -759,8 +759,8 @@ Lógica en `lib/stock-alerts.ts` (pura, con pruebas), datos en `lib/stock-alerts
   entonces quede.
 - **Ciclo.** Cada sincronización abre las alertas nuevas, actualiza las abiertas y resuelve las que ya no hacen falta.
   Confirmar crea una solicitud a nombre de «Miranova» con el reparto al país (así aparece en Traslados →
-  Por enviar) y ofrece el atajo: armar el traslado o crear la orden de producción ya llena
-  (`/imports/labs?producto=…&cantidad=…&pais=…#nueva`). Una confirmada no vuelve a salir mientras su solicitud siga
+  Por enviar) y abre su página, donde se decide cómo se atiende (6.23) con lo que la alerta propuso sacar de Guatemala
+  ya escrito. Una confirmada no vuelve a salir mientras su solicitud siga
   abierta. Descartar pide un motivo; no vuelve hasta que el producto reciba una entrada de 20 u. o más.
 - **"Por agotarse"** (urgencia `low`, función `lowStock`). Un aviso aparte para lo que no llega a una alerta: vende 3
   u./día o más y lo que las tiendas pueden vender, más lo que viene, alcanza para 7 días o menos. "Lo que pueden vender"
@@ -827,6 +827,36 @@ Lógica en `lib/request-flow.ts` (pura, con pruebas) y datos en `lib/request-flo
   comprobante de quien recibe.
 - **Nombres.** Las bodegas de Drop se llaman «Bodega Drop <país>». «Boxful» queda solo para la plataforma de
   liquidaciones de Mireva.
+
+### 6.23 La página de una solicitud, de inicio a fin
+
+`/requests/<id>` (permiso `requests`, solo Miranova: los externos siguen con sus pantallas). Una solicitud, una página,
+con un bloque por paso y por persona: Solicitud → Cómo se atiende → Producción o Importación → Recepción en Guatemala →
+Traslado → Recepción en destino → Entrada a Drop. Solo salen los pasos que esa solicitud necesita. Arriba dice en qué va,
+a quién le toca (por el nombre de su usuario; si no tiene, por su bodega) y desde cuándo; al lado, pedidas, enviadas,
+recibidas y en Drop por país. Lo hecho ocupa una línea que se abre con sus documentos; lo actual va abierto, con lo que
+hay que hacer o un recordatorio para WhatsApp (sin la tienda ni precios). Crear una solicitud o confirmar una alerta
+lleva a su página.
+
+- **Cómo se atiende** (tabla `request_supply`, una fila por producto de la solicitud; lógica en `lib/request-supply.ts`).
+  Producir con el laboratorio (crea la orden ahí mismo, con su ficha técnica, o se suma a una abierta), importar (igual),
+  ya está todo en Guatemala, dejar en espera o descartar. Antes la solicitud y su orden se relacionaban solo por el
+  parecido del nombre; con la decisión la unión es real.
+- **La regla.** Si una parte ya está en Guatemala (`hub_units`), se produce o se importa solo lo que falta (`units`), todo
+  se junta en la bodega de Guatemala y recién con todo junto sale el traslado. Hasta entonces quien despacha lo ve en
+  «Todavía no salen», con lo que falta, y no lo puede armar; Miranova sí puede adelantarlo desde Traslados (no viene
+  marcado). El laboratorio tampoco puede mandar directo a Honduras lo de una solicitud que se completa con lo que ya hay.
+- **Una orden para varias solicitudes.** Lo que llega se asigna primero a la que se decidió antes (unidades buenas: lo
+  faltante o dañado se sigue esperando). Una orden solo acepta otra solicitud si le quedan unidades libres: ni de otra
+  solicitud ni enviadas ya por su reparto. Al sumarla, el reparto por país se acomoda para que alcance (primero lo que
+  está sin repartir, después el país al que más le sobra) y queda en el historial de la orden.
+- **Por enviar no cuenta dos veces.** Lo de una solicitud se envía por la solicitud y se descuenta del reparto de su orden.
+  Lo que se junta en Guatemala sale de esa bodega aunque sea maquilado.
+- **Cuándo hay que decidir de nuevo.** Si se cancela la orden o la importación, o si la solicitud creció y nada cubre la
+  diferencia. Con «Cambiar» se decide otra vez mientras no haya un traslado; la orden no se borra.
+- **Solicitudes de antes.** Las que no tienen decisión siguen como estaban (por el nombre). Si ya se enviaron, el paso
+  aparece hecho; si no, su página pide decidir y propone la orden abierta de ese producto.
+- **Pasos y turnos**: `lib/request-steps.ts`. Datos de la página: `lib/request-page-data.ts`.
 
 ## 7. Integraciones
 

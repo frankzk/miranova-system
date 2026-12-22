@@ -3,6 +3,7 @@ import { listLabPurchases } from "./lab-purchases-data";
 import type { Distribution } from "./lab-purchases";
 import { courtesySplit } from "./production";
 import type { IncomingLine } from "./product-surge";
+import { loadSupply } from "./request-supply-data";
 import { listRequests } from "./store-requests-data";
 import { db } from "./supabase";
 import { isWarehouse } from "./warehouses";
@@ -279,7 +280,10 @@ export async function listPending(transfers: readonly TransferFull[], points: re
     listSettled(),
   ]);
   const courtesy = await courtesyByOrder(labs).catch((e) => (console.error("traslados: cortesía", e), new Map<string, Distribution>()));
-  return pendingToSend({ requests, labs, points, sent: sentBySource(transfers), settled, courtesy });
+  const sent = sentBySource(transfers);
+  // si no se puede leer cómo se atienden, no se arma la lista: podría dejar salir algo que todavía no está completo
+  const supply = await loadSupply(requests, points, sent);
+  return pendingToSend({ requests, labs, points, sent, settled, courtesy, supply });
 }
 
 // ─── Archivos ───

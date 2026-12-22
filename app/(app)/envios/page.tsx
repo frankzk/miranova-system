@@ -42,6 +42,9 @@ export default async function EnviosPage() {
   const transit = entries.filter((e) => e.status === "transit");
   const arrived = entries.filter((e) => e.status === "arrived").slice(0, 20);
   const many = origins.length > 1;
+  // lo que ya puede salir y, aparte, lo que Miranova todavía está juntando en la bodega
+  const ready = pending.filter((g) => g.rows.length > 0);
+  const waiting = pending.flatMap((g) => g.waiting.map((w) => ({ ...w, country: g.country })));
 
   return (
     <div className="page page-narrow bd-page">
@@ -80,12 +83,12 @@ export default async function EnviosPage() {
           )}
 
           <section aria-labelledby="ev-pending-h">
-            <h2 className="bd-h" id="ev-pending-h">Por enviar <span className="c">{pending.length}</span></h2>
-            {pending.length === 0 ? (
+            <h2 className="bd-h" id="ev-pending-h">Por enviar <span className="c">{ready.length}</span></h2>
+            {ready.length === 0 ? (
               <div className="panel"><p className="bd-empty">No hay nada repartido por enviar desde tu bodega. Cuando Miranova reparta unidades a otro país, aparecen aquí para armar el traslado.</p></div>
             ) : (
               <ul className="bd-cards">
-                {pending.map((g) => (
+                {ready.map((g) => (
                   <li key={`${g.origin_id}>${g.country}`} className="bd-card">
                     <div className="bd-card-top">
                       <span className="ev-country">{countryName(g.country)}</span>
@@ -104,6 +107,23 @@ export default async function EnviosPage() {
               </ul>
             )}
           </section>
+
+          {waiting.length > 0 && (
+            <section aria-labelledby="ev-wait-h">
+              <h2 className="bd-h" id="ev-wait-h">Todavía no salen <span className="c">{waiting.length}</span></h2>
+              <div className="panel">
+                <p className="ev-wait-note">Se están juntando en la bodega. Pasan solos a «Por enviar» cuando esté todo.</p>
+                <ul className="ev-waiting">
+                  {waiting.map((w) => (
+                    <li key={w.source}>
+                      <span><b>{w.product}</b> <span className="ev-from">{fmtInt(w.pending)} u. a {countryName(w.country)}</span></span>
+                      <span className="ev-reason">{w.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          )}
 
           <section aria-labelledby="ev-transit-h">
             <h2 className="bd-h" id="ev-transit-h">En camino <span className="c">{transit.length}</span></h2>

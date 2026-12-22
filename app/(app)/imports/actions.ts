@@ -8,11 +8,11 @@ import { countryByCode } from "@/lib/countries";
 import { currencyRates } from "@/lib/expenses-data";
 import {
   importFileProblem, importFileType, IMPORT_FILE_TYPES, isAllocation, isCostKind, isDocKind, isImportFilePath, isImportStatus,
-  allocationLabel, customsCost, customsStage, docKindLabel, isActive, isCustomsCostDoc, isCustomsStage, MAX_IMPORT_FILE_BYTES, MONEY_DOCS, nextCode, PAYMENT_METHODS, receptionSummary, statusForCustoms,
+  allocationLabel, customsCost, customsStage, docKindLabel, isActive, isCustomsCostDoc, isCustomsStage, MAX_IMPORT_FILE_BYTES, MONEY_DOCS, PAYMENT_METHODS, receptionSummary, statusForCustoms,
   statusInfo, TRANSPORTS,
   type EventKind,
 } from "@/lib/imports";
-import { IMPORT_BUCKET, isOwnSku, productChoices, removeFiles, signedUpload, storedFile } from "@/lib/imports-data";
+import { IMPORT_BUCKET, insertImport, isOwnSku, productChoices, removeFiles, signedUpload, storedFile } from "@/lib/imports-data";
 import { refreshTracking } from "@/lib/imports-tracking";
 import { integrationKey } from "@/lib/integrations";
 import { chargeAllocation, withMatches, wholeQty, type Proposal } from "@/lib/invoice";
@@ -110,24 +110,10 @@ export async function createImport(_prev: ImportFormState, form: FormData): Prom
   if (!auth.ok) return auth;
   const h = await headerFields(form);
   if (!h.ok) return fail(h.msg);
-  const year = new Date().getFullYear();
-  let id: string | null = null;
-  // el código se calcula con los del año; si dos se crean a la vez, se reintenta
-  for (let attempt = 0; attempt < 3 && !id; attempt++) {
-    const { data: codes } = await db().from("imports").select("code");
-    const code = nextCode(year, ((codes ?? []) as { code: string }[]).map((c) => c.code));
-    const { data, error } = await db()
-      .from("imports")
-      .insert({ ...h.row, code, status: "quote", created_by: auth.user.id, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .select("id")
-      .single();
-    if (!error && data) id = (data as { id: string }).id;
-    else if (error && !/duplicate|unique/i.test(error.message)) return fail(`No se pudo crear: ${error.message}`);
-  }
-  if (!id) return fail("No se pudo crear la importación. Inténtalo de nuevo.");
-  await logEvent(id, auth.user.id, "quote", "Importación creada");
+  const created = await insertImport(h.row, auth.user.id);
+  if (!created.ok) return fail(created.msg);
   revalidatePath("/imports");
-  redirect(`/imports/${id}`);
+  redirect(`/imports/${created.id}`);
 }
 
 export async function updateImport(_prev: ImportFormState, form: FormData): Promise<ImportFormState> {

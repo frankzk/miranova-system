@@ -1,6 +1,6 @@
 import "server-only";
 import {
-  allInDrop, dropState, foreignOnly, IMPORT_FILE_TYPES, INBOUND, isNews, landedCosts, matchNewProduct, type Allocation, type CostKind, type DigestImport, type DocKind,
+  allInDrop, dropState, foreignOnly, IMPORT_FILE_TYPES, INBOUND, isNews, landedCosts, matchNewProduct, nextCode, type Allocation, type CostKind, type DigestImport, type DocKind,
   type DropState, receiptPayments,
 } from "./imports";
 import type { RCost, RImport, RItem, RPayment } from "./import-reports";
@@ -503,4 +503,21 @@ export async function signedRead(path: string, seconds: number, download?: strin
   const { data, error } = await db().storage.from(IMPORT_BUCKET).createSignedUrl(path, seconds, download ? { download } : undefined);
   if (error || !data) throw error ?? new Error("Storage no devolvió el enlace");
   return data.signedUrl;
+}
+
+/** Guarda una importación nueva con su código (IMP-2026-001…). Si dos se crean a la vez, se reintenta. */
+export async function insertImport(row: Record<string, unknown>, userId: string, note = "Importación creada"): Promise<{ ok: true; id: string; code: string } | { ok: false; msg: string }> {
+  const now = new Date().toISOString();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: codes } = await db().from("imports").select("code");
+    const code = nextCode(new Date().getFullYear(), ((codes ?? []) as { code: string }[]).map((c) => c.code));
+    const { data, error } = await db().from("imports").insert({ ...row, code, status: "quote", created_by: userId, created_at: now, updated_at: now }).select("id").single();
+    if (!error && data) {
+      const id = (data as { id: string }).id;
+      await db().from("import_events").insert({ import_id: id, status: "quote", note, by_user: userId, at: now, kind: "status" });
+      return { ok: true, id, code };
+    }
+    if (error && !/duplicate|unique/i.test(error.message)) return { ok: false, msg: `No se pudo crear: ${error.message}` };
+  }
+  return { ok: false, msg: "No se pudo crear la importación. Inténtalo de nuevo." };
 }

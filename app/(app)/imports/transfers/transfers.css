@@ -132,3 +132,6 @@
 .tr-entry { padding: 10px 20px 12px; border-top: 1px solid var(--line); }
 .tr-entry h3 { margin: 0 0 2px; font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); }
 @media (max-width: 720px) { .tr-entry { padding: 10px 16px 12px; } }
+
+/* por qué un reparto todavía no puede salir (se está juntando en Guatemala) */
+.tr-waiting { display: block; margin-top: 2px; font-size: var(--t-sm); color: var(--warning); }

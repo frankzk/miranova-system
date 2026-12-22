@@ -4,7 +4,7 @@
 // y sin el historial interno. Sin base de datos ni Next: sirve en servidor, cliente y pruebas.
 
 import {
-  byDestination, defaultOrigin, destinationsFor, lateDays, publicPendingFrom, shipChecklist, totals,
+  byDestination, pendingOrigin, destinationsFor, lateDays, publicPendingFrom, shipChecklist, totals,
   type ItemKind, type PendingRow, type ShipCheck, type TransferCost, type TransferFull, type TransferPoint, type TransferStatus,
 } from "./transfers.ts";
 
@@ -92,29 +92,37 @@ export type DispatchGroup = {
   origin_id: string;
   origin: string;
   country: string;
+  /** Lo que ya puede salir. */
   rows: DispatchPending[];
   units: number;
+  /** Lo que todavía no puede salir porque se está juntando en la bodega, con lo que falta. */
+  waiting: { source: string; product: string; pending: number; reason: string }[];
   /** Bodegas del país a donde puede ir (sin la de origen). */
   dests: { id: string; name: string; goods: TransferPoint["goods"] }[];
 };
 
 /**
  * "Por enviar" de quien despacha: los repartos que salen de sus bodegas (según de dónde sale cada clase de
- * producto a cada país), agrupados por bodega de origen y país de destino.
+ * producto a cada país), agrupados por bodega de origen y país de destino. Lo que todavía se está juntando en la
+ * bodega va aparte: se ve, pero no se puede armar.
  */
 export function dispatchPending(pending: readonly PendingRow[], points: readonly TransferPoint[], originIds: readonly string[]): DispatchGroup[] {
   const groups = new Map<string, DispatchGroup>();
   for (const p of pending) {
-    const origin = defaultOrigin(points, p.kind, p.country);
+    const origin = pendingOrigin(p, points);
     if (!origin || !originIds.includes(origin.id)) continue;
     const key = `${origin.id}>${p.country}`;
     const g = groups.get(key) ?? {
-      origin_id: origin.id, origin: origin.name, country: p.country, rows: [], units: 0,
+      origin_id: origin.id, origin: origin.name, country: p.country, rows: [], units: 0, waiting: [],
       dests: destinationsFor(points, p.country).filter((d) => d.id !== origin.id).map((d) => ({ id: d.id, name: d.name, goods: d.goods })),
     };
+    groups.set(key, g);
+    if (p.waiting) {
+      g.waiting.push({ source: p.source, product: p.product, pending: p.pending, reason: p.waiting.public });
+      continue;
+    }
     g.rows.push({ source: p.source, product: p.product, kind: p.kind, pending: p.pending, from: publicPendingFrom(p), dest_id: p.dest_id });
     g.units += p.pending;
-    groups.set(key, g);
   }
   return [...groups.values()].sort((a, b) => a.origin.localeCompare(b.origin, "es") || a.country.localeCompare(b.country));
 }

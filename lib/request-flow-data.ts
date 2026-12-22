@@ -4,9 +4,12 @@ import { listOrders } from "./production-data";
 import { hubPoint } from "./production";
 import { suppliesDrop } from "./product-surge";
 import { autoStatus, flowEvidence, type FlowShipment, type RequestEvidence } from "./request-flow";
+import { supplyStates, type SupplyLink, type SupplyState } from "./request-supply";
+import { listSupplyLinks } from "./request-supply-data";
 import { listRequests } from "./store-requests-data";
 import type { StoreRequest } from "./store-requests";
 import { db } from "./supabase";
+import { goodUnits, sentBySource, type TransferPoint } from "./transfers";
 import { listPoints, listTransfers } from "./transfers-data";
 
 // Solicitudes: de dónde sale la prueba de cada estado (lib/request-flow.ts): los traslados con sus llegadas y su
@@ -23,18 +26,38 @@ const IMPORT_STAGE: Record<string, FlowShipment["stage"]> = {
   received: "arrived", in_drop: "entered", closed: "entered",
 };
 
-/** Todo lo que se mueve y puede probar el estado de una solicitud. Si una parte no se puede leer, sigue sin ella. */
-export async function flowShipments(): Promise<FlowShipment[]> {
-  const [points, transfers, orders, imports] = await Promise.all([
+type Transfers = Awaited<ReturnType<typeof listTransfers>>;
+type Orders = Awaited<ReturnType<typeof listOrders>>;
+
+/** Todo lo que hace falta para saber en qué va cada solicitud, leído una sola vez. */
+export type FlowContext = {
+  points: TransferPoint[];
+  transfers: Transfers;
+  orders: Orders;
+  imports: ImportLine[];
+  links: SupplyLink[];
+  shipments: FlowShipment[];
+};
+
+/** Lee lo que se mueve y puede probar el estado de una solicitud. Si una parte no se puede leer, sigue sin ella. */
+export async function flowContext(): Promise<FlowContext> {
+  const [points, transfers, orders, imports, links] = await Promise.all([
     listPoints(),
     listTransfers().catch((e) => (console.error("solicitudes: traslados", e), [])),
     listOrders().catch((e) => (console.error("solicitudes: órdenes de producción", e), [])),
     importLines().catch((e) => (console.error("solicitudes: importaciones", e), [])),
+    listSupplyLinks().catch((e) => (console.error("solicitudes: cómo se atienden", e), [])),
   ]);
+  return { points, transfers, orders, imports, links, shipments: shipmentsOf(points, transfers, orders, imports) };
+}
+
+function shipmentsOf(points: TransferPoint[], transfers: Transfers, orders: Orders, imports: ImportLine[]): FlowShipment[] {
   const pointOf = new Map(points.map((p) => [p.id, p]));
   const hub = hubPoint(points);
   const out: FlowShipment[] = [];
 
+  // los traslados que salieron directo del laboratorio, con su orden
+  const directOf = new Map(orders.flatMap((o) => o.deliveries.flatMap((d): [string, string][] => (d.transfer_id ? [[d.transfer_id, o.id]] : []))));
   for (const t of transfers) {
     if (t.status === "cancelled") continue;
     for (const i of t.items) {
@@ -45,7 +68,7 @@ export async function flowShipments(): Promise<FlowShipment[]> {
       out.push({
         code: t.code, kind: "transfer", product: i.name, country: point?.country ?? t.dest_country, place: point?.name ?? "la bodega de destino", units: i.qty, source: i.source,
         stage: t.status === "preparing" ? "preparing" : entered ? "entered" : arrival ? "arrived" : "transit",
-        date: arrival?.arrived_at ?? t.shipped_at ?? day(t.created_at),
+        date: arrival?.arrived_at ?? t.shipped_at ?? day(t.created_at), good: goodUnits(i), ref: i.source?.startsWith("lab:") ? directOf.get(t.id) ?? null : null,
       });
     }
   }
@@ -62,12 +85,12 @@ export async function flowShipments(): Promise<FlowShipment[]> {
       out.push({
         code: `${code} · entrega ${d.number}`, kind: "lab", product: o.product, country, place, units: d.qty + d.courtesy_qty, source: null,
         stage: !d.reception ? "transit" : d.stocked_at || seen ? "entered" : "arrived",
-        date: d.reception?.arrived_at ?? d.dispatched_at,
+        date: d.reception?.arrived_at ?? d.dispatched_at, ref: o.id,
       });
     }
     // lo que el laboratorio todavía no entrega: pedido
     if (o.progress.pending > 0 || !o.deliveries.length) {
-      out.push({ code, kind: "lab", product: o.product, country, place, units: Math.max(o.progress.pending, 0) || o.qty_requested, source: null, stage: "ordered", date: o.requested_at });
+      out.push({ code, kind: "lab", product: o.product, country, place, units: Math.max(o.progress.pending, 0) || o.qty_requested, source: null, stage: "ordered", date: o.requested_at, ref: o.id });
     }
   }
 
@@ -77,13 +100,13 @@ export async function flowShipments(): Promise<FlowShipment[]> {
     const point = points.find((p) => p.active && p.is_destination && p.country === i.dest_country && suppliesDrop(p.accounts, p.country));
     out.push({
       code: i.code, kind: "import", product: i.name, country: i.dest_country, place: point?.name ?? `la bodega de ${i.dest_country}`, units: i.qty, source: null,
-      stage, date: i.arrived_at ?? i.eta ?? i.ordered_at ?? day(i.created_at),
+      stage, date: i.arrived_at ?? i.eta ?? i.ordered_at ?? day(i.created_at), ref: i.id,
     });
   }
   return out;
 }
 
-type ImportLine = { code: string; dest_country: string; status: string; ordered_at: string | null; eta: string | null; arrived_at: string | null; created_at: string | null; name: string; qty: number };
+export type ImportLine = { id: string; code: string; dest_country: string; status: string; ordered_at: string | null; eta: string | null; arrived_at: string | null; created_at: string | null; name: string; qty: number };
 
 /** Los productos de las importaciones no canceladas, con el estado y las fechas de su importación. */
 async function importLines(): Promise<ImportLine[]> {
@@ -92,7 +115,7 @@ async function importLines(): Promise<ImportLine[]> {
     if (missing(imp.error)) return [];
     throw imp.error;
   }
-  const rows = (imp.data ?? []) as (Omit<ImportLine, "name" | "qty"> & { id: string })[];
+  const rows = (imp.data ?? []) as Omit<ImportLine, "name" | "qty">[];
   if (!rows.length) return [];
   const items = await db().from("import_items").select("import_id, name, qty").in("import_id", rows.map((r) => r.id)).limit(20000);
   if (items.error) {
@@ -106,9 +129,14 @@ async function importLines(): Promise<ImportLine[]> {
   });
 }
 
+/** En qué va lo que cubre a cada producto con «Cómo se atiende» decidido. */
+export const contextSupply = (requests: readonly StoreRequest[], ctx: Pick<FlowContext, "links" | "orders" | "imports" | "transfers" | "points">): Map<string, SupplyState> =>
+  ctx.links.length ? supplyStates({ requests, links: ctx.links, orders: ctx.orders, imports: ctx.imports, points: ctx.points, sent: sentBySource(ctx.transfers) }) : new Map();
+
 /** La prueba de cada solicitud (las descartadas y en espera no llevan). */
 export async function requestsEvidence(requests: readonly StoreRequest[]): Promise<Map<string, RequestEvidence>> {
-  return flowEvidence(requests, await flowShipments());
+  const ctx = await flowContext();
+  return flowEvidence(requests, ctx.shipments, contextSupply(requests, ctx));
 }
 
 /**

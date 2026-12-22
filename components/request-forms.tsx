@@ -520,7 +520,8 @@ export function RequestStatusSelect({ action, id, status }: { action: StatusActi
   );
 }
 
-export function DeleteRequestForm({ action, id, label }: { action: Action; id: string; label: string }) {
+/** `back`: se borra desde la página de la solicitud; al terminar vuelve a la lista. */
+export function DeleteRequestForm({ action, id, label, back }: { action: Action; id: string; label: string; back?: boolean }) {
   const [state, run] = useActionState(action, null);
   const sheet = useSheet();
   useEffect(() => {
@@ -529,6 +530,7 @@ export function DeleteRequestForm({ action, id, label }: { action: Action; id: s
   return (
     <StickyForm state={state} action={run} className="im-inline" onSubmit={(e) => { if (!window.confirm(`¿Borrar la solicitud de ${label}?`)) e.preventDefault(); }}>
       <input type="hidden" name="id" value={id} />
+      {back && <input type="hidden" name="back" value="1" />}
       <SubmitButton className="btn btn-ghost btn-sm btn-danger" pending="Borrando…">Borrar solicitud</SubmitButton>
       <Msg state={state} />
     </StickyForm>

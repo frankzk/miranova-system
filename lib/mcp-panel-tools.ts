@@ -216,7 +216,7 @@ export const transferTools: McpTool[] = [
         .filter((r) => !pais || r.country === pais)
         .map((r) => ({
           producto: r.product, pais: countryName(r.country), bodega: r.dest_id ? name.get(r.dest_id) ?? null : null, de: r.from, estado: r.state,
-          fecha: day(r.date), repartido: r.allocated, enviado: r.sent, falta: r.pending,
+          fecha: day(r.date), repartido: r.allocated, enviado: r.sent, falta: r.pending, ...(r.waiting ? { todavia_no_sale: r.waiting.text } : {}),
         }));
       return json(rows.length ? `${rows.length} ${rows.length === 1 ? "reparto pendiente" : "repartos pendientes"}.` : "No hay nada pendiente por enviar.", { por_enviar: rows });
     },

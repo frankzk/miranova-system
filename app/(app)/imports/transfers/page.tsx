@@ -292,7 +292,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                             {list.map((r) => (
                               <tr key={r.source}>
                                 <td data-slot="id"><span className="strong">{r.product}</span><div className="sub">{r.kind === "maquila" ? "Maquilado" : "Importado"}</div></td>
-                                <td className="tr-wide">{r.from}<div className="sub">{r.state} · {shortDay(r.date)}</div></td>
+                                <td className="tr-wide">{r.from}<div className="sub">{r.state} · {shortDay(r.date)}</div>{r.waiting && <div className="tr-waiting">{r.waiting.text}</div>}</td>
                                 <td className="tr-wide" data-label="Bodega">{r.dest_id ? pointName(r.dest_id) : <span className="subtle">se elige al armar</span>}</td>
                                 <td className="num" data-label="Repartido">{fmtInt(r.allocated)}</td>
                                 <td className="num" data-label="Enviado">{r.sent ? fmtInt(r.sent) : <span className="subtle">0</span>}</td>
