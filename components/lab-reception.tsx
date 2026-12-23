@@ -93,7 +93,7 @@ export function LabReceptionTable({ rows, first, checked, saved, correction }: {
                   <td className="r" data-l="Cantidad">{fmt(r.qty)}</td>
                   <td className="r" data-l="Cortesía">{fmt(r.courtesy)}</td>
                   <td className="r" data-l="Cajas">{fmt(r.boxes)}</td>
-                  <td className="rc-code" data-l="O. P.">{r.code}<span className="bd-hint"> · E{r.number}</span></td>
+                  <td className="rc-code" data-l="O. P.">{r.code}<span className="bd-hint">entrega {r.number}</span></td>
                   <td className="rc-lot" data-l="Lote">{r.lot}</td>
                   <td className="nowrap" data-l={r.leaves > today() ? "Sale" : "Salió"}>{r.leaves > today() && <span className="rc-soon">sale </span>}{day(r.leaves)}</td>
                   <td className="nowrap" data-l="Vence">{r.expires ? day(r.expires) : <span className="rc-none">—</span>}</td>

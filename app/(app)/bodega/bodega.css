@@ -138,14 +138,15 @@
 .rc-table tbody tr:only-child td { background: transparent; }
 .rc-check input { width: 20px; height: 20px; accent-color: var(--accent); display: block; }
 .rc-img img, .rc-img span { display: block; width: 48px; height: 48px; border-radius: var(--r-sm); border: 1px solid var(--line); object-fit: cover; background: var(--bg-app); }
-.rc-name { min-width: 180px; }
+.rc-name { min-width: 160px; }
 .rc-name b { display: block; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .rc-links { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--t-sm); }
 .rc-links a { color: var(--accent-ink); font-weight: 500; }
 .rc-code { white-space: nowrap; font-weight: 600; }
-.rc-code .bd-hint { font-weight: 400; }
+.rc-code .bd-hint { display: block; font-weight: 400; }
 .rc-lot { white-space: nowrap; }
-.rc-soon { color: var(--ink-3); }
+.rc-soon { display: block; font-size: var(--t-xs); color: var(--ink-3); }
+.rc-table th, .rc-table td { padding-inline: 6px; }
 .rc-none { color: var(--ink-4); }
 .rc-count { table-layout: fixed; }
 .rc-count th:first-child { width: 40%; }
