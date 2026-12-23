@@ -493,10 +493,26 @@ export function fixtureClient(): any {
         const stores = [...per.values()].sort((a, b) => b.units - a.units || b.orders - a.orders);
         return { data: { units: stores.reduce((t, s) => t + s.units, 0), orders, stores }, error: null };
       }
+      if (name === "returns_to_track") return { data: [], error: null }; // sin consultas a Xpress con datos simulados
       if (name === "pending_returns") {
         const failed = ORDERS.filter((o) => GROUP[o.status_code] === "failed" && (!args.p_account || o.account_id === args.p_account));
         const failedAt = (o: Row) => o.raw.orderInfo.statusTimeline[1].occurredAt as string;
-        const pending = failed.filter((o) => Number(o.external_id.slice(-3)) % 3 === 0);
+        const pending = failed.filter((o) => o.carrier === "Xpress" || Number(o.external_id.slice(-3)) % 3 === 0);
+        // rastreo de Xpress: un ejemplo de cada caso, por turno
+        const xpress = pending.filter((o) => o.carrier === "Xpress");
+        const trackOf = (o: Row) => {
+          const after = (days: number) => new Date(Math.min(Date.now(), Date.parse(failedAt(o)) + days * 86_400_000)).toISOString();
+          const none = { status_at: null, return_requested_at: null, returned_at: null, return_place: null, checked_at: new Date().toISOString() };
+          if (o.carrier !== "Xpress") return null;
+          return [
+            { ...none, status: "RETURNED", status_at: after(4), return_requested_at: after(0), returned_at: after(4), return_place: "Santa Tecla" },
+            { ...none, status: "RETURN_REQUESTED", status_at: after(0), return_requested_at: after(0), return_place: "Santa Tecla" },
+            { ...none, status: "RETURNED", status_at: after(0), returned_at: after(0) },
+            { ...none, status: "IN_WAREHOUSE", status_at: after(1) },
+            { ...none, status: null },
+            null,
+          ][xpress.indexOf(o) % 6];
+        };
         const typical = ACCOUNTS.flatMap((a) => [...new Set(failed.filter((o) => o.account_id === a.id).map((o) => o.warehouse))].map((warehouse) => (
           { account_id: a.id, warehouse, n: a.country === "HN" ? 240 : a.country === "SV" ? 60 : 9, p50: a.country === "SV" ? 10 : 0.9, p90: a.country === "SV" ? 20.6 : 5.1 }
         )));
@@ -504,7 +520,7 @@ export function fixtureClient(): any {
           data: {
             rows: pending.map((o) => ({
               id: o.id, account_id: o.account_id, external_id: o.external_id, dropshipper: o.dropshipper, carrier: o.carrier, tracking_number: o.tracking_number,
-              tracking_url: o.tracking_url, warehouse: o.warehouse, ordered_at: o.ordered_at, failed_at: failedAt(o),
+              tracking_url: o.tracking_url, warehouse: o.warehouse, ordered_at: o.ordered_at, failed_at: failedAt(o), track: trackOf(o),
               items: o.order_items.map((i: Row) => ({ name: i.product_name, qty: i.quantity })),
             })),
             typical,

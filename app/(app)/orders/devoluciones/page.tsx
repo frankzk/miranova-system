@@ -8,10 +8,11 @@ import { listAccounts } from "@/lib/accounts";
 import { requirePermission } from "@/lib/auth";
 import { fmtInt, fmtShort } from "@/lib/format";
 import { can } from "@/lib/permissions";
-import { classifyReturns, countByState, isReturnState, LOSS_DAYS, RETURN_STATES, returnLimit } from "@/lib/returns";
+import { carrierNote, classifyReturns, countByState, isReturnState, LOSS_DAYS, RETURN_STATES, returnLimit, XPRESS_RETURN_DAYS } from "@/lib/returns";
 import { pendingReturns } from "@/lib/returns-data";
 import { getScope } from "@/lib/scope";
 import { listPoints } from "@/lib/transfers-data";
+import { isXpress } from "@/lib/tracking-xpress";
 import { isWarehouse, warehouseLabel } from "@/lib/warehouses";
 import "./devoluciones.css";
 
@@ -39,6 +40,8 @@ export default async function PendingReturnsPage({ searchParams }: { searchParam
   const counts = countByState(inScope);
   const rows = inScope.filter((r) => !state || r.state === state);
   const carriers = [...new Set(all.map((r) => r.carrier).filter((c): c is string => !!c))].sort();
+  const xpress = all.filter((r) => isXpress(r.carrier));
+  const unchecked = xpress.filter((r) => !r.track).length;
   const unknown = Object.values(data?.unknown ?? {}).reduce((t, n) => t + n, 0);
 
   // una línea por cuenta y bodega: cuántas hay y cuánto tarda normalmente en volver
@@ -81,8 +84,16 @@ export default async function PendingReturnsPage({ searchParams }: { searchParam
         tienen la devolución. Cada uno se compara con lo que normalmente tarda en volver en su bodega: pasado ese plazo está <b>atrasada</b> y toca
         reclamarla a la paquetera; con más de {LOSS_DAYS} días es una <b>posible pérdida</b>.
       </p>
+      {xpress.length > 0 && (
+        <p className="rt-help">
+          En las guías de <b>Xpress</b> también se revisa su rastreo. Si dice que ya devolvió el paquete, queda como <b>sin registrar en Drop</b>:
+          confirma con la bodega que lo tiene y pídele que lo registre desde la orden. Si viene de regreso, el plazo es de {XPRESS_RETURN_DAYS} días desde
+          que salió de vuelta. Las demás paqueteras no informan la devolución.
+          {unchecked > 0 && <> Faltan por revisar {fmtInt(unchecked)} de {fmtInt(xpress.length)} guías de Xpress; se revisan solas en cada sincronización.</>}
+        </p>
+      )}
 
-      <section className="metrics" data-cols="3" aria-label="Resumen">
+      <section className="metrics" aria-label="Resumen">
         {RETURN_STATES.map((s) => (
           <Link className="metric" key={s.id} href={url({ state: state === s.id ? undefined : s.id })} aria-current={state === s.id ? "true" : undefined} title={s.hint}>
             <span className="label"><span className="dot" data-tone={s.tone} aria-hidden />{s.label}</span>
@@ -96,7 +107,7 @@ export default async function PendingReturnsPage({ searchParams }: { searchParam
         <div className="table-wrap rt-groups">
           <div className="table-scroll">
             <table className="table">
-              <thead><tr><th>Cuenta y bodega</th><th className="r">Pendientes</th><th className="r">Atrasadas</th><th className="r">Posible pérdida</th><th>Plazo normal de devolución</th></tr></thead>
+              <thead><tr><th>Cuenta y bodega</th><th className="r">Pendientes</th><th className="r">Atrasadas</th><th className="r">Posible pérdida</th><th className="r">Sin registrar</th><th>Plazo normal de devolución</th></tr></thead>
               <tbody>
                 {groups.map((g) => (
                   <tr key={g.key}>
@@ -104,6 +115,7 @@ export default async function PendingReturnsPage({ searchParams }: { searchParam
                     <td className="num">{fmtInt(g.n)}</td>
                     <td className="num">{fmtInt(g.c.late)}</td>
                     <td className="num">{fmtInt(g.c.loss)}</td>
+                    <td className="num">{fmtInt(g.c.unregistered)}</td>
                     <td>{g.limit.days} días <span className="subtle">{g.limit.from === "history" ? `· la mitad vuelve en ${g.limit.p50! < 1.5 ? "1 día" : `${Math.round(g.limit.p50!)} días`}` : "· sin historial suficiente"}</span></td>
                   </tr>
                 ))}
@@ -139,12 +151,13 @@ export default async function PendingReturnsPage({ searchParams }: { searchParam
                     const acc = accountOf.get(r.account_id);
                     const s = RETURN_STATES.find((x) => x.id === r.state)!;
                     const first = r.items[0];
+                    const note = carrierNote(r);
                     return (
                       <tr key={r.id}>
                         <td data-slot="id"><Link className="order-no" href={`/orders/${r.id}`}>#{r.external_id}</Link>{acc && <div className="sub nowrap">{acc.name}</div>}</td>
                         <td><div className="strong nowrap">hace {r.days} {r.days === 1 ? "día" : "días"}</div><div className="sub nowrap">{fmtShort(r.failed_at, acc?.timezone)}</div></td>
-                        <td data-slot="status"><span className="pill" data-tone={s.tone}>{s.label}</span><div className="sub nowrap">plazo: {r.limit} días</div></td>
-                        <td><div className="nowrap">{r.carrier ?? "—"}</div><div className="sub nowrap">{r.tracking_url && r.tracking_number ? <a href={r.tracking_url} target="_blank" rel="noreferrer">{r.tracking_number}</a> : r.tracking_number ?? "sin guía"}</div></td>
+                        <td data-slot="status"><span className="pill" data-tone={s.tone}>{s.label}</span>{r.state !== "unregistered" && <div className="sub nowrap">plazo: {r.limit} días{r.limit_from === "carrier" && " de regreso"}</div>}</td>
+                        <td><div className="nowrap">{r.carrier ?? "—"}</div><div className="sub nowrap">{r.tracking_url && r.tracking_number ? <a href={r.tracking_url} target="_blank" rel="noreferrer">{r.tracking_number}</a> : r.tracking_number ?? "sin guía"}</div>{note && <div className="sub rt-note">{note.text}{note.at && <> · {fmtShort(note.at, acc?.timezone)}</>}</div>}</td>
                         <td className="hide-md hide-sm">{bodega(r)}</td>
                         <td className="hide-lg hide-sm">{first ? <><div className="clip" style={{ maxWidth: 260 }} title={first.name}>{first.qty} × {first.name}</div>{r.items.length > 1 && <div className="sub">+{r.items.length - 1} más</div>}</> : <span className="subtle">—</span>}</td>
                         <td className="hide-md hide-sm"><div className="clip" style={{ maxWidth: 160 }}>{r.dropshipper ?? "—"}</div></td>
