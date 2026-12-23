@@ -10,6 +10,7 @@ import { notifyStockAlerts, syncStockAlerts } from "./stock-alerts-data";
 import { advanceRequests } from "./request-flow-data";
 import { digestRecipients } from "./restock-digest-send";
 import { refreshTracking } from "./imports-tracking";
+import { refreshXpressReturns } from "./xpress-returns";
 import { extractProducts } from "./products";
 import { extractMovements } from "./stock-movements";
 import { decrypt, encrypt } from "./crypto";
@@ -516,6 +517,9 @@ export async function syncAll(): Promise<Record<string, SyncResult>> {
     // las solicitudes avanzan solas con lo que ya pasó (orden, traslado enviado, llegada, entrada a Drop)
     await advanceRequests().catch((e) => console.error("solicitudes: avance", e));
   }
+  // devoluciones pendientes de Xpress: qué dice su rastreo de unas cuantas guías por vuelta. Va al final: es lo
+  // que menos prisa tiene
+  if (Date.now() < deadline) await refreshXpressReturns(deadline).catch((e) => console.error("devoluciones: rastreo de Xpress", e));
   return out;
 }
 
