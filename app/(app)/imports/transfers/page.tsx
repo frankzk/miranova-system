@@ -5,6 +5,7 @@ import { SupplyNav, supplyTitle } from "@/components/supply-nav";
 import { SideSheet } from "@/components/side-sheet";
 import { BuildTransferForm, NewTransferForm, SettleForm } from "@/components/transfer-forms";
 import { PageHead } from "@/components/ui";
+import { CourtesyTag } from "@/components/units-breakdown";
 import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
@@ -291,7 +292,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
                           <tbody>
                             {list.map((r) => (
                               <tr key={r.source}>
-                                <td data-slot="id"><span className="strong">{r.product}</span><div className="sub">{r.kind === "maquila" ? "Maquilado" : "Importado"}</div></td>
+                                <td data-slot="id"><span className="strong">{r.product}</span> <CourtesyTag name={r.product} qty={r.pending} courtesy={r.courtesy} /><div className="sub">{r.kind === "maquila" ? "Maquilado" : "Importado"}</div></td>
                                 <td className="tr-wide">{sourceRequest(r.source) && can(user, "requests") ? <Link className="link" href={`/requests/${sourceRequest(r.source)}`}>{r.from}</Link> : r.from}<div className="sub">{r.state} · {shortDay(r.date)}</div>{r.waiting && <div className="tr-waiting">{r.waiting.text}</div>}</td>
                                 <td className="tr-wide" data-label="Bodega">{r.dest_id ? pointName(r.dest_id) : <span className="subtle">se elige al armar</span>}</td>
                                 <td className="num" data-label="Repartido">{fmtInt(r.allocated)}</td>

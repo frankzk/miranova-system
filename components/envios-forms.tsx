@@ -7,6 +7,7 @@ import type { DispatchGroup } from "@/lib/envios";
 import { IMPORT_FILE_ACCEPT } from "@/lib/imports";
 import { accepts, TRANSFER_CARRIERS } from "@/lib/transfers";
 import { IconClose, IconImage, IconUpload } from "./icons";
+import { CourtesyTag, UnitsBreakdown } from "./units-breakdown";
 import { SubmitButton } from "./submit-button";
 import { uploadTransferFile } from "./transfer-forms";
 
@@ -54,7 +55,7 @@ export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup
                 <label className="ev-build-check">
                   <input type="checkbox" name="source" value={r.source} checked={on[r.source]} onChange={(e) => setOn((cur) => ({ ...cur, [r.source]: e.target.checked }))} />
                   <span>
-                    <b>{r.product}</b>
+                    <b>{r.product} <CourtesyTag name={r.product} qty={r.pending} courtesy={r.courtesy} /></b>
                     <span>{r.kind === "maquila" ? "Maquilado" : "Importado"} · {r.from}</span>
                   </span>
                 </label>
@@ -82,6 +83,7 @@ export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup
             );
           })}
         </ul>
+        {units > 0 && <UnitsBreakdown total={units} courtesy={chosen.reduce((s, r) => s + r.courtesy, 0)} />}
       </section>
 
       <section className="bd-step" aria-labelledby="ev-who">

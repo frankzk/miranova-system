@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import { IconDownload, IconPlus } from "@/components/icons";
 import { RemoveButton } from "@/components/import-forms";
 import { LabForm } from "@/components/lab-forms";
-import { DeliveryForm, SpecUpload } from "@/components/production-forms";
+import { OrderLines } from "@/components/order-lines";
+import { SpecsView } from "@/components/product-specs-view";
+import { ConfirmOrderForm, DeliveryForm, SpecUpload } from "@/components/production-forms";
 import { CopyText } from "@/components/copy-text";
 import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { CoveredRequests } from "@/components/covered-requests";
@@ -12,11 +14,13 @@ import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
-import { LAB_DESTINATIONS, labStatus } from "@/lib/lab-purchases";
+import { LAB_DESTINATIONS, labStatus, orderBase, orderPhotoUrl, sameOrder } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
-import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice, SPEC_REQUIRED, specMissing } from "@/lib/production";
-import { docsOf, getOrder } from "@/lib/production-data";
+import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice, isBoxKind, labDocLabel, movedPromise, SPEC_REQUIRED, specMissing } from "@/lib/production";
+import { docsOf, getOrder, listOrders } from "@/lib/production-data";
+import { hasLabSpecs } from "@/lib/product-specs";
+import { requestType } from "@/lib/store-requests";
 import { coveredRequests, type Share } from "@/lib/request-page-data";
 import { orderDestinations } from "@/lib/request-supply-data";
 import { needsEntry } from "@/lib/drop-entry";
@@ -44,6 +48,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     coveredRequests().catch((e) => (console.error("orden: solicitudes que cubre", e), new Map<string, Share[]>())),
   ]);
   if (!order) notFound();
+  const group = order.group_id ? sameOrder(await listOrders(), order) : [order];
+  const photo = orderPhotoUrl(order), described = hasLabSpecs(order.specs ?? {}) || !!photo;
   const money = can(user, "money");
   const today = todayIn();
   const p = order.progress;
@@ -75,7 +81,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         sub={<>
           <span className="pill" data-tone={st.tone}>{st.label}</span>
           {" "}· {lab?.name ?? order.lab_name ?? "Laboratorio sin indicar"} · solicitada el {dayLabel(order.requested_at)}
+          {order.requested_by && <> por {order.requested_by}</>}
           {order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}</>}
+          {order.request_type && order.request_type !== "product" && <> · {requestType(order.request_type).label}</>}
         </>}
         actions={<>
           {canDeliver && (
@@ -92,6 +100,23 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       {specMissing(order.has_spec) && !cancelled && (
         <div className="banner" data-tone="danger" role="status">
           <span><b>Falta la ficha técnica.</b> Mientras no la subas, el laboratorio no ve esta orden ni puede registrar entregas.</span>
+        </div>
+      )}
+      {group.length > 1 && (
+        <nav className="panel pr-group" aria-label="Productos de esta orden">
+          <div className="panel-head"><h2>{orderBase(order.code)} lleva {group.length} productos</h2><span className="aside">{fmtInt(group.reduce((s, o) => s + o.qty_requested, 0))} u. por producir</span></div>
+          <OrderLines orders={group} current={order.id} base="/imports/labs" />
+        </nav>
+      )}
+      {!cancelled && !order.confirmed_at && order.deliveries.length === 0 && (
+        <div className="banner" data-tone="info" role="status">
+          <span><b>{lab?.name ?? "El laboratorio"} todavía no confirma la orden.</b> Lo hace desde su pantalla. Hasta entonces la puedes cambiar; después, un cambio va como una orden nueva.</span>
+          <ConfirmOrderForm id={order.id} forLab />
+        </div>
+      )}
+      {movedPromise(order) && !p.complete && !cancelled && (
+        <div className="banner" data-tone="warning" role="status">
+          <span><b>{lab?.name ?? "El laboratorio"} cambió la entrega prometida al {dayLabel(order.promised_at!)}</b> ({movedPromise(order)}).</span>
         </div>
       )}
       {notice && (
@@ -129,10 +154,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       <div className="im-two">
         <section className="panel" aria-labelledby="pr-spec">
           <div className="panel-head">
-            <h2 id="pr-spec">Ficha técnica</h2>
-            <span className="aside">{specs.length ? "El laboratorio la ve en su orden" : SPEC_REQUIRED ? <span className="im-alert-text">Obligatoria</span> : "Opcional"}</span>
+            <h2 id="pr-spec">Características</h2>
+            <span className="aside">{order.confirmed_at ? `Confirmadas el ${dayLabel(order.confirmed_at.slice(0, 10))}` : "El laboratorio las ve en su orden"}</span>
           </div>
           <div className="panel-body">
+            {described ? <SpecsView name={order.product} specs={order.specs ?? {}} photo={photo} /> : <p className="muted">Es un producto que ya existe y no tiene características guardadas.</p>}
+            {order.store_name && <p className="sub pr-excl">Exclusivo de <b>{order.store_name}</b>. El laboratorio no lo ve.</p>}
+            <h3 className="pr-sub">Ficha técnica <span className="sub">{specs.length ? "" : SPEC_REQUIRED ? "obligatoria" : "opcional"}</span></h3>
             {specs.length > 0 && (
               <ul className="im-list">
                 {specs.map((d) => (
@@ -184,7 +212,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         ) : (
           <ul className="pr-deliveries">
             {order.deliveries.map((d) => {
-              const boxes = docsOf(order, "boxes", d.id);
+              const boxes = order.documents.filter((x) => x.delivery_id === d.id && isBoxKind(x.kind));
               const evidence = docsOf(order, "evidence", d.id);
               // lo que la bodega de Guatemala recibió de esta entrega frente a lo que registró Drop de Guatemala
               const entry = entries.get(d.id);
@@ -193,13 +221,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 <li key={d.id}>
                   <div className="pr-delivery-head">
                     <h3>Entrega {d.number} <span className="sub">→ {pointName(d.dest_point_id)}{d.transfer_id && " · directo"}</span></h3>
-                    {d.reception ? <span className="pill" data-tone="success">Recibida el {dayLabel(d.reception.arrived_at)}</span> : <span className="pill" data-tone="info">En camino</span>}
+                    {d.reception ? <span className="pill" data-tone="success">Recibida el {dayLabel(d.reception.arrived_at)}</span> : <span className="pill" data-tone="info">{d.dispatched_at > today ? "Lista, sale después" : "En camino"}</span>}
                   </div>
                   <dl className="pr-facts">
                     <div><dt>Unidades</dt><dd>{fmtInt(d.qty)}{d.courtesy_qty > 0 && <span className="sub"> + {fmtInt(d.courtesy_qty)} cortesía</span>}</dd></div>
                     <div><dt>Lote</dt><dd>{d.lot}</dd></div>
                     <div><dt>Cajas</dt><dd>{fmtInt(d.boxes)}</dd></div>
-                    <div><dt>Salió</dt><dd>{dayLabel(d.dispatched_at)}</dd></div>
+                    <div><dt>{d.dispatched_at > today ? "Sale" : "Salió"}</dt><dd>{dayLabel(d.dispatched_at)}</dd></div>
                     {d.expires_on && <div><dt>Vence</dt><dd>{dayLabel(d.expires_on)}</dd></div>}
                     {d.eta && <div><dt>Llegada estimada</dt><dd>{dayLabel(d.eta)}</dd></div>}
                   </dl>
@@ -216,9 +244,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                           <ul className="tr-evidence" aria-label={`Fotos de ${g.label.toLowerCase()} de la entrega ${d.number}`}>
                             {g.list.map((doc, i) => (
                               <li key={doc.id}>
-                                <a href={`/api/labs/doc/${doc.id}`} target="_blank" rel="noreferrer" title={doc.filename ?? `Foto ${i + 1}`}>
+                                <a href={`/api/labs/doc/${doc.id}`} target="_blank" rel="noreferrer" title={doc.kind === "evidence" ? doc.filename ?? `Foto ${i + 1}` : labDocLabel(doc.kind)}>
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={`/api/labs/doc/${doc.id}`} alt={`Foto ${i + 1} de ${g.label.toLowerCase()}`} loading="lazy" />
+                                  <img src={`/api/labs/doc/${doc.id}`} alt={doc.kind === "evidence" ? `Foto ${i + 1} de ${g.label.toLowerCase()}` : labDocLabel(doc.kind)} loading="lazy" />
                                 </a>
                               </li>
                             ))}

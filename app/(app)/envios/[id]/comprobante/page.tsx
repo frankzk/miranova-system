@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { IconCheck } from "@/components/icons";
+import { CourtesyTag } from "@/components/units-breakdown";
 import { requireDispatch } from "@/lib/auth";
 import { userName } from "@/lib/bodega-data";
 import { countryByCode } from "@/lib/countries";
 import { getDispatch } from "@/lib/envios-data";
 import { fmtInt } from "@/lib/format";
-import { byDestination, dayLabel, totals } from "@/lib/transfers";
+import { byDestination, courtesyOf, dayLabel, totals } from "@/lib/transfers";
 import "../../../bodega/bodega.css";
 import "../../envios.css";
 
@@ -72,13 +73,19 @@ export default async function DispatchReceiptPage({ params }: { params: Promise<
           <tbody>
             {groups.flatMap((g) => g.items.map((i) => (
               <tr key={i.id}>
-                <td>{i.name}{i.variant && <span className="bd-variant">{i.variant}</span>}</td>
+                <td>{i.name}{i.variant && <span className="bd-variant">{i.variant}</span>} <CourtesyTag name={i.name} qty={i.qty} courtesy={i.courtesy_qty} /></td>
                 <td>{g.point.name}</td>
                 <td className="r strong">{fmtInt(i.qty)}</td>
               </tr>
             )))}
           </tbody>
           <tfoot>
+            {courtesyOf(t.items) > 0 && (
+              <>
+                <tr><th scope="row">Unidades solicitadas</th><td /><td className="r">{fmtInt(tt.sent - courtesyOf(t.items))}</td></tr>
+                <tr><th scope="row">Unidades de cortesía</th><td /><td className="r">{fmtInt(courtesyOf(t.items))}</td></tr>
+              </>
+            )}
             <tr>
               <th scope="row">Total</th>
               <td>{groups.length} {groups.length === 1 ? "bodega" : "bodegas"}</td>

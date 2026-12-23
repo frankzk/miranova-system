@@ -90,6 +90,20 @@ export async function listLabOrders(labPointIds: readonly string[]): Promise<Ord
   return (await listOrders()).filter((o) => !!o.lab_point_id && labPointIds.includes(o.lab_point_id) && visibleToLab(o, o.has_spec));
 }
 
+/** La orden completa a la que pertenece una fila: todos los productos de una orden comparten esta clave. */
+export const orderKey = (o: Pick<LabRow, "id" | "group_id">) => o.group_id ?? o.id;
+
+/** La foto que tienen en Drop estos productos, por su nombre: para los que ya existen y no tienen una propia. */
+export async function dropImages(names: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!names.length) return out;
+  const { data, error } = await db().from("products").select("name, image_url").in("name", [...new Set(names)]).limit(500);
+  // sin la foto se ve igual
+  if (error) return out;
+  for (const p of (data ?? []) as { name: string; image_url: string | null }[]) if (p.image_url) out.set(p.name, p.image_url);
+  return out;
+}
+
 /** Una entrega que va a una bodega (de Guatemala), con su orden. */
 export type HubDelivery = { order: Order; delivery: DeliveryView };
 

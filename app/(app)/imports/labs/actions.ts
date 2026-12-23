@@ -7,8 +7,12 @@ import { todayIn } from "@/lib/format";
 import { cleanLabPurchase, isLabStatus, LAB_DESTINATIONS, labStatus, type LabFields } from "@/lib/lab-purchases";
 import { can } from "@/lib/permissions";
 import { insertLabOrder } from "@/lib/lab-purchases-data";
+import { lockedChange } from "@/lib/order-draft";
 import { defaultLabPoint } from "@/lib/production";
-import { advanceRequestsQuietly } from "@/lib/request-flow-data";
+import { getOrder } from "@/lib/production-data";
+import { advanceRequestsQuietly, flowContext } from "@/lib/request-flow-data";
+import { productLookup } from "@/lib/request-page-data";
+import { requestProductRow } from "@/lib/store-requests-data";
 import { db } from "@/lib/supabase";
 import { listPoints, removeTransferFiles } from "@/lib/transfers-data";
 
@@ -56,14 +60,21 @@ export async function saveLabPurchase(_prev: LabFormState, form: FormData): Prom
   const row = money ? c.row : withoutMoney(c.row);
   const now = new Date().toISOString();
   if (id) {
+    const before = await getOrder(id);
+    if (!before) return fail(GONE);
+    if (lockedChange(before, c.row)) return fail("El laboratorio ya confirmó esta orden: el producto, las unidades y el reparto ya no se cambian aquí. Pide el cambio como una orden nueva.");
     // la cortesía no se edita aquí: la lleva la orden según lo que registra el laboratorio en sus entregas
     const { qty_courtesy: _courtesy, ...edited } = row;
-    const { data, error } = await db().from("lab_purchases").update({ ...edited, updated_at: now }).eq("id", id).select("id");
+    const { data, error } = await db().from("lab_purchases").update({ ...edited, ...(edited.promised_at !== (before.promised_at ?? null) ? { promised_first: null, promised_reason: null, promised_moved_at: null } : {}), updated_at: now }).eq("id", id).select("id");
     if (error) return fail(`No se pudo guardar: ${error.message}`);
     if (!data?.length) return fail(GONE);
   } else {
+    // un producto que no existe se define primero en su solicitud, con todas sus características
+    const what = (await productLookup(await flowContext()))(c.row.product);
+    if (!what.ready) return fail(`«${c.row.product}» todavía no existe. Crea una solicitud y defínelo en el paso Producto; la orden sale de ahí.`);
+    const photo_path = what.id ? (await requestProductRow(what.id))?.photo_path ?? null : null;
     const lab = defaultLabPoint(await listPoints().catch(() => []));
-    const created = await insertLabOrder(row, lab?.id ?? null, auth.user.id);
+    const created = await insertLabOrder({ ...row, product_id: what.id, specs: what.specs, photo_path }, lab?.id ?? null, auth.user.id);
     if (!created.ok) return fail(created.msg);
     // las solicitudes de ese producto pasan solas a "Solicitado al laboratorio"
     await advanceRequestsQuietly();
@@ -105,6 +116,7 @@ export async function deleteLabPurchase(_prev: LabFormState, form: FormData): Pr
   // con entregas ya registradas no se borra (se perderían lotes, fotos y conteos): se cancela
   const { data: deliveries } = await db().from("lab_deliveries").select("id").eq("purchase_id", id).limit(1);
   if ((deliveries ?? []).length) return fail("Ya tiene entregas registradas: cámbiala a Cancelada en vez de borrarla.");
+  if ((await getOrder(id))?.confirmed_at) return fail("El laboratorio ya la confirmó: cámbiala a Cancelada en vez de borrarla.");
   const { data: docs } = await db().from("lab_documents").select("storage_path").eq("purchase_id", id);
   const { error } = await db().from("lab_purchases").delete().eq("id", id);
   if (error) return fail(`No se pudo borrar: ${error.message}`);

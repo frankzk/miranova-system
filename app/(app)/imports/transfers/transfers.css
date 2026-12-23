@@ -135,3 +135,6 @@
 
 /* por qué un reparto todavía no puede salir (se está juntando en Guatemala) */
 .tr-waiting { display: block; margin-top: 2px; font-size: var(--t-sm); color: var(--warning); }
+
+/* las unidades de cortesía de una línea */
+.ub-tag { display: inline-block; padding: 0 6px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--t-xs); font-weight: 500; white-space: nowrap; }

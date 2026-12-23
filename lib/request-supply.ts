@@ -376,13 +376,16 @@ const whole = (v: string | undefined): number | null => {
 export type SupplyDecision =
   | { mode: "stock"; hub_units: number; units: 0 }
   | { mode: "import"; hub_units: number; units: number; join: string | null; eta: string | null }
-  | { mode: "lab"; hub_units: number; units: number; join: string | null; produce: number; promised_at: string | null };
+  | { mode: "lab"; hub_units: number; units: number; join: string };
 
-/** Valida cómo se atiende un producto de una solicitud. `free`: unidades libres de la orden o la importación a la que se quiere sumar (null: ya no está abierta). */
+/**
+ * Valida cómo se atiende un producto de una solicitud. Producirlo en una orden nueva va aparte, con sus demás
+ * productos (lib/order-draft.ts); aquí solo se suma a una que ya está abierta. `free`: unidades libres de la orden o la importación a la que se quiere sumar (null: ya no está abierta).
+ */
 export function cleanDecision(
-  input: { mode?: string; hub_units?: string; join?: string; produce?: string; promised_at?: string; eta?: string },
+  input: { mode?: string; hub_units?: string; join?: string; eta?: string },
   line: { product: string; quantity: number; byCountry: Record<string, number> },
-  ctx: { today: string; free: (orderId: string) => number | null },
+  ctx: { free: (orderId: string) => number | null },
 ): { ok: true; row: SupplyDecision } | { ok: false; msg: string } {
   if (!isSupplyMode(input.mode)) return { ok: false, msg: "Elige cómo se atiende." };
   if (sum(line.byCountry) < line.quantity) return { ok: false, msg: "Primero reparte las unidades por país: sin eso no se sabe cuánto va a cada uno." };
@@ -399,17 +402,10 @@ export function cleanDecision(
     const free = ctx.free(join);
     if (free === null) return { ok: false, msg: `${that[0].toUpperCase()}${that.slice(1)} ya no está abierta. Recarga la página.` };
     if (free < units) return { ok: false, msg: `A ${that} le quedan ${n(free)} u. sin solicitud y aquí faltan ${n(units)}. Crea ${fresh} o súbele la cantidad a esa.` };
-    return { ok: true, row: input.mode === "lab" ? { mode: "lab", hub_units: hub, units, join, produce: units, promised_at: null } : { mode: "import", hub_units: hub, units, join, eta: null } };
+    return { ok: true, row: input.mode === "lab" ? { mode: "lab", hub_units: hub, units, join } : { mode: "import", hub_units: hub, units, join, eta: null } };
   }
-  if (input.mode === "import") {
-    const eta = day(input.eta);
-    if (eta && !isDay(eta)) return { ok: false, msg: "Revisa la fecha estimada de llegada." };
-    return { ok: true, row: { mode: "import", hub_units: hub, units, join: null, eta } };
-  }
-  const produce = whole(input.produce);
-  if (produce === null || produce < units) return { ok: false, msg: `Escribe al menos las ${n(units)} unidades que faltan.` };
-  const promised = day(input.promised_at);
-  if (!promised) return { ok: false, msg: "Pon la fecha de entrega prometida." };
-  if (!isDay(promised) || promised < ctx.today) return { ok: false, msg: "La entrega prometida no puede ser una fecha pasada." };
-  return { ok: true, row: { mode: "lab", hub_units: hub, units, join: null, produce, promised_at: promised } };
+  if (input.mode === "lab") return { ok: false, msg: "Elige la orden a la que se suma o crea una nueva con sus productos." };
+  const eta = day(input.eta);
+  if (eta && !isDay(eta)) return { ok: false, msg: "Revisa la fecha estimada de llegada." };
+  return { ok: true, row: { mode: "import", hub_units: hub, units, join: null, eta } };
 }

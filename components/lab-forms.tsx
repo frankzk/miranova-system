@@ -12,7 +12,7 @@ type Action = (prev: State, form: FormData) => Promise<State>;
 export type LabValues = {
   id?: string; product?: string; lab_name?: string | null; status?: LabStatus; requested_at?: string; shipped_at?: string | null;
   arrived_at?: string | null; boxes?: number | null; qty_requested?: number; qty_courtesy?: number; distribution?: Distribution;
-  unit_price_gtq?: number | null; fx_gtq_per_usd?: number | null; notes?: string | null; promised_at?: string | null;
+  unit_price_gtq?: number | null; fx_gtq_per_usd?: number | null; notes?: string | null; promised_at?: string | null; confirmed_at?: string | null;
 };
 
 function Msg({ state }: { state: State }) {
@@ -50,6 +50,8 @@ export function LabForm({
   const [state, run] = useActionState(action, null);
   const sheet = useSheet();
   const uid = useId();
+  // confirmada por el laboratorio: el producto, las unidades y el reparto ya no se cambian
+  const locked = !!v.confirmed_at;
   const str = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
   const [qty, setQty] = useState(str(v.qty_requested));
   const [dist, setDist] = useState<Record<string, string>>(Object.fromEntries(LAB_DESTINATIONS.map((d) => [d.id, str(v.distribution?.[d.id])])));
@@ -71,10 +73,11 @@ export function LabForm({
   return (
     <StickyForm state={state} action={run} className="im-form lab-form">
       {v.id && <input type="hidden" name="id" value={v.id} />}
+      {locked && <p className="lab-locked">El laboratorio ya la confirmó: el producto, las unidades y el reparto quedan así. Un cambio se pide como una orden nueva.</p>}
       <div className="im-grid">
         <label className="field wide">
           <span>Producto</span>
-          <input className="input" name="product" defaultValue={v.product ?? ""} maxLength={160} required list={`${uid}-products`} autoComplete="off" placeholder="Ej.: Drenaje linfático Maya Verra" />
+          <input className="input" name="product" defaultValue={v.product ?? ""} maxLength={160} required readOnly={locked} list={`${uid}-products`} autoComplete="off" placeholder="Ej.: Drenaje linfático Maya Verra" />
         </label>
         <label className="field">
           <span>Laboratorio <span className="hint">opcional</span></span>
@@ -108,7 +111,7 @@ export function LabForm({
         </label>
         <label className="field">
           <span>Cantidad solicitada</span>
-          <input className="input" name="qty_requested" value={qty} onChange={(e) => setQty(e.currentTarget.value)} inputMode="numeric" pattern="[0-9][0-9,]*" required placeholder="1000" />
+          <input className="input" name="qty_requested" value={qty} onChange={(e) => setQty(e.currentTarget.value)} inputMode="numeric" pattern="[0-9][0-9,]*" required readOnly={locked} placeholder="1000" />
         </label>
         <p className="lab-total wide">
           {(v.qty_courtesy ?? 0) > 0
@@ -123,7 +126,7 @@ export function LabForm({
               <label key={d.id} className="field">
                 <span>{d.label}</span>
                 <input
-                  className="input" name={`d_${d.id}`} value={dist[d.id]} inputMode="numeric" pattern="[0-9][0-9,]*" placeholder="0"
+                  className="input" name={`d_${d.id}`} value={dist[d.id]} inputMode="numeric" pattern="[0-9][0-9,]*" readOnly={locked} placeholder="0"
                   onChange={(e) => {
                     const val = e.currentTarget.value;
                     setDist((p) => ({ ...p, [d.id]: val }));

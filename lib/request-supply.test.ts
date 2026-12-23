@@ -78,6 +78,12 @@ test("por enviar: lo de una solicitud no se cuenta otra vez en el reparto de su 
   assert.deepEqual(pending(new Map(), { orders: [big] }).map((r) => [r.country, r.pending]), [["HN", 250], ["HN", 300], ["SV", 150], ["SV", 400]]);
   // la cortesía de la orden se sigue mandando aunque todo lo demás sea de la solicitud
   assert.deepEqual(pending(states(), { courtesy: new Map([["o1", { miranova_hn: 30 }]]) }).filter((r) => r.source.startsWith("lab:")).map((r) => r.pending), [30]);
+  // y sale de la bodega de Guatemala junto con lo solicitado: espera lo mismo que la solicitud
+  const courtesy = new Map([["o1", { miranova_hn: 30 }]]);
+  const gift = (s: ReturnType<typeof states>, orders?: SupplyOrder[]) => pendingFromOrigins(pending(s, { orders, courtesy }), POINTS, ["hub"]).filter((r) => r.country === "HN").map((r) => [r.pending, r.courtesy ?? 0, !!r.waiting]);
+  assert.deepEqual(gift(states()), [[250, 0, true], [30, 30, true]]);
+  const arrived = [order({ deliveries: [delivery({ reception: { arrived_at: "2026-12-10", received: 250, damaged: 0 } })] })];
+  assert.deepEqual(gift(states({ orders: arrived }), arrived), [[250, 0, false], [30, 30, false]]);
 });
 
 test("lo que se junta en Guatemala sale de esa bodega, aunque sea maquilado para Honduras", () => {
@@ -184,20 +190,20 @@ test("solo para Guatemala y ya está todo: termina al decidirlo", () => {
   const s = states({ requests: [r], links: [link({ mode: "stock", lab_purchase_id: null, hub_units: 100, units: 0 })], orders: [] });
   const e = flowEvidence([r], [], s).get("r1")!;
   assert.equal(autoStatus(r, e), "done");
-  assert.deepEqual(journeyOf(r, s, e).steps.map((x) => [x.id, x.state]), [["request", "done"], ["decide", "done"], ["entry", "done"]]);
+  assert.deepEqual(journeyOf(r, s, e).steps.map((x) => [x.id, x.state]), [["request", "done"], ["product", "done"], ["decide", "done"], ["entry", "done"]]);
 });
 
 test("el recorrido: solo los pasos que la solicitud necesita, y a quién le toca", () => {
   const walk = (r: StoreRequest, s: ReturnType<typeof states>, ships: FlowShipment[] = []) => journeyOf(r, s, flowEvidence([r], ships, s).get(r.id));
   // sin decidir
   let j = walk(req(), new Map());
-  assert.deepEqual([j.current, j.since, j.open_ended, j.steps.map((x) => x.id)], ["decide", "2026-12-01", true, ["request", "decide"]]);
+  assert.deepEqual([j.current, j.since, j.open_ended, j.steps.map((x) => x.id)], ["decide", "2026-12-01", true, ["request", "product", "decide"]]);
   // varios países sin reparto: primero repartir
   assert.equal(walk(req({ items: [{ product: CREAM, quantity: 400 }] }), new Map()).current, "request");
   // en producción
   j = walk(req({ status: "lab_requested" }), states());
   assert.deepEqual([j.current, j.since], ["production", "2026-12-02"]);
-  assert.deepEqual(j.steps.map((x) => x.id), ["request", "decide", "production", "hub", "transfer", "arrival", "entry"]);
+  assert.deepEqual(j.steps.map((x) => x.id), ["request", "product", "decide", "production", "hub", "transfer", "arrival", "entry"]);
   // salió del laboratorio: le toca a la bodega de Guatemala
   j = walk(req({ status: "lab_requested" }), states({ orders: [order({ deliveries: [delivery()] })] }));
   assert.deepEqual([j.current, j.since], ["hub", "2026-12-08"]);
@@ -222,7 +228,7 @@ test("una solicitud de antes que ya se envió no pide decidir", () => {
   const r = req({ status: "in_progress" });
   const s: FlowShipment = { code: "TR-2026-005", kind: "transfer", product: CREAM, country: "HN", place: "SPS", units: 250, source: null, stage: "transit", date: "2026-12-05" };
   const j = journeyOf(r, new Map(), flowEvidence([r], [s, { ...s, country: "SV", units: 150 }]).get("r1"));
-  assert.deepEqual([j.lines[0].inferred, j.current, j.steps.map((x) => x.id)], [true, "arrival", ["request", "decide", "transfer", "arrival", "entry"]]);
+  assert.deepEqual([j.lines[0].inferred, j.current, j.steps.map((x) => x.id)], [true, "arrival", ["request", "product", "decide", "transfer", "arrival", "entry"]]);
 });
 
 test("a quién le toca, por su nombre; si no tiene usuario, por su bodega", () => {
@@ -245,18 +251,16 @@ test("recordatorios: a los de afuera no se les dice la tienda", () => {
 
 test("decidir: lo que se pide en cada opción", () => {
   const line = { product: CREAM, quantity: 400, byCountry: { HN: 250, SV: 150 } };
-  const ctx = { today: "2026-12-22", free: (id: string) => (id === "o1" ? 250 : id === "o2" ? 100 : null) };
+  const ctx = { free: (id: string) => (id === "o1" ? 250 : id === "o2" ? 100 : null) };
   const msg = (input: Parameters<typeof cleanDecision>[0], l = line) => {
     const r = cleanDecision(input, l, ctx);
     return r.ok ? r.row : r.msg;
   };
-  assert.deepEqual(msg({ mode: "lab", hub_units: "150", produce: "500", promised_at: "2027-01-08" }), { mode: "lab", hub_units: 150, units: 250, join: null, produce: 500, promised_at: "2027-01-08" });
-  assert.deepEqual(msg({ mode: "lab", hub_units: "150", join: "o1" }), { mode: "lab", hub_units: 150, units: 250, join: "o1", produce: 250, promised_at: null });
+  assert.deepEqual(msg({ mode: "lab", hub_units: "150", join: "o1" }), { mode: "lab", hub_units: 150, units: 250, join: "o1" });
   assert.match(msg({ mode: "lab", hub_units: "150", join: "o2" }) as string, /le quedan 100 u\. sin solicitud y aquí faltan 250/);
   assert.match(msg({ mode: "lab", hub_units: "150", join: "o9" }) as string, /^Esa orden ya no está abierta/);
-  assert.equal(msg({ mode: "lab", hub_units: "150", produce: "200", promised_at: "2027-01-08" }), "Escribe al menos las 250 unidades que faltan.");
-  assert.equal(msg({ mode: "lab", hub_units: "150", produce: "250" }), "Pon la fecha de entrega prometida.");
-  assert.match(msg({ mode: "lab", hub_units: "400", produce: "1" }) as string, /elige «Ya está todo en Guatemala»/);
+  assert.match(msg({ mode: "lab", hub_units: "150" }) as string, /^Elige la orden a la que se suma/);
+  assert.match(msg({ mode: "lab", hub_units: "400", join: "o1" }) as string, /elige «Ya está todo en Guatemala»/);
   assert.deepEqual(msg({ mode: "import", hub_units: "", eta: "" }), { mode: "import", hub_units: 0, units: 400, join: null, eta: null });
   assert.deepEqual(msg({ mode: "stock" }), { mode: "stock", hub_units: 400, units: 0 });
   assert.match(msg({ mode: "stock" }, { ...line, byCountry: { HN: 0, SV: 0 } }) as string, /^Primero reparte/);

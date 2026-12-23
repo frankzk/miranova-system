@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { IconCheck } from "@/components/icons";
 import { PageHead } from "@/components/ui";
+import { CourtesyTag } from "@/components/units-breakdown";
 import { requireBodega } from "@/lib/auth";
 import { canCount, countSummary, receptionState, type BodegaEntry } from "@/lib/bodega";
 import { listBodegaEntries } from "@/lib/bodega-data";
 import { countryByCode } from "@/lib/countries";
-import { fmtInt } from "@/lib/format";
+import { fmtInt, todayIn } from "@/lib/format";
 import { importCountable, importCounted, importTotals, listHubImports } from "@/lib/bodega-imports";
+import { orderBase } from "@/lib/lab-purchases";
 import { canCountDelivery, hubPoint, receptionText } from "@/lib/production";
-import { listHubDeliveries, type HubDelivery } from "@/lib/production-data";
+import { listHubDeliveries, orderKey, type HubDelivery } from "@/lib/production-data";
 import { dayLabel, hasIssues } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import "./bodega.css";
@@ -25,7 +27,7 @@ function Products({ e }: { e: BodegaEntry }) {
   return (
     <ul className="bd-prods" aria-label="Productos">
       {shown.map((l) => (
-        <li key={l.id}><span className="q">{fmtInt(l.qty)} u.</span> {l.name}{l.variant && <span className="bd-variant">{l.variant}</span>}</li>
+        <li key={l.id}><span className="q">{fmtInt(l.qty)} u.</span> {l.name}{l.variant && <span className="bd-variant">{l.variant}</span>} <CourtesyTag name={l.name} qty={l.qty} courtesy={l.courtesy} /></li>
       ))}
       {e.lines.length > shown.length && <li className="more">y {e.lines.length - shown.length} más</li>}
     </ul>
@@ -41,18 +43,85 @@ export default async function BodegaPage() {
   const [entries, points, lab] = await Promise.all([listBodegaEntries(user.point_ids), listPoints(), listHubDeliveries(user.point_ids)]);
   const mine = points.filter((p) => user.point_ids.includes(p.id));
   const pending = entries.filter((e) => !e.arrival);
-  const received = entries.filter((e) => e.arrival).slice(0, 40);
   const many = mine.length > 1;
+  const today = todayIn();
   // lo que entrega el laboratorio en su bodega (la de Guatemala)
   const labPending = lab.filter((x) => !x.delivery.reception);
-  const labReceived = lab.filter((x) => x.delivery.reception).slice(0, 40);
+  // una orden con varios productos se recibe junta: una tarjeta por orden
+  const labGroups = [...labPending.reduce((m, x) => m.set(orderKey(x.order), [...(m.get(orderKey(x.order)) ?? []), x]), new Map<string, HubDelivery[]>()).values()];
   const pointName = (id: string) => points.find((p) => p.id === id)?.name ?? "Laboratorio";
   const labTitle = (x: HubDelivery) => `${x.order.code ?? "Orden"} · entrega ${x.delivery.number}`;
   // las importaciones que llegan a su país, si su bodega es la de Guatemala
   const hub = hubPoint(points);
   const imports = hub && user.point_ids.includes(hub.id) ? await listHubImports(hub.country) : [];
   const impPending = imports.filter((i) => !importCounted(i));
-  const impReceived = imports.filter((i) => importCounted(i));
+  // lo contado y lo que ya terminó: entrar a Drop es el final del proceso
+  const gotLab = lab.filter((x) => x.delivery.reception), gotImp = imports.filter((i) => importCounted(i)), gotTr = entries.filter((e) => e.arrival);
+  const counted = { lab: gotLab.filter((x) => !x.delivery.stocked_at), imp: gotImp.filter((i) => importCountable(i)), tr: gotTr.filter((e) => receptionState(e) !== "stocked") };
+  const entered = { lab: gotLab.filter((x) => x.delivery.stocked_at).slice(0, 40), imp: gotImp.filter((i) => !importCountable(i)).slice(0, 40), tr: gotTr.filter((e) => receptionState(e) === "stocked").slice(0, 40) };
+
+  const done = (x: typeof counted, empty: string) => x.lab.length + x.imp.length + x.tr.length === 0 ? <div className="panel"><p className="bd-empty">{empty}</p></div> : (
+    <ul className="bd-cards">
+      {x.lab.map(({ order, delivery: d }) => {
+        const r = d.reception!;
+        const issues = r.received < d.qty || r.damaged > 0;
+        return (
+          <li key={d.id} className="bd-card bd-card-done">
+            <div className="bd-card-top">
+              <span className="bd-code">{labTitle({ order, delivery: d })}</span>
+              {d.stocked_at ? <span className="pill" data-tone="success">Ingresado en Drop</span> : <span className="pill" data-tone="accent">Recibido</span>}
+            </div>
+            <p className="bd-route">{order.product} · llegó el {dayLabel(r.arrived_at)}</p>
+            <p className={issues ? "bd-result bd-bad" : "bd-result bd-ok"}>{!issues && <IconCheck aria-hidden />} {receptionText(d)}</p>
+            <div className="bd-card-actions">
+              <Link className="btn" href={`/bodega/entrega/${d.id}/comprobante`}>Ver comprobante</Link>
+              {canCountDelivery(d) && <Link className="btn btn-ghost" href={`/bodega/entrega/${d.id}`}>Corregir conteo</Link>}
+            </div>
+          </li>
+        );
+      })}
+      {x.imp.map((i) => {
+        const t = importTotals(i);
+        const issues = t.missing > 0 || t.damaged > 0;
+        return (
+          <li key={i.id} className="bd-card bd-card-done">
+            <div className="bd-card-top">
+              <span className="bd-code">{i.code}</span>
+              {importCountable(i) ? <span className="pill" data-tone="accent">Recibido</span> : <span className="pill" data-tone="success">Ingresado en Drop</span>}
+            </div>
+            <p className="bd-route">Importación · llegó el {dayLabel(i.arrived_at)}</p>
+            <p className={issues ? "bd-result bd-bad" : "bd-result bd-ok"}>
+              {!issues && <IconCheck aria-hidden />} {fmtInt(t.received)} de {fmtInt(t.ordered)} u.{t.missing ? ` · faltan ${fmtInt(t.missing)}` : ""}{t.damaged ? ` · ${fmtInt(t.damaged)} dañadas` : ""}
+            </p>
+            <div className="bd-card-actions">
+              <Link className="btn" href={`/bodega/importacion/${i.id}/comprobante`}>Ver comprobante</Link>
+              {importCountable(i) && <Link className="btn btn-ghost" href={`/bodega/importacion/${i.id}`}>Corregir conteo</Link>}
+            </div>
+          </li>
+        );
+      })}
+      {x.tr.map((e) => {
+        const state = receptionState(e);
+        const issues = hasIssues(e.totals);
+        return (
+          <li key={`${e.transfer_id}:${e.dest_id}`} className="bd-card bd-card-done">
+            <div className="bd-card-top">
+              <span className="bd-code">{e.code}</span>
+              {state === "stocked" ? <span className="pill" data-tone="success">Ingresado en Drop</span> : <span className="pill" data-tone="accent">Recibido</span>}
+            </div>
+            <p className="bd-route">De {e.origin}{many && <> a <b>{e.dest}</b></>} · llegó el {dayLabel(e.arrival!.arrived_at)}</p>
+            <p className={issues ? "bd-result bd-bad" : "bd-result bd-ok"}>
+              {!issues && <IconCheck aria-hidden />} {fmtInt(e.totals.received)} de {fmtInt(e.totals.sent)} u. · {countSummary(e.totals)}
+            </p>
+            <div className="bd-card-actions">
+              <Link className="btn" href={href(e, true)}>Ver comprobante</Link>
+              {canCount(e.arrival) && <Link className="btn btn-ghost" href={href(e)}>Corregir conteo</Link>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
     <div className="page page-narrow bd-page">
@@ -71,30 +140,33 @@ export default async function BodegaPage() {
       ) : (
         <>
           <section aria-labelledby="bd-pending-h">
-            <h2 className="bd-h" id="bd-pending-h">Por recibir <span className="c">{pending.length + labPending.length + impPending.length}</span></h2>
+            <h2 className="bd-h" id="bd-pending-h">Por recibir <span className="c">{pending.length + labGroups.length + impPending.length}</span></h2>
             {pending.length + labPending.length + impPending.length === 0 ? (
               <div className="panel"><p className="bd-empty">No hay nada en camino a tu bodega.</p></div>
             ) : (
               <ul className="bd-cards">
-                {labPending.map(({ order, delivery: d }) => (
-                  <li key={d.id} className="bd-card">
-                    <div className="bd-card-top">
-                      <span className="bd-code">{labTitle({ order, delivery: d })}</span>
-                      <span className="pill" data-tone="info">Del laboratorio</span>
-                    </div>
-                    <p className="bd-route">De {pointName(order.lab_point_id ?? "")}{many && <> a <b>{pointName(d.dest_point_id)}</b></>}</p>
-                    <ul className="bd-prods" aria-label="Productos">
-                      <li><span className="q">{fmtInt(d.qty)} u.</span> {order.product}</li>
-                      {d.courtesy_qty > 0 && <li><span className="q">{fmtInt(d.courtesy_qty)} u.</span> de cortesía</li>}
-                    </ul>
-                    <dl className="bd-facts">
-                      <div><dt>Lote</dt><dd>{d.lot}</dd></div>
-                      <div><dt>Cajas</dt><dd>{fmtInt(d.boxes)}</dd></div>
-                      <div><dt>Salió</dt><dd>{shortDay(d.dispatched_at)}</dd></div>
-                    </dl>
-                    <Link className="btn btn-primary bd-cta" href={`/bodega/entrega/${d.id}`}>Registrar lo que llegó</Link>
-                  </li>
-                ))}
+                {labGroups.map((g) => {
+                  const { order, delivery: d } = g[0];
+                  const days = [...new Set(g.map((x) => x.delivery.dispatched_at))].sort();
+                  return (
+                    <li key={d.id} className="bd-card">
+                      <div className="bd-card-top">
+                        <span className="bd-code">{g.length > 1 ? orderBase(order.code) ?? "Orden" : labTitle(g[0])}</span>
+                        <span className="pill" data-tone="info">Del laboratorio</span>
+                      </div>
+                      <p className="bd-route">De {pointName(order.lab_point_id ?? "")}{many && <> a <b>{pointName(d.dest_point_id)}</b></>}{g.length > 1 && ` · ${g.length} productos`}</p>
+                      <ul className="bd-prods" aria-label="Productos">
+                        {g.map((x) => <li key={x.delivery.id}><span className="q">{fmtInt(x.delivery.qty)} u.</span> {x.order.product}{x.delivery.courtesy_qty > 0 && <span className="more"> + {fmtInt(x.delivery.courtesy_qty)} de cortesía</span>}</li>)}
+                      </ul>
+                      <dl className="bd-facts">
+                        <div><dt>{g.length > 1 ? "Unidades" : "Lote"}</dt><dd>{g.length > 1 ? fmtInt(g.reduce((s, x) => s + x.delivery.qty + x.delivery.courtesy_qty, 0)) : d.lot}</dd></div>
+                        <div><dt>Cajas</dt><dd>{fmtInt(g.reduce((s, x) => s + x.delivery.boxes, 0))}</dd></div>
+                        <div><dt>{days[0] > today ? "Sale" : "Salió"}</dt><dd>{days.length > 1 ? `${shortDay(days[0])} y ${shortDay(days.at(-1)!)}` : shortDay(days[0])}</dd></div>
+                      </dl>
+                      <Link className="btn btn-primary bd-cta" href={`/bodega/entrega/${d.id}`}>{g.length > 1 ? "Contar lo que llegó" : "Registrar lo que llegó"}</Link>
+                    </li>
+                  );
+                })}
                 {impPending.map((i) => (
                   <li key={i.id} className="bd-card">
                     <div className="bd-card-top">
@@ -135,71 +207,15 @@ export default async function BodegaPage() {
           </section>
 
           <section aria-labelledby="bd-done-h">
-            <h2 className="bd-h" id="bd-done-h">Recibidos <span className="c">{received.length + labReceived.length + impReceived.length}</span></h2>
-            {received.length + labReceived.length + impReceived.length === 0 ? (
-              <div className="panel"><p className="bd-empty">Cuando registres una llegada, queda aquí con su comprobante.</p></div>
-            ) : (
-              <ul className="bd-cards">
-                {labReceived.map(({ order, delivery: d }) => {
-                  const r = d.reception!;
-                  const issues = r.received < d.qty || r.damaged > 0;
-                  return (
-                    <li key={d.id} className="bd-card bd-card-done">
-                      <div className="bd-card-top">
-                        <span className="bd-code">{labTitle({ order, delivery: d })}</span>
-                        {d.stocked_at ? <span className="pill" data-tone="success">Ingresado en Drop</span> : <span className="pill" data-tone="accent">Recibido</span>}
-                      </div>
-                      <p className="bd-route">{order.product} · llegó el {dayLabel(r.arrived_at)}</p>
-                      <p className={issues ? "bd-result bd-bad" : "bd-result bd-ok"}>{!issues && <IconCheck aria-hidden />} {receptionText(d)}</p>
-                      <div className="bd-card-actions">
-                        <Link className="btn" href={`/bodega/entrega/${d.id}/comprobante`}>Ver comprobante</Link>
-                        {canCountDelivery(d) && <Link className="btn btn-ghost" href={`/bodega/entrega/${d.id}`}>Corregir conteo</Link>}
-                      </div>
-                    </li>
-                  );
-                })}
-                {impReceived.map((i) => {
-                  const t = importTotals(i);
-                  const issues = t.missing > 0 || t.damaged > 0;
-                  return (
-                    <li key={i.id} className="bd-card bd-card-done">
-                      <div className="bd-card-top">
-                        <span className="bd-code">{i.code}</span>
-                        {importCountable(i) ? <span className="pill" data-tone="accent">Recibido</span> : <span className="pill" data-tone="success">Ingresado en Drop</span>}
-                      </div>
-                      <p className="bd-route">Importación · llegó el {dayLabel(i.arrived_at)}</p>
-                      <p className={issues ? "bd-result bd-bad" : "bd-result bd-ok"}>
-                        {!issues && <IconCheck aria-hidden />} {fmtInt(t.received)} de {fmtInt(t.ordered)} u.{t.missing ? ` · faltan ${fmtInt(t.missing)}` : ""}{t.damaged ? ` · ${fmtInt(t.damaged)} dañadas` : ""}
-                      </p>
-                      <div className="bd-card-actions">
-                        <Link className="btn" href={`/bodega/importacion/${i.id}/comprobante`}>Ver comprobante</Link>
-                        {importCountable(i) && <Link className="btn btn-ghost" href={`/bodega/importacion/${i.id}`}>Corregir conteo</Link>}
-                      </div>
-                    </li>
-                  );
-                })}
-                {received.map((e) => {
-                  const state = receptionState(e);
-                  const issues = hasIssues(e.totals);
-                  return (
-                    <li key={`${e.transfer_id}:${e.dest_id}`} className="bd-card bd-card-done">
-                      <div className="bd-card-top">
-                        <span className="bd-code">{e.code}</span>
-                        {state === "stocked" ? <span className="pill" data-tone="success">Ingresado en Drop</span> : <span className="pill" data-tone="accent">Recibido</span>}
-                      </div>
-                      <p className="bd-route">De {e.origin}{many && <> a <b>{e.dest}</b></>} · llegó el {dayLabel(e.arrival!.arrived_at)}</p>
-                      <p className={issues ? "bd-result bd-bad" : "bd-result bd-ok"}>
-                        {!issues && <IconCheck aria-hidden />} {fmtInt(e.totals.received)} de {fmtInt(e.totals.sent)} u. · {countSummary(e.totals)}
-                      </p>
-                      <div className="bd-card-actions">
-                        <Link className="btn" href={href(e, true)}>Ver comprobante</Link>
-                        {canCount(e.arrival) && <Link className="btn btn-ghost" href={href(e)}>Corregir conteo</Link>}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <h2 className="bd-h" id="bd-done-h">Recibidos <span className="c">{counted.lab.length + counted.imp.length + counted.tr.length}</span></h2>
+            <p className="bd-hint bd-h-hint">Ya los contaste. Falta que entren a Drop: hasta entonces puedes corregir tu conteo.</p>
+            {done(counted, "Lo que registres queda aquí hasta que entre a Drop.")}
+          </section>
+
+          <section aria-labelledby="bd-drop-h">
+            <h2 className="bd-h" id="bd-drop-h">Ingresados a Drop <span className="c">{entered.lab.length + entered.imp.length + entered.tr.length}</span></h2>
+            <p className="bd-hint bd-h-hint">Fin del proceso: ya están en el inventario de Drop.</p>
+            {done(entered, "Todavía no entra nada a Drop.")}
           </section>
         </>
       )}

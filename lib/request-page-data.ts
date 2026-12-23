@@ -9,9 +9,10 @@ import { flowEvidence, sameProduct } from "./request-flow";
 import { contextSupply, flowContext, type FlowContext, type ImportLine } from "./request-flow-data";
 import type { BoardRow } from "./request-board";
 import { journeyOf, stepInfo, stepLate, whoDoes, whoList, type Journey, type JourneyLine, type StepPerson, type StepPlaces } from "./request-steps";
-import { freeUnits, type SupplyState } from "./request-supply";
+import { productProblem, productStates, similarProducts, type ProductState } from "./product-specs";
+import { claimsByOrder, fitDistribution, freeUnits, supplyKey, type SupplyState } from "./request-supply";
 import { norm } from "./store-requests";
-import { listRequests, type RequestRow } from "./store-requests-data";
+import { listRequestProducts, listRequests, type RequestRow } from "./store-requests-data";
 import { db } from "./supabase";
 import { HUB_COUNTRY, isReceivingPoint, sentBySource, type TransferFull, type TransferPoint } from "./transfers";
 import { documentsOf, listTransferCosts } from "./transfers-data";
@@ -35,7 +36,15 @@ export type LineView = JourneyLine & {
   in_hub: number | null;
   /** Lo que el aviso de inventario dijo que podía salir de Guatemala, si la solicitud salió de un aviso. */
   suggested: number | null;
+  /** Productos de Drop que se parecen, para elegir si es alguno de esos. Solo mientras no se sabe qué es. */
+  alike: DropMatch[];
 };
+
+/** Un producto de Drop: su nombre, el país de la cuenta y su foto. */
+export type DropMatch = { account_id: string; external_id: string; name: string; image_url: string | null; account_name: string };
+
+/** Un producto de otra solicitud que también está por decidir: se puede sumar a la misma orden. */
+export type OtherLine = { request_id: string; store: string; product: string; quantity: number; byCountry: Record<string, number>; what: ProductState };
 
 export type TransferView = Pick<TransferFull, "id" | "code" | "status" | "shipped_at" | "eta" | "carrier" | "dest_country"> & {
   docs: { id: string; kind: string }[];
@@ -53,6 +62,8 @@ export type RequestPage = {
   places: StepPlaces;
   /** Quién decidió cada cosa, por usuario. */
   names: Record<string, string>;
+  /** Lo que está por decidir en otras solicitudes y se puede producir en la misma orden. */
+  others: OtherLine[];
 };
 
 type UserRow = { id: string; name: string; permissions: StepPerson["permissions"] | null; point_ids?: string[] | null; is_owner: boolean; active: boolean };
@@ -63,6 +74,28 @@ export const stepPeople = cache(async (): Promise<(StepPerson & { id: string })[
   if (error) return [];
   return ((data ?? []) as UserRow[]).map((u) => ({ id: u.id, name: u.name, permissions: u.permissions ?? [], point_ids: u.point_ids ?? [], is_owner: u.is_owner, active: u.active }));
 });
+
+/** Los productos de las cuentas de Drop (los que ya existen), con su foto. */
+export const dropCatalog = cache(async (): Promise<DropMatch[]> => {
+  const accounts = await dropAccounts();
+  const name = new Map(accounts.map((a) => [a.id, a.name]));
+  const out: DropMatch[] = [];
+  // de a mil: la base no entrega más en una sola lectura
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db().from("products").select("account_id, external_id, name, image_url").in("account_id", [...name.keys()]).order("account_id").order("external_id").range(from, from + 999);
+    if (error) throw error;
+    const page = (data ?? []) as Omit<DropMatch, "account_name">[];
+    out.push(...page.map((p) => ({ ...p, account_name: name.get(p.account_id) ?? "" })));
+    if (page.length < 1000) return out.sort((a, b) => a.name.localeCompare(b.name, "es"));
+  }
+});
+
+/** Dice de cada producto si ya existe (en Drop, en una orden o en una importación) o si falta definirlo. */
+export async function productLookup(ctx: Pick<FlowContext, "orders" | "imports">): Promise<(name: string) => ProductState> {
+  // sin el catálogo no se puede decir que un producto no existe: mejor que falle a pedir datos que no hacen falta
+  const [created, drop] = await Promise.all([listRequestProducts(), dropCatalog()]);
+  return productStates({ created, drop: drop.map((p) => p.name), made: [...ctx.orders.filter((o) => o.status !== "cancelled").map((o) => o.product), ...ctx.imports.map((i) => i.name)] });
+}
 
 /** Lo que hay disponible en Drop Guatemala, por nombre de producto. Si no se puede leer, la página sigue sin eso. */
 async function hubStock(): Promise<{ name: string; stock: number }[]> {
@@ -90,11 +123,21 @@ function sharesOf(ref: string, total: number, supply: ReadonlyMap<string, Supply
   return { shares: shares.sort((a, b) => Number(b.mine) - Number(a.mine)), free: freeUnits(ref, total, supply.values(), sent) };
 }
 
-/** Órdenes e importaciones abiertas del mismo producto, con lo que les queda sin solicitud. */
-export function joinable(product: string, key: string, ctx: Pick<FlowContext, "orders" | "imports" | "transfers">, supply: ReadonlyMap<string, SupplyState>): { orders: Candidate[]; imports: Candidate[] } {
+/**
+ * Órdenes e importaciones abiertas del mismo producto, con lo que les queda sin solicitud. Una orden que el laboratorio
+ * ya confirmó solo sale si no hay que cambiarle el reparto: eso se pide como una orden nueva.
+ */
+export function joinable(product: string, key: string, byCountry: Record<string, number>, ctx: Pick<FlowContext, "orders" | "imports" | "transfers">, supply: ReadonlyMap<string, SupplyState>): { orders: Candidate[]; imports: Candidate[] } {
   const sent = sentBySource(ctx.transfers);
+  const claims = claimsByOrder([...supply.values()].filter((s) => supplyKey(s.link.request_id, s.product) !== key));
+  const fits = (o: Order) => {
+    if (!o.confirmed_at) return true;
+    const claimed = { ...claims.get(o.id) };
+    for (const [c, units] of Object.entries(byCountry)) claimed[c] = (claimed[c] ?? 0) + units;
+    return !fitDistribution(o, claimed).moved.length;
+  };
   const orders = ctx.orders
-    .filter((o) => o.status !== "cancelled" && o.status !== "arrived" && !o.progress.complete && sameProduct(o.product, product))
+    .filter((o) => o.status !== "cancelled" && o.status !== "arrived" && !o.progress.complete && sameProduct(o.product, product) && fits(o))
     .map((o) => ({ id: o.id, code: o.code ?? "Orden sin código", product: o.product, total: o.qty_requested, free: freeUnits(o.id, o.qty_requested, supply.values(), sent, key), date: o.promised_at ?? null }));
   const byImport = new Map<string, Candidate>();
   for (const i of ctx.imports) {
@@ -117,7 +160,10 @@ export async function requestPage(id: string): Promise<RequestPage | null> {
   const supply = contextSupply(requests, ctx);
   // en espera o descartada no lleva prueba; aquí se calcula igual para mostrar lo que ya había pasado
   const evidence = flowEvidence(requests.map((r) => (r.id === id && (r.status === "on_hold" || r.status === "dropped") ? { ...r, status: "pending" as const } : r)), ctx.shipments, supply).get(id);
-  const journey = journeyOf(request, supply, evidence);
+  const what = await productLookup(ctx);
+  const journey = journeyOf(request, supply, evidence, what);
+  const undefinedLines = journey.lines.some((l) => !l.what.ready && !l.decided && !l.inferred);
+  const catalog = undefinedLines ? await dropCatalog() : [];
   const deciding = journey.lines.some((l) => !l.decided && !l.inferred);
   const [stock, suggested] = deciding
     ? await Promise.all([hubStock().catch((e) => (console.error("solicitud: existencias en Guatemala", e), [])), alertTransfer(id).catch(() => null)])
@@ -131,14 +177,16 @@ export async function requestPage(id: string): Promise<RequestPage | null> {
     const ref = order?.id ?? imp?.id;
     const total = order ? order.qty_requested : items.filter((i) => sameProduct(i.name, l.product)).reduce((s, i) => s + i.qty, 0);
     // el mismo nombre; si no, uno parecido, pero solo si no hay duda de cuál es
-    const same = stock.filter((s) => norm(s.name) === norm(l.product)), alike = stock.filter((s) => sameProduct(s.name, l.product));
+    const called = [l.product, l.what.dropName ?? l.product].map(norm);
+    const same = stock.filter((s) => called.includes(norm(s.name))), alike = stock.filter((s) => sameProduct(s.name, l.product));
     const found = same.length ? same : alike.length === 1 ? alike : [];
     return {
       ...l, order, import: imp,
       ...(ref ? sharesOf(ref, total, supply, sent, requests, l.key) : { shares: [], free: 0 }),
-      ...(l.decided || l.inferred ? { orders: [], imports: [] } : joinable(l.product, l.key, ctx, supply)),
+      ...(l.decided || l.inferred ? { orders: [], imports: [] } : joinable(l.product, l.key, l.byCountry, ctx, supply)),
       in_hub: found.length ? found.reduce((s, x) => s + x.stock, 0) : null,
       suggested: journey.lines.length === 1 ? suggested : null,
+      alike: l.what.ready || l.decided || l.inferred ? [] : similarProducts(l.product, catalog),
     };
   });
 
@@ -159,7 +207,18 @@ export async function requestPage(id: string): Promise<RequestPage | null> {
   return {
     request, requests, journey: { ...journey, lines }, transfers, points: ctx.points, people, names: Object.fromEntries(people.map((u) => [u.id, u.name])),
     places: { hub: hub && { id: hub.id, name: hub.name }, lab: lab && { id: lab.id, name: lab.name }, dests: waitingPlaces(journey, transfers, ctx.points) },
+    others: journey.current === "decide" ? openLines(requests.filter((r) => r.id !== id), ctx, supply, what) : [],
   };
+}
+
+/** Los productos por decidir de estas solicitudes que ya se pueden producir: repartidos por país y definidos. */
+export function openLines(requests: readonly RequestRow[], ctx: Pick<FlowContext, "shipments">, supply: ReadonlyMap<string, SupplyState>, what: (name: string) => ProductState): OtherLine[] {
+  const evidence = flowEvidence(requests, ctx.shipments, supply);
+  return requests.flatMap((r) => {
+    const j = journeyOf(r, supply, evidence.get(r.id), what);
+    if (j.current !== "decide") return [];
+    return j.lines.filter((l) => !l.decided && !l.inferred && !productProblem(l.what, "lab")).map((l) => ({ request_id: r.id, store: r.store_name, product: l.product, quantity: l.quantity, byCountry: l.byCountry, what: l.what }));
+  });
 }
 
 /** Las bodegas a las que va un traslado, con el día en que llegó a cada una. */
@@ -190,8 +249,9 @@ export async function requestBoard(requests: readonly RequestRow[], today: strin
   const hub = hubPoint(ctx.points), defaultLab = defaultLabPoint(ctx.points);
   const orders = new Map(ctx.orders.map((o) => [o.id, o]));
   const byCode = new Map(ctx.transfers.map((t) => [t.code, t]));
+  const what = await productLookup(ctx);
   return requests.map((request) => {
-    const journey = journeyOf(request, supply, evidence.get(request.id));
+    const journey = journeyOf(request, supply, evidence.get(request.id), what);
     const { current, since } = journey;
     if (!current) return { request, journey, who: [], whoText: "", late: false };
     const mine = [...new Set(journey.lines.flatMap((l) => l.legs).flatMap((l) => l.codes))].flatMap((c) => byCode.get(c) ?? []);

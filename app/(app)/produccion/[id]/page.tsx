@@ -2,14 +2,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { IconCheck, IconDownload } from "@/components/icons";
 import { RemoveButton } from "@/components/import-forms";
-import { DeliveryForm } from "@/components/production-forms";
+import { OrderLines } from "@/components/order-lines";
+import { SpecsView } from "@/components/product-specs-view";
+import { ConfirmOrderForm, DeliveryForm, PromiseButton } from "@/components/production-forms";
 import { PageHead } from "@/components/ui";
 import { requireLab } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
-import { fmtInt } from "@/lib/format";
+import { fmtInt, todayIn } from "@/lib/format";
+import { orderBase, orderPhotoUrl, sameOrder } from "@/lib/lab-purchases";
 import { producesAt } from "@/lib/permissions";
-import { countryAllocation, progressText, receptionText, replaceLines, visibleToLab } from "@/lib/production";
-import { docsOf, getOrder } from "@/lib/production-data";
+import { hasLabSpecs } from "@/lib/product-specs";
+import { countryAllocation, movedPromise, progressText, receptionText, replaceLines, sailText, visibleToLab } from "@/lib/production";
+import { docsOf, getOrder, listLabOrders } from "@/lib/production-data";
 import { orderDestinations } from "@/lib/request-supply-data";
 import { dayLabel } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
@@ -30,8 +34,12 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
   if (!UUID.test(id)) notFound();
   const order = await getOrder(id);
   if (!order || !producesAt(user, order.lab_point_id) || !visibleToLab(order, order.has_spec)) notFound();
-  const points = await listPoints();
+  const [points, group] = await Promise.all([listPoints(), order.group_id ? listLabOrders(user.point_ids).then((all) => sameOrder(all, order)) : [order]]);
+  const several = group.length > 1, place = group.findIndex((o) => o.id === order.id) + 1;
+  const wait = group.some((o) => !o.confirmed_at) && group.every((o) => o.deliveries.length === 0);
+  const photo = orderPhotoUrl(order), described = hasLabSpecs(order.specs ?? {}) || !!photo;
   const p = order.progress;
+  const today = todayIn();
   const specs = docsOf(order, "spec");
   const dests = p.pending > 0 ? await orderDestinations(order, points) : [];
   const pointName = (pid: string) => points.find((x) => x.id === pid)?.name ?? "Bodega";
@@ -42,8 +50,21 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
       <p className="bd-back"><Link href="/produccion">← Producción</Link></p>
       <PageHead
         title={<>{order.code ?? "Orden"} · {order.product}</>}
-        sub={<>Solicitada el {dayLabel(order.requested_at)}{order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}</>}</>}
+        sub={<>
+          {several && `Producto ${place} de ${group.length} · `}Solicitada el {dayLabel(order.requested_at)}{order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}{movedPromise(order) && ` (${movedPromise(order)})`}</>}
+          {order.confirmed_at && <> · confirmada</>}
+        </>}
+        actions={p.complete ? undefined : <PromiseButton id={order.id} promised={order.promised_at ?? null} several={several} />}
       />
+
+      {wait ? (
+        <section className="bd-step pr-confirm" aria-labelledby="pr-confirm-h">
+          <div className="bd-step-head"><h2 id="pr-confirm-h">Revisa y confirma {several ? orderBase(order.code) ?? "la orden" : "la orden"}</h2></div>
+          <p className="bd-hint">{several ? `Son ${group.length} productos. Abre cada uno para ver sus características y su reparto.` : "Mira abajo las características, las unidades y el reparto."} Cuando la confirmes queda así: si Miranova necesita un cambio, te llega como una orden nueva.</p>
+          {several && <OrderLines orders={group} current={order.id} base="/produccion" />}
+          <ConfirmOrderForm id={order.id} />
+        </section>
+      ) : several && <nav className="pr-siblings" aria-label="Productos de esta orden"><OrderLines orders={group} current={order.id} base="/produccion" /></nav>}
 
       {p.to_replace > 0 && (
         <div className="banner" data-tone="danger" role="status">
@@ -63,11 +84,12 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
       </dl>
 
       <section className="bd-step" aria-labelledby="pr-spec">
-        <div className="bd-step-head"><h2 id="pr-spec">{specs.length ? "Ficha técnica" : "Qué se pidió"}</h2></div>
-        {!specs.length && <p className="bd-hint">Esta orden no trae ficha técnica. Si te falta un dato del producto, pregúntale a Miranova.</p>}
+        <div className="bd-step-head"><h2 id="pr-spec">Qué se pidió</h2></div>
+        {described && <SpecsView name={order.product} specs={order.specs ?? {}} photo={photo} />}
+        {!described && !specs.length && <p className="bd-hint">Ya has hecho este producto y la orden no trae características. Si te falta un dato, pregúntale a Miranova.</p>}
         {specs.map((d, i) => (
           <p className="pr-spec" key={d.id}>
-            <a href={`/api/labs/doc/${d.id}`} target="_blank" rel="noreferrer">{d.filename ?? `Ficha técnica ${i + 1}`}</a>
+            <a href={`/api/labs/doc/${d.id}`} target="_blank" rel="noreferrer">Ficha técnica{specs.length > 1 && ` ${i + 1}`}: {d.filename ?? "ver archivo"}</a>
             <a className="btn btn-sm" href={`/api/labs/doc/${d.id}?dl=1`}><IconDownload /> Descargar</a>
           </p>
         ))}
@@ -93,9 +115,9 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
               <li key={d.id}>
                 <div className="top">
                   <b>Entrega {d.number} · {fmtInt(d.qty)} u.{d.courtesy_qty > 0 && ` + ${fmtInt(d.courtesy_qty)} cortesía`}</b>
-                  {d.reception ? <span className="pill" data-tone="success">Recibida</span> : <span className="pill" data-tone="info">En camino</span>}
+                  {d.reception ? <span className="pill" data-tone="success">Recibida</span> : <span className="pill" data-tone="info">{d.dispatched_at > today ? "Lista" : "En camino"}</span>}
                 </div>
-                <span className="sub">Lote {d.lot} · {fmtInt(d.boxes)} {d.boxes === 1 ? "caja" : "cajas"} · salió el {dayLabel(d.dispatched_at)} → {pointName(d.dest_point_id)}{d.transfer_id && " (directo)"}</span>
+                <span className="sub">Lote {d.lot} · {fmtInt(d.boxes)} {d.boxes === 1 ? "caja" : "cajas"} · {sailText(d.dispatched_at, today).toLowerCase()} → {pointName(d.dest_point_id)}{d.transfer_id && " (directo)"}</span>
                 {d.reception && (
                   <span className={d.reception.received < d.qty || d.reception.damaged > 0 ? "sub bd-bad" : "sub bd-ok"}>
                     {!(d.reception.received < d.qty || d.reception.damaged > 0) && <IconCheck aria-hidden />} La bodega contó: {receptionText(d)}
@@ -114,7 +136,7 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
       {p.pending > 0 ? (
         <>
           <h2 className="bd-h">Registrar entrega</h2>
-          <DeliveryForm orderId={order.id} pending={p.pending} dests={dests} />
+          <DeliveryForm orderId={order.id} pending={p.pending} dests={dests} labels />
         </>
       ) : (
         <div className="panel"><p className="bd-empty">{p.complete ? "Orden completa: ya no falta nada por entregar." : "Todo lo pedido ya va en camino. Si la bodega cuenta menos, lo que falte aparece aquí para reponer."}</p></div>

@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CloseRequest } from "@/components/close-request";
 import { CopyText } from "@/components/copy-text";
 import { IconCheck } from "@/components/icons";
 import { SpecUpload } from "@/components/production-forms";
 import { DeleteRequestForm, RequestForm, RequestStatusSelect } from "@/components/request-forms";
-import { DecideForm, ResumeForm, UndoSupplyForm } from "@/components/request-supply-forms";
+import { ProductStep, SpecEditor, UnchooseProduct } from "@/components/product-step";
+import { SpecsView } from "@/components/product-specs-view";
+import { DecideForm, ResumeForm, UndoSupplyForm, type DecideProps } from "@/components/request-supply-forms";
 import { SideSheet } from "@/components/side-sheet";
 import { requirePermission } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
@@ -12,18 +15,21 @@ import { DROP_APPROVAL_NOTE, pointNeedsDropApproval } from "@/lib/drop-entry";
 import { fmtInt, todayIn } from "@/lib/format";
 import { statusInfo } from "@/lib/imports";
 import { can, IMPORTS_EDIT } from "@/lib/permissions";
-import { receptionText, SPEC_REQUIRED, specMissing } from "@/lib/production";
+import { listText, specsText } from "@/lib/product-specs";
+import { labPoints, movedPromise, receptionText, sailText, SPEC_REQUIRED, specMissing } from "@/lib/production";
 import { suppliesDrop } from "@/lib/product-surge";
 import { holdText, type FlowLeg } from "@/lib/request-flow";
+import { closeGroups } from "@/lib/request-close-data";
 import { requestPage, type LineView, type RequestPage, type TransferView } from "@/lib/request-page-data";
 import { agoText, reminderText, stepInfo, whoDoes, type StepId } from "@/lib/request-steps";
 import { waitingText } from "@/lib/request-supply";
 import { requestFormOptions, listRequestProducts, requestCountries } from "@/lib/store-requests-data";
 import { formatPhone, whatsappChat } from "@/lib/store-contacts";
-import { dropReason, isProspect, requestType } from "@/lib/store-requests";
+import { dropReason, isProspect, isRequestType, norm, requestType } from "@/lib/store-requests";
 import { dayLabel, destinationsFor, HUB_COUNTRY, transitText } from "@/lib/transfers";
 import { deleteRequest, saveRequest, setRequestStatus } from "../actions";
 import "../../imports/imports.css";
+import "../../produccion/produccion.css";
 import "../requests.css";
 import "./request.css";
 
@@ -76,7 +82,22 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
       <div className="section im-recv-photos"><DeleteRequestForm action={deleteRequest} id={r.id} label={r.store_name} back /></div>
     </SideSheet>
   );
-  const ctx: BlockCtx = { page, today, canOrder, canImport, several, who, edit };
+  // para decidir: los productos que faltan y lo que necesita la orden que se arma con ellos
+  const undecided = j.lines.filter((l) => !l.decided && !l.inferred);
+  const deciding = (onlyStop = false): React.ReactNode => undecided.length === 0 ? null : (
+    <DecideForm
+      key={undecided.map((l) => `${l.key}:${l.quantity}`).join("|")} id={r.id} onlyStop={onlyStop} canOrder={canOrder} canImport={canImport} several={several} today={today}
+      lines={undecided.map((l): DecideProps["lines"][number] => ({
+        product: l.product, units: l.quantity, byCountry: l.byCountry, inHub: l.in_hub, suggested: l.suggested, orders: l.orders, imports: l.imports, what: l.what,
+        away: say(Object.entries(l.byCountry).filter(([k]) => k !== HUB_COUNTRY).map(([country, units]) => ({ country, units }))),
+      }))}
+      others={page.others} labs={labPoints(page.points).map((x) => ({ id: x.id, name: x.name }))} countries={countries.map((c) => ({ code: c.code, name: c.name }))} products={options.products}
+      requestType={isRequestType(r.request_type) ? r.request_type : "product"} me={user.name} money={can(user, "money")}
+    />
+  );
+  // lo que no pasó por el recorrido del panel se puede cerrar con la entrada que registró Drop
+  const closing = j.current && !j.lines.some((l) => l.decided) ? await closeGroups(r, page.requests).catch((e) => (console.error("solicitud: entradas de Drop", e), null)) : null;
+  const ctx: BlockCtx = { page, today, canOrder, canImport, several, who, edit, deciding };
 
   return (
     <div className="page im-page rs-page">
@@ -107,6 +128,13 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
           {j.steps.map((s) => <i key={s.id} data-state={s.state} />)}
           {j.open_ended && [0, 1, 2].map((i) => <i key={i} />)}
         </div>
+        {closing && (
+          <div className="rs-close">
+            <SideSheet trigger="Ya está en Drop: cerrar la solicitud" triggerClass="btn btn-sm" title="Cerrar la solicitud" sub="Con la entrada que Drop registró">
+              <CloseRequest key={closing.flatMap((g) => g.entries.map((e) => e.key)).join()} id={r.id} groups={closing} countries={Object.fromEntries(countries.map((c) => [c.code, c.name]))} />
+            </SideSheet>
+          </div>
+        )}
         {(hold || dropped) && <ResumeForm id={r.id} label={hold ? "Retomarla" : "Recuperarla"} />}
       </section>
 
@@ -199,11 +227,14 @@ type BlockCtx = {
   page: RequestPage; today: string; canOrder: boolean; canImport: boolean; several: boolean;
   who: (step: StepId) => string;
   edit: (trigger: React.ReactNode, triggerClass?: string) => React.ReactNode;
+  /** Cómo se atienden los productos que faltan; o solo dejarla en espera o descartarla. */
+  deciding: (onlyStop?: boolean) => React.ReactNode;
 };
 type Block = (c: BlockCtx) => React.ReactNode;
 
 const NEXT: Record<StepId, string> = {
   request: "Quién la pide, qué producto y cuántas unidades por país.",
+  product: "Se elige el que ya existe o, si es nuevo, se llenan sus características. Sin eso no se sigue.",
   decide: "Ustedes deciden si se produce, se importa o se envía lo que ya hay.",
   production: "El laboratorio registra cada entrega con lote, cajas y foto.",
   import: "La aduana actualiza el estado y sube sus documentos.",
@@ -278,6 +309,35 @@ function decision(l: LineView): React.ReactNode {
   return <>{hub ? `Usar ${fmtInt(hub)} que ya había y ${verb} ${fmtInt(made)}` : `${verb[0].toUpperCase()}${verb.slice(1)} ${fmtInt(made)}`} · <span className="rs-code">{s.code}</span></>;
 }
 
+/** Qué producto es, en una frase. */
+function whatIs(l: LineView): string {
+  const w = l.what;
+  if (w.source === "linked") return norm(w.dropName ?? "") === norm(l.product) ? "Ya existe en Drop" : `Es «${w.dropName}» en Drop`;
+  if (w.source === "drop") return "Ya existe en Drop";
+  if (w.source === "made") return "Ya se había pedido antes";
+  if (w.source === "new" && w.ready) return `Producto nuevo${w.kind === "import" ? ", se importa" : specsText(w.specs) ? ` · ${specsText(w.specs)}` : ""}`;
+  return "Es de antes de que existiera este paso";
+}
+
+/** Las características de un producto ya definido, para verlas y corregirlas. */
+function Defined({ l }: { l: LineView }) {
+  const w = l.what;
+  const filled = !!w.photo || Object.keys(w.specs).length > 0;
+  return (
+    <>
+      <SpecsView name={l.product} specs={w.specs} photo={w.photo} />
+      {!filled && <p>No tiene características guardadas. Si las agregas, el laboratorio las ve en su orden.</p>}
+      <div className="rs-actions">
+        <SideSheet trigger={filled ? "Editar características" : "Agregar características"} triggerClass="btn btn-sm" title={l.product} sub="Quedan guardadas para la próxima vez que lo pidan">
+          <SpecEditor name={l.product} kind={w.source === "new" ? w.kind : null} specs={w.specs} photo={w.photo} />
+        </SideSheet>
+        {w.source === "linked" && !l.decided && !l.inferred && <UnchooseProduct name={l.product} />}
+      </div>
+      {l.order?.confirmed_at && <p className="sub">{l.order.code} ya está confirmada: lo que cambies aquí vale para la próxima orden.</p>}
+    </>
+  );
+}
+
 const DONE: Record<StepId, (c: BlockCtx) => [React.ReactNode, React.ReactNode]> = {
   request: (c) => {
     const r = c.page.request;
@@ -289,6 +349,11 @@ const DONE: Record<StepId, (c: BlockCtx) => [React.ReactNode, React.ReactNode]> 
       {r.arrival_at && <p>La quieren para el {dayLabel(r.arrival_at)}.</p>}
       {r.notes && <p className="rs-notes">{r.notes}</p>}
     </>];
+  },
+  product: (c) => {
+    const lines = c.page.journey.lines;
+    return [<>{lines.map((l, i) => <span key={l.key}>{i > 0 && "; "}{c.several && `${l.product}: `}{whatIs(l)}</span>)}</>,
+      <Each key="d" lines={lines} several={c.several}>{(l) => <Defined l={l} />}</Each>];
   },
   decide: (c) => {
     const lines = c.page.journey.lines;
@@ -351,7 +416,7 @@ function Deliveries({ l, received = false }: { l: LineView; received?: boolean }
         {list.map((d) => (
           <li key={d.id}>
             <span><b>Entrega {d.number}</b> · {fmtInt(d.qty)} u.{d.courtesy_qty > 0 && ` y ${fmtInt(d.courtesy_qty)} de cortesía`} · lote {d.lot} · {fmtInt(d.boxes)} {d.boxes === 1 ? "caja" : "cajas"}{d.transfer_id && " · directo"}</span>
-            <span className="sub">{d.reception ? receptionText(d) : `Salió el ${dayLabel(d.dispatched_at)}, todavía sin contar`}</span>
+            <span className="sub">{d.reception ? receptionText(d) : `${sailText(d.dispatched_at, todayIn())}, todavía sin contar`}</span>
           </li>
         ))}
       </ul>
@@ -376,21 +441,39 @@ const NOW: Record<StepId, Block> = {
       <div className="rs-actions">{c.edit("Repartir por país", "btn btn-primary")}</div>
     </>
   ),
-  decide: (c) => (
-    <Each lines={c.page.journey.lines} several={c.several}>{(l) => {
-      if (l.decided || l.inferred) return <div className="rs-decided"><span>{decision(l)}</span>{l.state && <UndoSupplyForm id={c.page.request.id} product={l.product} code={l.state.code} />}</div>;
-      const out = Object.entries(l.byCountry).filter(([k]) => k !== HUB_COUNTRY).map(([country, units]) => ({ country, units }));
-      return (
-        <>
-          {l.state && <p className="rs-warn">{waitingText(l.state)}.</p>}
-          <DecideForm
-            key={`${l.key}:${l.quantity}`} id={c.page.request.id} product={l.product} units={l.quantity} away={say(out)} inHub={l.in_hub} suggested={l.suggested} orders={l.orders} imports={l.imports}
-            labName={c.page.places.lab?.name ?? "el laboratorio"} canOrder={c.canOrder} canImport={c.canImport} today={c.today} several={c.several}
-          />
-        </>
-      );
-    }}</Each>
-  ),
+  product: (c) => {
+    const lines = c.page.journey.lines;
+    const lack = lines.filter((l) => !l.what.ready && !l.decided && !l.inferred);
+    return (
+      <>
+        <p>{lack.length > 1 ? `Falta definir ${lack.length} productos` : "Falta definir exactamente qué producto es"}: así se sabe qué producir o qué importar.</p>
+        <Each lines={lines} several={c.several}>{(l) => lack.includes(l) ? (
+          <>
+            {l.what.kind && l.what.missing.length > 0 && <p className="rs-warn">Quedó a medias: falta {listText(l.what.missing)}.</p>}
+            <ProductStep key={`${l.key}:${l.what.kind ?? ""}`} name={l.product} what={l.what} alike={l.alike} />
+          </>
+        ) : (
+          <div className="rs-decided"><span className="ps-ok"><IconCheck aria-hidden /> {whatIs(l)}</span>{l.what.source === "linked" && <UnchooseProduct name={l.product} />}</div>
+        )}</Each>
+        <div className="rs-actions">
+          <SideSheet trigger="Dejar en espera o descartar" triggerClass="btn btn-ghost btn-sm" title={c.page.request.store_name} sub="Si todavía no se puede definir o no se va a atender">
+            <div className="ps-stop">{c.deciding(true)}</div>
+          </SideSheet>
+        </div>
+      </>
+    );
+  },
+  decide: (c) => {
+    const lines = c.page.journey.lines;
+    const done = lines.filter((l) => l.decided || l.inferred), waiting = lines.filter((l) => !l.decided && !l.inferred && l.state);
+    return (
+      <>
+        {done.map((l) => <div className="rs-decided" key={l.key}><span><b>{l.product}</b> · {decision(l)}</span>{l.state && <UndoSupplyForm id={c.page.request.id} product={l.product} code={l.state.code} />}</div>)}
+        {waiting.map((l) => <p className="rs-warn" key={l.key}>{c.several && `${l.product}: `}{waitingText(l.state!)}.</p>)}
+        {c.deciding()}
+      </>
+    );
+  },
   production: (c) => (
     <>
       <Each lines={c.page.journey.lines.filter((l) => l.order && l.decided)} several={c.several}>{(l) => {
@@ -405,15 +488,16 @@ const NOW: Record<StepId, Block> = {
               </div>
             )}
             <p>
-              {fmtInt(done)} de {fmtInt(p.requested)} u. entregadas.{o.promised_at && <> <span className={late ? "im-alert-text" : undefined}>Prometida para el {dayLabel(o.promised_at)}{late ? ", ya pasó" : ""}</span>.</>}
+              {fmtInt(done)} de {fmtInt(p.requested)} u. entregadas.{o.promised_at && <> <span className={late ? "im-alert-text" : undefined}>Prometida para el {dayLabel(o.promised_at)}{late ? ", ya pasó" : ""}</span>{movedPromise(o) && ` (la cambió ${c.who("production")}, ${movedPromise(o)})`}.</>}
               {p.to_replace > 0 && ` ${fmtInt(p.to_replace)} son reposición de lo que faltó o llegó dañado.`}
+              {!o.confirmed_at && o.deliveries.length === 0 && ` ${c.who("production")} todavía no la confirma.`}
             </p>
             <div className="rs-meter" role="img" aria-label={`${fmtInt(done)} de ${fmtInt(p.requested)} unidades`}><i style={{ width: `${Math.min(100, Math.round((done / Math.max(1, p.requested)) * 100))}%` }} /></div>
             {o.deliveries.length > 0 ? <Deliveries l={l} /> : <Shares l={l} />}
           </>
         );
       }}</Each>
-      <p className="sub">{c.who("production")} lo registra desde su pantalla. Ve el producto, las unidades, el reparto por país y la ficha técnica{SPEC_REQUIRED ? "" : " si la subieron"}; nunca la tienda ni el precio.</p>
+      <p className="sub">{c.who("production")} lo registra desde su pantalla. Ve el producto, sus características, las unidades y el reparto por país; nunca la tienda ni el precio.</p>
       <Reminder c={c} step="production" />
     </>
   ),

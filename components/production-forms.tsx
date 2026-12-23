@@ -2,13 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { registerDelivery, removeEvidencePhoto, saveLabReception, saveSpec, startLabUpload } from "@/app/(app)/produccion/actions";
+import { confirmOrder, movePromise, registerDelivery, saveSpec, startLabUpload } from "@/app/(app)/produccion/actions";
 import { putSigned } from "@/lib/client-upload";
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
-import { MAX_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT, type DeliveryDest } from "@/lib/production";
+import { MAX_DAYS_AHEAD, MAX_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT, SPEC_REQUIRED, type DeliveryDest } from "@/lib/production";
 import { IconCheck, IconUpload } from "./icons";
 import { PhotoPicker } from "./photo-picker";
-import { useSheet } from "./side-sheet";
+import { SideSheet, useSheet } from "./side-sheet";
 import { SubmitButton } from "./submit-button";
 
 // Formularios de las órdenes de producción: la ficha técnica (Compras), la entrega del
@@ -17,6 +17,7 @@ import { SubmitButton } from "./submit-button";
 
 type State = { ok: boolean; msg: string } | null;
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tegucigalpa" }).format(new Date());
+const ahead = (days: number) => new Date(Date.parse(`${today()}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const num = (v: string) => (/^\d[\d,\s]*$/.test(v.trim()) ? Number(v.replace(/[,\s]/g, "")) : null);
 const fmt = (n: number) => n.toLocaleString("en-US");
 
@@ -42,7 +43,7 @@ async function uploadSpec(orderId: string, file: File): Promise<{ ok: true; path
 // ─── Compras: ficha técnica ───
 
 /** Sube la ficha técnica de una orden y la guarda. Sirve también al crear la orden desde una solicitud. */
-export async function sendSpec(orderId: string, file: File): Promise<{ ok: boolean; msg: string }> {
+async function sendSpec(orderId: string, file: File): Promise<{ ok: boolean; msg: string }> {
   const up = await uploadSpec(orderId, file);
   if (!up.ok) return up;
   const form = new FormData();
@@ -67,7 +68,7 @@ export function SpecUpload({ orderId, first }: { orderId: string; first: boolean
   }
   return (
     <div className="im-docup">
-      <label className={first ? "btn btn-primary" : "btn"}>
+      <label className={first && SPEC_REQUIRED ? "btn btn-primary" : "btn"}>
         <IconUpload /> {busy ? "Subiendo…" : first ? "Subir la ficha técnica" : "Subir otra versión"}
         <input type="file" accept={IMPORT_FILE_ACCEPT} hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) send(f); e.target.value = ""; }} />
       </label>
@@ -79,17 +80,35 @@ export function SpecUpload({ orderId, first }: { orderId: string; first: boolean
 
 // ─── Entrega del laboratorio ───
 
+/** El laboratorio confirma la orden completa; Compras también puede, a su nombre. */
+export function ConfirmOrderForm({ id, forLab = false }: { id: string; forLab?: boolean }) {
+  const [state, run] = useActionState(confirmOrder, null);
+  return (
+    <form action={run} className="pr-confirm-form" onSubmit={(e) => { if (forLab && !window.confirm("¿Confirmarla a nombre del laboratorio? Después ya no se cambian el producto, las unidades ni el reparto.")) e.preventDefault(); }}>
+      <input type="hidden" name="id" value={id} />
+      <SubmitButton className={forLab ? "btn btn-sm" : "btn btn-primary bd-cta"} pending="Confirmando…">{forLab ? "Confirmar por el laboratorio" : "Confirmar la orden"}</SubmitButton>
+      {state && !state.ok && <p className="im-msg" data-ok="false" role="alert">{state.msg}</p>}
+    </form>
+  );
+}
+
 /**
  * Registrar una entrega (puede ser parcial): cuántas unidades van, la cortesía, el número de lote, en cuántas
- * cajas, fotos de las cajas, a dónde va y cuándo sale. El vencimiento es opcional. Directo a Honduras con
+ * cajas, la foto de la caja abierta y la de la caja sellada con su rótulo, a dónde va y cuándo sale (hoy u otro día).
+ * Con `labels` se puede imprimir el rótulo antes de registrarla, para que salga en la foto. El vencimiento es opcional. Directo a Honduras con
  * Raulito pide además la fecha estimada de llegada.
  */
-export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pending: number; dests: DeliveryDest[] }) {
+export function DeliveryForm({ orderId, pending, dests, labels = false }: { orderId: string; pending: number; dests: DeliveryDest[]; labels?: boolean }) {
   const [state, run] = useActionState(registerDelivery, null);
   const [qty, setQty] = useState(String(pending));
   const [courtesy, setCourtesy] = useState("");
   const [dest, setDest] = useState(dests[0]?.point_id ?? "");
   const [out, setOut] = useState(today());
+  const [lot, setLot] = useState("");
+  const [boxes, setBoxes] = useState("");
+  const [expires, setExpires] = useState("");
+  const [open, setOpen] = useState(0);
+  const [sealed, setSealed] = useState(0);
   const [photos, setPhotos] = useState(0);
   const sheet = useSheet();
   const form = useRef<HTMLFormElement>(null);
@@ -104,9 +123,12 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
     : units > pending ? `Solo faltan ${fmt(pending)} por entregar. Si salieron unidades de más, ponlas en cortesía.`
     : chosen?.direct && chosen.left !== null && units > chosen.left ? `A ${chosen.name} solo le faltan ${fmt(chosen.left)} unidades.`
     : !chosen ? "Elige a dónde va."
-    : photos < 0 ? "Espera a que terminen de subir las fotos."
-    : photos === 0 ? "Sube al menos una foto de las cajas."
+    : photos < 0 || open < 0 || sealed < 0 ? "Espera a que terminen de subir las fotos."
+    : !open ? "Falta la foto de la caja abierta."
+    : !sealed ? "Falta la foto de la caja sellada con su rótulo."
     : null;
+  const ready = !!lot.trim() && !!num(boxes) && !!units && !!dest;
+  const label = `/produccion/${orderId}/rotulo?${new URLSearchParams({ borrador: "1", u: String(units ?? ""), c: String(extra || ""), l: lot.trim(), b: String(num(boxes) ?? ""), v: expires, d: dest, s: out })}`;
 
   return (
     <form action={run} ref={form} className="bd-form pr-form">
@@ -125,15 +147,15 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
           </label>
           <label className="field">
             <span>Número de lote</span>
-            <input className="input" name="lot" maxLength={60} required autoComplete="off" spellCheck={false} placeholder="L-0000" />
+            <input className="input" name="lot" maxLength={60} required autoComplete="off" spellCheck={false} placeholder="L-0000" value={lot} onChange={(e) => setLot(e.target.value)} />
           </label>
           <label className="field">
             <span>Número de cajas</span>
-            <input className="input pr-num" name="boxes" inputMode="numeric" pattern="[0-9][0-9,]*" required autoComplete="off" />
+            <input className="input pr-num" name="boxes" inputMode="numeric" pattern="[0-9][0-9,]*" required autoComplete="off" value={boxes} onChange={(e) => setBoxes(e.target.value)} />
           </label>
           <label className="field">
-            <span>Vence el <span className="hint">opcional</span></span>
-            <input className="input" type="date" name="expires_on" />
+            <span>El producto vence el <span className="hint">opcional</span></span>
+            <input className="input" type="date" name="expires_on" value={expires} onChange={(e) => setExpires(e.target.value)} />
           </label>
         </div>
       </section>
@@ -141,10 +163,30 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
       <section className="bd-step" aria-labelledby="pr-photos">
         <div className="bd-step-head">
           <h2 id="pr-photos"><span className="bd-n" aria-hidden>2</span> Fotos de las cajas</h2>
-          <span className="bd-req">Obligatoria: al menos una</span>
+          <span className="bd-req">Obligatorias: las dos</span>
         </div>
-        <PhotoPicker start={(f) => startLabUpload(orderId, "boxes", f.name, f.type, f.size)} onCount={setPhotos} max={MAX_LAB_PHOTOS} />
-        <p className="bd-hint">Las cajas ya cerradas y rotuladas, listas para salir.</p>
+        <div className="pr-shots">
+          <div>
+            <h3>1. Caja abierta</h3>
+            <PhotoPicker field="open" max={1} start={(f) => startLabUpload(orderId, "box_open", f.name, f.type, f.size)} onCount={setOpen} />
+            <p className="bd-hint">Que se vea cómo va empacado el producto.</p>
+          </div>
+          <div>
+            <h3>2. Caja sellada</h3>
+            <PhotoPicker field="sealed" max={1} start={(f) => startLabUpload(orderId, "box_sealed", f.name, f.type, f.size)} onCount={setSealed} />
+            <p className="bd-hint">Que se lea el rótulo pegado.</p>
+          </div>
+        </div>
+        {labels && (
+          <p className="pr-print">
+            {ready ? <a className="btn btn-sm" href={label} target="_blank" rel="noreferrer">Imprimir los rótulos</a> : <button type="button" className="btn btn-sm" disabled>Imprimir los rótulos</button>}
+            <span className="bd-hint">{ready ? "Se abren aparte: imprímelos, pégalos y toma la segunda foto." : "Primero llena las unidades, el lote y el número de cajas."}</span>
+          </p>
+        )}
+        <details className="pr-more">
+          <summary>Agregar más fotos</summary>
+          <PhotoPicker start={(f) => startLabUpload(orderId, "boxes", f.name, f.type, f.size)} onCount={setPhotos} max={MAX_LAB_PHOTOS - 2} />
+        </details>
       </section>
 
       <section className="bd-step" aria-labelledby="pr-where">
@@ -165,7 +207,7 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
         <div className="pr-grid">
           <label className="field">
             <span>Sale el</span>
-            <input className="input" type="date" name="dispatched_at" required value={out} max={today()} onChange={(e) => setOut(e.target.value)} />
+            <input className="input" type="date" name="dispatched_at" required value={out} max={ahead(MAX_DAYS_AHEAD)} onChange={(e) => setOut(e.target.value)} />
           </label>
           {chosen?.direct && (
             <label className="field">
@@ -173,6 +215,7 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
               <input className="input" type="date" name="eta" required min={out || undefined} />
             </label>
           )}
+          {out > today() && <p className="bd-hint pr-wide">Queda registrada como lista. A la bodega le sale que viene ese día.</p>}
           <label className="field pr-wide">
             <span>Nota <span className="hint">opcional</span></span>
             <input className="input" name="note" maxLength={500} placeholder="Algo que deban saber al recibirla" />
@@ -193,91 +236,41 @@ export function DeliveryForm({ orderId, pending, dests }: { orderId: string; pen
   );
 }
 
-// ─── Recepción en la bodega de Guatemala ───
+// ─── Entrega prometida ───
 
-/**
- * Lo que la bodega contó al recibir una entrega del laboratorio: cuántas llegaron, cuántas de cortesía y
- * cuántas dañadas, con fotos de evidencia (obligatoria al menos una) y la fecha.
- */
-export function LabReceptionForm({ orderId, deliveryId, qty, courtesy, received, minDate, photos: saved, correction }: {
-  orderId: string; deliveryId: string; qty: number; courtesy: number;
-  received: { qty: number; damaged: number; courtesy: number; at: string; note: string | null } | null;
-  minDate: string; photos: { id: string }[]; correction: boolean;
-}) {
-  const [state, run] = useActionState(saveLabReception, null);
-  const [recv, setRecv] = useState(received ? String(received.qty) : "");
-  const [gift, setGift] = useState(received ? String(received.courtesy || "") : "");
-  const [dmg, setDmg] = useState(received?.damaged ? String(received.damaged) : "");
-  const [day, setDay] = useState(received?.at ?? today());
-  const [text, setText] = useState(received?.note ?? "");
-  const [photos, setPhotos] = useState(saved.length);
-  const got = num(recv);
-  const diff = got === null ? null : got - qty;
-  const missing = recv.trim() === "" ? "Escribe cuántas unidades llegaron." : photos < 0 ? "Espera a que terminen de subir las fotos." : photos === 0 ? "Sube al menos una foto de lo que recibiste." : null;
-
+/** El laboratorio cambia para cuándo promete la entrega; si se atrasa, dice por qué. `several`: la orden lleva más productos. */
+export function PromiseForm({ id, promised, several }: { id: string; promised: string | null; several: boolean }) {
+  const [state, run] = useActionState(movePromise, null);
+  const [day, setDay] = useState(promised && promised >= today() ? promised : "");
+  const sheet = useSheet();
+  useEffect(() => {
+    if (state?.ok) sheet?.close();
+  }, [state, sheet]);
+  const later = !!promised && day > promised;
   return (
-    <form action={run} className="bd-form">
-      <input type="hidden" name="delivery_id" value={deliveryId} />
-
-      <section className="bd-step" aria-labelledby="pr-count">
-        <div className="bd-step-head">
-          <h2 id="pr-count"><span className="bd-n" aria-hidden>1</span> Cuenta lo que llegó</h2>
-          <button type="button" className="btn btn-sm" onClick={() => { setRecv(String(qty)); if (courtesy) setGift(String(courtesy)); }}>Llegó todo completo</button>
-        </div>
-        <p className="bd-sent">
-          El laboratorio dice que van <strong>{fmt(qty)}</strong> unidades{courtesy > 0 && <> y <strong>{fmt(courtesy)}</strong> de cortesía</>}
-          {diff !== null && diff !== 0 && <em data-bad={diff < 0 || undefined}> · {diff < 0 ? `faltan ${fmt(-diff)}` : `sobran ${fmt(diff)}`}</em>}
-          {diff === 0 && <em data-ok> · completo</em>}
-        </p>
-        <div className="pr-grid pr-grid-3">
-          <label className="field">
-            <span>Llegaron</span>
-            <input className="input pr-num" name="received" inputMode="numeric" pattern="[0-9][0-9,]*" required autoComplete="off" value={recv} onChange={(e) => setRecv(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Cortesía</span>
-            <input className="input pr-num" name="courtesy" inputMode="numeric" pattern="[0-9][0-9,]*" autoComplete="off" placeholder="0" value={gift} onChange={(e) => setGift(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Dañadas</span>
-            <input className="input pr-num" name="damaged" inputMode="numeric" pattern="[0-9][0-9,]*" autoComplete="off" placeholder="0" value={dmg} onChange={(e) => setDmg(e.target.value)} />
-          </label>
-        </div>
-        <p className="bd-hint">Lo que cuentes es lo que vale. Lo que falte o llegue dañado, el laboratorio lo repone en su siguiente entrega.</p>
-      </section>
-
-      <section className="bd-step" aria-labelledby="pr-evidence">
-        <div className="bd-step-head">
-          <h2 id="pr-evidence"><span className="bd-n" aria-hidden>2</span> Fotos de lo que recibiste</h2>
-          <span className="bd-req">Obligatoria: al menos una</span>
-        </div>
-        <PhotoPicker
-          start={(f) => startLabUpload(orderId, "evidence", f.name, f.type, f.size, deliveryId)} saved={saved} viewUrl={(id) => `/api/labs/doc/${id}`}
-          removeSaved={removeEvidencePhoto} onCount={setPhotos} max={MAX_LAB_PHOTOS}
-        />
-        <p className="bd-hint">Fotos de las cajas o del producto contado. Quedan guardadas como evidencia de tu conteo.</p>
-      </section>
-
-      <section className="bd-step" aria-labelledby="pr-when">
-        <div className="bd-step-head"><h2 id="pr-when"><span className="bd-n" aria-hidden>3</span> Cuándo llegó</h2></div>
-        <div className="bd-when">
-          <label className="field">
-            <span>Llegó el</span>
-            <input className="input" type="date" name="arrived_at" value={day} onChange={(e) => setDay(e.target.value)} min={minDate} max={today()} required />
-          </label>
-          <label className="field bd-note">
-            <span>Comentario <span className="hint">opcional</span></span>
-            <input className="input" name="note" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} placeholder="Algo que Miranova o el laboratorio deban saber" />
-          </label>
-        </div>
-      </section>
-
-      <div className="bd-submit">
-        {state && !state.ok ? <Msg state={state} /> : missing && <p className="bd-hint">{missing}</p>}
-        <SubmitButton className="btn btn-primary bd-save" pending="Guardando…" disabled={!!missing}>
-          <IconCheck /> {correction ? "Guardar corrección" : "Guardar recepción"}
-        </SubmitButton>
-      </div>
+    <form action={run} className="pr-promise">
+      <input type="hidden" name="id" value={id} />
+      <label className="field">
+        <span>Nueva fecha</span>
+        <input className="input" type="date" name="promised_at" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>Por qué cambia {!later && <span className="hint">opcional</span>}</span>
+        <input className="input" name="reason" maxLength={200} required={later} minLength={later ? 3 : undefined} autoComplete="off" placeholder="Ej.: falta el envase" />
+      </label>
+      {several && <label className="pr-check"><input type="checkbox" name="all" defaultChecked /> <span>También los demás productos de esta orden</span></label>}
+      {state && !state.ok && <Msg state={state} />}
+      <SubmitButton className="btn btn-primary" pending="Guardando…">Guardar la fecha</SubmitButton>
+      <p className="bd-hint">Miranova ve la fecha nueva, la de antes y el motivo.</p>
     </form>
+  );
+}
+
+/** El botón «Cambiar» al lado de la entrega prometida. */
+export function PromiseButton(p: { id: string; promised: string | null; several: boolean }) {
+  return (
+    <SideSheet trigger={p.promised ? "Cambiar la fecha de entrega" : "Poner fecha de entrega"} triggerClass="btn btn-sm" title="Entrega prometida" sub="Para cuándo queda lista la orden">
+      <PromiseForm {...p} />
+    </SideSheet>
   );
 }

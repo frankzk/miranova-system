@@ -8,10 +8,10 @@ import { todayIn } from "@/lib/format";
 import { cleanHold, FLOW, statusBlock } from "@/lib/request-flow";
 import { requestsEvidence } from "@/lib/request-flow-data";
 import {
-  listRequests, removePhotos, requestCountries, searchDropCatalog, signedPhotoUpload, storedPhoto,
+  dropOldPhoto, listRequests, photoProblem, removePhotos, requestCountries, searchDropCatalog, signedPhotoUpload,
 } from "@/lib/store-requests-data";
 import {
-  cleanProductName, cleanRequest, isRequestPhotoPath, isRequestStatus, MAX_REQUEST_PHOTO_BYTES, norm, REQUEST_PHOTO_TYPES, requestPhotoProblem, requestPhotoType, requestPhotoUrl, requestStatus,
+  cleanProductName, cleanRequest, isRequestStatus, norm, requestPhotoProblem, requestPhotoType, requestPhotoUrl, requestStatus,
   type DropProductRef, type RequestProduct,
 } from "@/lib/store-requests";
 import { confirmAlert, dismissAlert, setProductSupply, syncStockAlerts } from "@/lib/stock-alerts-data";
@@ -212,13 +212,8 @@ export async function createRequestProduct(input: { name?: string; photo_path?: 
     return { ok: false, msg };
   };
   if (photo) {
-    if (!isRequestPhotoPath(photo)) return { ok: false, msg: "Ruta de la foto no válida." };
-    const info = await storedPhoto(photo);
-    if (!info) return { ok: false, msg: "La foto no llegó a guardarse; vuelve a elegirla." };
-    if (!REQUEST_PHOTO_TYPES[info.contentType] || info.size > MAX_REQUEST_PHOTO_BYTES) return drop("La foto debe ser JPG, PNG o WEBP de hasta 10 MB.");
-    // una foto ya guardada de otro producto no se reutiliza (ni se borra)
-    const { data: taken } = await db().from("request_products").select("id").eq("photo_path", photo).limit(1);
-    if (taken?.length) return { ok: false, msg: "Esa foto ya es de otro producto; vuelve a elegirla." };
+    const problem = await photoProblem(photo);
+    if (problem) return { ok: false, msg: problem };
   }
   const now = new Date().toISOString();
   type Found = { id: string; name: string; photo_path: string | null };
@@ -245,7 +240,7 @@ export async function createRequestProduct(input: { name?: string; photo_path?: 
   if (photo) {
     const { error } = await db().from("request_products").update({ photo_path: photo, updated_at: now }).eq("id", found.id);
     if (error) return drop(`No se pudo guardar la foto: ${error.message}`);
-    if (found.photo_path && found.photo_path !== photo) await removePhotos([found.photo_path]).catch(() => {});
+    if (found.photo_path !== photo) await dropOldPhoto(found.photo_path);
     found = { ...found, photo_path: photo };
   }
   revalidatePath("/requests");
