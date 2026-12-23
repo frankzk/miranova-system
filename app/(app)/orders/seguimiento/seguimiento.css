@@ -1,0 +1,16 @@
+/* Órdenes › Seguimiento de bodega */
+.sg-back { margin: 0 0 4px; font-size: var(--t-sm); }
+.sg-back a { color: var(--ink-2); }
+a.metric[aria-current="true"] { background: var(--bg-app); }
+.sg-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.sg-main, .sg-side { min-width: 0; }
+.sg-main .chips { margin: 0 0 12px; }
+.sg-side { display: grid; gap: 20px; }
+.sg-h { margin: 0 0 8px; font-size: var(--t-md); font-weight: 600; color: var(--ink); }
+.sg-notice { display: grid; gap: 12px; }
+.sg-notice pre { margin: 0; padding: 12px 14px; border-radius: var(--r); background: var(--bg-subtle); border: 1px solid var(--line); font-family: inherit; font-size: var(--t-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sg-notice p { margin: 0; font-size: var(--t-sm); }
+.sg-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sg-help { max-width: 86ch; margin: 20px 0 0; font-size: var(--t-sm); color: var(--ink-2); line-height: 1.55; }
+/* apilado: el aviso y los totales van antes de la lista, que puede ser larga */
+@media (max-width: 1180px) { .sg-cols { grid-template-columns: minmax(0, 1fr); } .sg-side { order: -1; } }
