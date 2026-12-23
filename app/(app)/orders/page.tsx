@@ -104,6 +104,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <>
             <Link className="btn" href="/orders/devoluciones" title="No entregados que salieron de bodega y no han vuelto: la lista para reclamar a la paquetera">Devoluciones pendientes</Link>
             <Link className="btn" href="/orders/avisos" title="Avisos de Problemas en gestión para el grupo de WhatsApp de cada tienda">Avisos a tiendas</Link>
+            <Link className="btn" href="/orders/seguimiento" title="Lo que le falta hacer en Drop a la bodega propia: guías, recolección y devoluciones">Seguimiento de bodega</Link>
             <Link className="btn" href="/orders/despachos" title="Órdenes por despachar de cada bodega (Orden, Fecha y Guía) para su grupo de WhatsApp">Despachos a bodegas</Link>
             {can(user, "export") && (
               <>

@@ -1,0 +1,9 @@
+/* Pendientes en Drop de la persona de una bodega (usa las tarjetas de Mis recepciones) */
+.pd-title { margin: 0; font-size: var(--t-lg); font-weight: 620; color: var(--ink); }
+.pd-count { font-size: 22px; font-weight: 650; color: var(--danger); font-variant-numeric: tabular-nums; }
+.pd-list { list-style: none; margin: 0; padding: 0; }
+.pd-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: var(--t-md); }
+.pd-list b { font-weight: 620; font-variant-numeric: tabular-nums; }
+.pd-list .sub { display: block; font-size: var(--t-sm); color: var(--ink-2); overflow-wrap: anywhere; }
+.pd-wait { flex: none; font-size: var(--t-sm); font-weight: 600; color: var(--danger); }
+.pd-sync { margin-top: 12px; }

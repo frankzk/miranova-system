@@ -8,6 +8,7 @@ import { db } from "@/lib/supabase";
 import { hubPoint } from "@/lib/production";
 import { groupById } from "@/lib/status";
 import { listPoints } from "@/lib/transfers-data";
+import { trackablePoints } from "@/lib/warehouse-tracking";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (user.permissions.includes("envios")) externalNav.push({ href: "/envios", label: "Mis envíos" });
     if (user.permissions.includes("laboratorio")) externalNav.push({ href: "/produccion", label: "Producción" });
     if ((user.permissions.includes("bodega") || user.permissions.includes("envios")) && user.point_ids.length) {
-      const hub = hubPoint(await listPoints().catch(() => []));
+      const points = await listPoints().catch(() => []);
+      // la persona de una bodega propia trabaja en Drop: aquí ve lo que le falta allá (solo ver)
+      if (user.permissions.includes("bodega") && trackablePoints(points).some((p) => user.point_ids.includes(p.id))) externalNav.push({ href: "/pendientes", label: "Pendientes en Drop" });
+      const hub = hubPoint(points);
       if (hub && user.point_ids.includes(hub.id)) externalNav.push({ href: "/movimientos", label: "Movimientos de la bodega" });
     }
   }
