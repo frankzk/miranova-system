@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { DispatchFiles } from "@/components/envios-forms";
 import { IconCheck } from "@/components/icons";
 import { RemoveButton } from "@/components/import-forms";
+import { CourtesyTag, UnitsBreakdown } from "@/components/units-breakdown";
 import { ShipForm, TransferCostForm } from "@/components/transfer-forms";
 import { PageHead } from "@/components/ui";
 import { requireDispatch } from "@/lib/auth";
@@ -10,7 +11,7 @@ import { countryByCode } from "@/lib/countries";
 import { getDispatch } from "@/lib/envios-data";
 import { fmtInt, todayIn } from "@/lib/format";
 import { moneySymbol } from "@/lib/money";
-import { byDestination, dayLabel, lateDays, lineLabel, shipChecklist, shortage, totals, transferStatus } from "@/lib/transfers";
+import { byDestination, courtesyOf, dayLabel, lateDays, lineLabel, shipChecklist, shortage, totals, transferStatus } from "@/lib/transfers";
 import { addTransferCost, removeTransferCost, removeTransferLine, setTransferCancelled, shipTransfer } from "../../imports/transfers/actions";
 import "../../imports/imports.css";
 import "../../imports/transfers/transfers.css";
@@ -117,7 +118,7 @@ export default async function DispatchPage({ params }: { params: Promise<{ id: s
                 return (
                   <li key={i.id}>
                     <div className="ev-line-name">
-                      <b>{i.name}</b>{i.variant && <span className="bd-variant">{i.variant}</span>}
+                      <b>{i.name}</b>{i.variant && <span className="bd-variant">{i.variant}</span>} <CourtesyTag name={i.name} qty={i.qty} courtesy={i.courtesy_qty} />
                       <span className="bd-sent">
                         Salen <strong>{fmtInt(i.qty)}</strong>
                         {i.received_qty !== null && <> · llegaron <strong>{fmtInt(i.received_qty)}</strong>{miss ? <em data-bad> · merma {fmtInt(miss)}</em> : null}{i.damaged_qty ? <em data-bad> · {fmtInt(i.damaged_qty)} dañadas</em> : null}</>}
@@ -134,6 +135,7 @@ export default async function DispatchPage({ params }: { params: Promise<{ id: s
             </ul>
           </div>
         ))}
+        {groups.length > 0 && <UnitsBreakdown total={tt.sent} courtesy={courtesyOf(t.items)} />}
       </section>
 
       {preparing ? (

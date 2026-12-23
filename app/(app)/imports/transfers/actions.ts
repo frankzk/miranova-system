@@ -284,7 +284,7 @@ export async function updateTransferLine(_prev: TransferFormState, form: FormDat
   if (!c.ok) return fail(c.msg);
   const blocked = editable(t, line.dest_id) ?? editable(t, c.row.dest_id);
   if (blocked) return fail(blocked);
-  const { error } = await db().from("transfer_items").update({ dest_id: c.row.dest_id, kind: c.row.kind, qty: c.row.qty }).eq("id", line.id);
+  const { error } = await db().from("transfer_items").update({ dest_id: c.row.dest_id, kind: c.row.kind, qty: c.row.qty, courtesy_qty: Math.min(line.courtesy_qty ?? 0, c.row.qty) }).eq("id", line.id);
   if (error) return dbError("No se pudo guardar", error);
   await logEvent(t.id, user.id, `Producto editado: ${lineLabel(line)} (${c.row.qty.toLocaleString("en-US")} u. a ${pointName(points, c.row.dest_id)})`);
   return done(t.id, "Guardado.");
@@ -562,7 +562,7 @@ export async function buildTransfer(_prev: TransferFormState, form: FormData): P
     });
     if (!c.ok) return fail(c.msg);
     if (c.row.qty > p.pending) return fail(`${p.product}: faltan enviar ${p.pending.toLocaleString("en-US")}; no puedes mandar ${c.row.qty.toLocaleString("en-US")}.`);
-    lines.push({ ...c.row, account_id: null, product_external_id: null, image_url: null, source, position: n });
+    lines.push({ ...c.row, account_id: null, product_external_id: null, image_url: null, source, position: n, courtesy_qty: Math.min(p.courtesy ?? 0, Math.max(0, c.row.qty - (p.pending - (p.courtesy ?? 0)))) });
   }
   const res = await insertTransfer({ ...h.row, status: "preparing" }, auth.user.id);
   if ("error" in res) return res.error;

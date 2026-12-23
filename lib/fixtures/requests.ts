@@ -29,6 +29,8 @@ const store_requests: Row[] = [
   // el paso «Producto»: uno que no existe (hay que definirlo) y otro que está en Drop con otro nombre
   row(8, { days: 1, store_name: "Miranova", countries: ["HN", "SV", "GT"], product: "Magnesio en cápsulas", quantity: 2300, notes: "Lo pidió Miriam para las tres cuentas" }),
   row(9, { days: 2, store_name: "Tienda Bella", owner_name: "Sofía Luna", countries: ["HN"], product: "Drenaje Linfático en Gotas", quantity: 600 }),
+  // se pidió antes de llevarlo en el panel y ya entró a Drop Honduras: se cierra con esa entrada
+  row(10, { id: "e0000000-0000-4000-8000-00000000000a", days: 45, store_name: "Nuvora", countries: ["HN"], product: "Mini ventilador portátil", quantity: 200, request_type: "maquila" }),
 ];
 
 const DRENAJE_ORDER = "f0000000-0000-4000-8000-000000000001";

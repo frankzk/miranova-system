@@ -4,15 +4,15 @@ import { IconCheck, IconDownload } from "@/components/icons";
 import { RemoveButton } from "@/components/import-forms";
 import { OrderLines } from "@/components/order-lines";
 import { SpecsView } from "@/components/product-specs-view";
-import { ConfirmOrderForm, DeliveryForm } from "@/components/production-forms";
+import { ConfirmOrderForm, DeliveryForm, PromiseButton } from "@/components/production-forms";
 import { PageHead } from "@/components/ui";
 import { requireLab } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
-import { fmtInt } from "@/lib/format";
+import { fmtInt, todayIn } from "@/lib/format";
 import { orderBase, orderPhotoUrl, sameOrder } from "@/lib/lab-purchases";
 import { producesAt } from "@/lib/permissions";
 import { hasLabSpecs } from "@/lib/product-specs";
-import { countryAllocation, progressText, receptionText, replaceLines, visibleToLab } from "@/lib/production";
+import { countryAllocation, movedPromise, progressText, receptionText, replaceLines, sailText, visibleToLab } from "@/lib/production";
 import { docsOf, getOrder, listLabOrders } from "@/lib/production-data";
 import { orderDestinations } from "@/lib/request-supply-data";
 import { dayLabel } from "@/lib/transfers";
@@ -39,6 +39,7 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
   const wait = group.some((o) => !o.confirmed_at) && group.every((o) => o.deliveries.length === 0);
   const photo = orderPhotoUrl(order), described = hasLabSpecs(order.specs ?? {}) || !!photo;
   const p = order.progress;
+  const today = todayIn();
   const specs = docsOf(order, "spec");
   const dests = p.pending > 0 ? await orderDestinations(order, points) : [];
   const pointName = (pid: string) => points.find((x) => x.id === pid)?.name ?? "Bodega";
@@ -50,9 +51,10 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
       <PageHead
         title={<>{order.code ?? "Orden"} · {order.product}</>}
         sub={<>
-          {several && `Producto ${place} de ${group.length} · `}Solicitada el {dayLabel(order.requested_at)}{order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}</>}
+          {several && `Producto ${place} de ${group.length} · `}Solicitada el {dayLabel(order.requested_at)}{order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}{movedPromise(order) && ` (${movedPromise(order)})`}</>}
           {order.confirmed_at && <> · confirmada</>}
         </>}
+        actions={p.complete ? undefined : <PromiseButton id={order.id} promised={order.promised_at ?? null} several={several} />}
       />
 
       {wait ? (
@@ -113,9 +115,9 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
               <li key={d.id}>
                 <div className="top">
                   <b>Entrega {d.number} · {fmtInt(d.qty)} u.{d.courtesy_qty > 0 && ` + ${fmtInt(d.courtesy_qty)} cortesía`}</b>
-                  {d.reception ? <span className="pill" data-tone="success">Recibida</span> : <span className="pill" data-tone="info">En camino</span>}
+                  {d.reception ? <span className="pill" data-tone="success">Recibida</span> : <span className="pill" data-tone="info">{d.dispatched_at > today ? "Lista" : "En camino"}</span>}
                 </div>
-                <span className="sub">Lote {d.lot} · {fmtInt(d.boxes)} {d.boxes === 1 ? "caja" : "cajas"} · salió el {dayLabel(d.dispatched_at)} → {pointName(d.dest_point_id)}{d.transfer_id && " (directo)"}</span>
+                <span className="sub">Lote {d.lot} · {fmtInt(d.boxes)} {d.boxes === 1 ? "caja" : "cajas"} · {sailText(d.dispatched_at, today).toLowerCase()} → {pointName(d.dest_point_id)}{d.transfer_id && " (directo)"}</span>
                 {d.reception && (
                   <span className={d.reception.received < d.qty || d.reception.damaged > 0 ? "sub bd-bad" : "sub bd-ok"}>
                     {!(d.reception.received < d.qty || d.reception.damaged > 0) && <IconCheck aria-hidden />} La bodega contó: {receptionText(d)}
@@ -134,7 +136,7 @@ export default async function LabOrderPage({ params }: { params: Promise<{ id: s
       {p.pending > 0 ? (
         <>
           <h2 className="bd-h">Registrar entrega</h2>
-          <DeliveryForm orderId={order.id} pending={p.pending} dests={dests} />
+          <DeliveryForm orderId={order.id} pending={p.pending} dests={dests} labels />
         </>
       ) : (
         <div className="panel"><p className="bd-empty">{p.complete ? "Orden completa: ya no falta nada por entregar." : "Todo lo pedido ya va en camino. Si la bodega cuenta menos, lo que falte aparece aquí para reponer."}</p></div>

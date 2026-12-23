@@ -9,7 +9,7 @@ import { lateDays, lineLabel, totals, type TransferArrival, type TransferFull, t
 export const MIN_EVIDENCE_PHOTOS = 1;
 export const MAX_EVIDENCE_PHOTOS = 12;
 
-export type BodegaLine = Pick<TransferItem, "id" | "name" | "variant" | "sku" | "image_url" | "qty" | "received_qty" | "damaged_qty" | "received_note">;
+export type BodegaLine = Pick<TransferItem, "id" | "name" | "variant" | "sku" | "image_url" | "qty" | "received_qty" | "damaged_qty" | "received_note"> & { /** De las unidades, las de cortesía. */ courtesy: number };
 
 /** Un traslado visto desde una bodega de destino: solo sus productos y su llegada. */
 export type BodegaEntry = {
@@ -39,7 +39,7 @@ export const receptionState = (e: Pick<BodegaEntry, "arrival">): ReceptionState 
 export const canCount = (arrival: Pick<TransferArrival, "stocked_at"> | null | undefined) => !arrival?.stocked_at;
 
 const line = (i: TransferItem): BodegaLine => ({
-  id: i.id, name: i.name, variant: i.variant ?? null, sku: i.sku, image_url: i.image_url, qty: i.qty,
+  id: i.id, name: i.name, variant: i.variant ?? null, sku: i.sku, image_url: i.image_url, qty: i.qty, courtesy: i.courtesy_qty ?? 0,
   received_qty: i.received_qty, damaged_qty: i.damaged_qty, received_note: i.received_note,
 });
 

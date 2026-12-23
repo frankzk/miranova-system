@@ -18,11 +18,17 @@ export const DIRECT_COUNTRIES: readonly string[] = ["HN"];
 /** Clases de archivo de una orden. */
 export const LAB_DOC_KINDS = [
   { id: "spec", label: "Ficha técnica" },
+  { id: "box_open", label: "Caja abierta" },
+  { id: "box_sealed", label: "Caja sellada con su rótulo" },
   { id: "boxes", label: "Foto de las cajas" },
   { id: "evidence", label: "Foto de la recepción" },
 ] as const;
 export type LabDocKind = (typeof LAB_DOC_KINDS)[number]["id"];
 export const isLabDocKind = (v: unknown): v is LabDocKind => LAB_DOC_KINDS.some((k) => k.id === v);
+/** Fotos de una entrega al salir del laboratorio: la caja abierta, la caja sellada y las demás (o las de antes). */
+const BOX_KINDS: readonly LabDocKind[] = ["box_open", "box_sealed", "boxes"];
+export const isBoxKind = (kind: LabDocKind) => BOX_KINDS.includes(kind);
+export const labDocLabel = (kind: LabDocKind) => LAB_DOC_KINDS.find((k) => k.id === kind)!.label;
 export type LabDocument = { id: string; purchase_id: string; delivery_id: string | null; kind: LabDocKind; filename: string | null; content_type: string; created_at: string };
 
 /** Fotos por entrega y por recepción: al menos una, y no más de estas. */
@@ -279,16 +285,59 @@ const int = (v: string | undefined): number | null | "bad" => {
 const text = (v: string | undefined, max: number) => (v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 const n = (v: number) => v.toLocaleString("en-US");
 
+/** Hasta cuántos días después puede salir una entrega que ya está lista. */
+export const MAX_DAYS_AHEAD = 30;
+const plusDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+/** El día (en Guatemala) de un momento guardado. */
+const localDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Guatemala" });
+
+/** "Salió el 22 dic 2026", o "Sale el 24 dic 2026" si ese día todavía no llega. */
+export const sailText = (day: string, today: string) => `${day > today ? "Sale" : "Salió"} el ${dayLabel(day)}`;
+
+/**
+ * Desde qué día se puede registrar que llegó una entrega: el día en que salió. Si el laboratorio la registró lista
+ * antes de la fecha en que pensaba mandarla, desde el día en que la registró (pudo salir antes de lo previsto).
+ */
+export function arrivalFloor(d: Pick<LabDelivery, "dispatched_at" | "created_at">): string {
+  const logged = d.created_at ? localDay(d.created_at) : d.dispatched_at;
+  return logged < d.dispatched_at ? logged : d.dispatched_at;
+}
+
+/**
+ * Cambiar la entrega prometida: la puede mover el laboratorio. Para atrasarla hay que decir por qué; queda la primera
+ * fecha, la que puso Miranova.
+ */
+export function cleanPromise(
+  input: { promised_at?: string; reason?: string }, ctx: { today: string; order: Pick<LabPurchase, "promised_at" | "promised_first"> },
+): { ok: true; row: { promised_at: string; promised_first: string | null; promised_reason: string | null } } | { ok: false; msg: string } {
+  const day = (input.promised_at ?? "").trim();
+  if (!isDay(day)) return { ok: false, msg: "Elige la nueva fecha de entrega." };
+  if (day < ctx.today) return { ok: false, msg: "La entrega prometida no puede ser una fecha pasada." };
+  if (day > plusDays(ctx.today, 365)) return { ok: false, msg: "Revisa la fecha: es de más de un año." };
+  const now = ctx.order.promised_at ?? null;
+  if (day === now) return { ok: false, msg: "Es la misma fecha que ya tiene." };
+  const reason = text(input.reason, 200);
+  if (now && day > now && reason.length < 3) return { ok: false, msg: "Escribe por qué se atrasa: Miranova lo ve." };
+  return { ok: true, row: { promised_at: day, promised_first: ctx.order.promised_first ?? now, promised_reason: reason || null } };
+}
+
+/** "antes 22 dic 2026: falta envase", si el laboratorio cambió la fecha que puso Miranova; null si es la misma. */
+export function movedPromise(o: Pick<LabPurchase, "promised_at" | "promised_first" | "promised_reason">): string | null {
+  if (!o.promised_first || !o.promised_at || o.promised_first === o.promised_at) return null;
+  return `antes ${dayLabel(o.promised_first)}${o.promised_reason ? `: ${o.promised_reason}` : ""}`;
+}
+
 export type DeliveryFields = Pick<LabDelivery, "qty" | "courtesy_qty" | "lot" | "boxes" | "expires_on" | "dest_point_id" | "dispatched_at" | "eta" | "carrier" | "note">;
 
 /**
- * Valida una entrega del laboratorio. Obligatorio: unidades, número de lote, número de cajas, al menos una
- * foto de las cajas, fecha de salida y a dónde va. El vencimiento es opcional. No puede llevar más de lo que
+ * Valida una entrega del laboratorio. Obligatorio: unidades, número de lote, número de cajas, la
+ * foto de la caja abierta y la de la caja sellada con su rótulo, fecha de salida (hoy, antes o hasta 30 días después si
+ * ya está lista) y a dónde va. El vencimiento es opcional. No puede llevar más de lo que
  * falta por entregar (lo de regalo va en cortesía). Directo a Honduras: hace falta la fecha estimada de llegada
  * y no puede pasar de lo repartido a esa bodega.
  */
 export function cleanDelivery(
-  input: { qty?: string; courtesy_qty?: string; lot?: string; boxes?: string; expires_on?: string; dest_point_id?: string; dispatched_at?: string; eta?: string; note?: string; photos: number },
+  input: { qty?: string; courtesy_qty?: string; lot?: string; boxes?: string; expires_on?: string; dest_point_id?: string; dispatched_at?: string; eta?: string; note?: string; open: number; sealed: number; photos?: number },
   ctx: { pending: number; dests: readonly DeliveryDest[]; today: string },
 ): { ok: true; row: DeliveryFields; dest: DeliveryDest } | { ok: false; msg: string } {
   const qty = int(input.qty);
@@ -305,7 +354,7 @@ export function cleanDelivery(
   if (boxes > 2000) return { ok: false, msg: "Revisa el número de cajas." };
   const dispatched_at = (input.dispatched_at ?? "").trim();
   if (!isDay(dispatched_at)) return { ok: false, msg: "Escribe la fecha en que sale." };
-  if (dispatched_at > ctx.today) return { ok: false, msg: "La fecha de salida no puede ser futura." };
+  if (dispatched_at > plusDays(ctx.today, MAX_DAYS_AHEAD)) return { ok: false, msg: `La fecha de salida puede ser hasta ${MAX_DAYS_AHEAD} días después de hoy.` };
   const expires_on = (input.expires_on ?? "").trim() || null;
   if (expires_on && !isDay(expires_on)) return { ok: false, msg: "Revisa la fecha de vencimiento." };
   if (expires_on && expires_on <= dispatched_at) return { ok: false, msg: "La fecha de vencimiento ya pasó: revísala." };
@@ -320,8 +369,9 @@ export function cleanDelivery(
     if (eta && !isDay(eta)) return { ok: false, msg: "Revisa la fecha estimada de llegada." };
     if (eta && eta < dispatched_at) eta = null;
   }
-  if (input.photos < MIN_LAB_PHOTOS) return { ok: false, msg: "Sube al menos una foto de las cajas." };
-  if (input.photos > MAX_LAB_PHOTOS) return { ok: false, msg: `Máximo ${MAX_LAB_PHOTOS} fotos por entrega.` };
+  if (!input.open) return { ok: false, msg: "Falta la foto de la caja abierta, donde se vea cómo va empacado el producto." };
+  if (!input.sealed) return { ok: false, msg: "Falta la foto de la caja sellada, donde se lea el rótulo." };
+  if (input.open + input.sealed + (input.photos ?? 0) > MAX_LAB_PHOTOS) return { ok: false, msg: `Máximo ${MAX_LAB_PHOTOS} fotos por entrega.` };
   return {
     ok: true, dest,
     row: {
@@ -342,7 +392,7 @@ export type ReceptionFields = Pick<LabDelivery, "received_at" | "received_qty" |
  */
 export function cleanLabReception(
   input: { received?: string; damaged?: string; courtesy?: string; arrived_at?: string; note?: string; photos: number },
-  ctx: { dispatched_at: string; today: string },
+  ctx: { from: string; today: string },
 ): { ok: true; row: ReceptionFields } | { ok: false; msg: string } {
   const received = int(input.received);
   if (received === "bad" || received === null) return { ok: false, msg: "Escribe cuántas unidades llegaron (0 si no llegó ninguna)." };
@@ -354,7 +404,7 @@ export function cleanLabReception(
   const arrived = (input.arrived_at ?? "").trim();
   if (!isDay(arrived)) return { ok: false, msg: "Escribe la fecha en que llegó." };
   if (arrived > ctx.today) return { ok: false, msg: "La fecha de llegada no puede ser futura." };
-  if (arrived < ctx.dispatched_at) return { ok: false, msg: "La llegada no puede ser antes de la salida del laboratorio." };
+  if (arrived < ctx.from) return { ok: false, msg: `La llegada no puede ser antes de que saliera del laboratorio (${dayLabel(ctx.from)}).` };
   if (input.photos < MIN_LAB_PHOTOS) return { ok: false, msg: "Sube al menos una foto de lo que recibiste." };
   return { ok: true, row: { received_at: arrived, received_qty: received, damaged_qty: damaged ?? 0, courtesy_received: courtesy ?? 0, received_note: (input.note ?? "").trim().slice(0, 500) || null } };
 }

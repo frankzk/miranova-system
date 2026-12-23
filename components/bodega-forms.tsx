@@ -6,6 +6,7 @@ import { MAX_EVIDENCE_PHOTOS, type BodegaLine } from "@/lib/bodega";
 import { importFileProblem } from "@/lib/imports";
 import { IconCheck, IconClose, IconImage } from "./icons";
 import { SubmitButton } from "./submit-button";
+import { CourtesyTag } from "./units-breakdown";
 
 // Formulario de la bodega para registrar lo que recibió de un traslado: conteo por producto, fotos de evidencia
 // (obligatoria al menos una) y fecha. Pensado para llenarlo con el celular en la bodega, y también en computadora.
@@ -118,6 +119,7 @@ export function ReceptionForm({ transferId, destId, lines, arrivedAt, note, minD
                 <div className="bd-line-name">
                   <b>{l.name}</b>
                   {l.variant && <span className="bd-variant">{l.variant}</span>}
+                  <CourtesyTag name={l.name} qty={l.qty} courtesy={l.courtesy} />
                   <span className="bd-sent">
                     Te enviaron <strong>{l.qty.toLocaleString("en-US")}</strong>
                     {diff !== null && diff !== 0 && <em data-bad={diff < 0 || undefined}> · {diff < 0 ? `faltan ${(-diff).toLocaleString("en-US")}` : `sobran ${diff.toLocaleString("en-US")}`}</em>}

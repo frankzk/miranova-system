@@ -9,6 +9,7 @@ import {
 import { ShipChecklist } from "@/components/ship-checklist";
 import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { PageHead } from "@/components/ui";
+import { CourtesyTag } from "@/components/units-breakdown";
 import { requireAnyPermission } from "@/lib/auth";
 import { COUNTRIES, countryByCode } from "@/lib/countries";
 import { can } from "@/lib/permissions";
@@ -209,7 +210,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
                           <div className="tr-prod">
                             {i.image_url ? <img src={i.image_url} alt="" loading="lazy" /> : <span className="im-noimg" aria-hidden />}
                             <div>
-                              <span className="strong">{i.name}</span>{i.variant && <span className="tr-variant">{i.variant}</span>}
+                              <span className="strong">{i.name}</span>{i.variant && <span className="tr-variant">{i.variant}</span>} <CourtesyTag name={i.name} qty={i.qty} courtesy={i.courtesy_qty} />
                               <div className="sub">{[i.kind === "maquila" ? "Maquilado" : "Importado", i.sku && `SKU ${i.sku}`, i.source?.startsWith("lab:") && "de una orden de producción"].filter(Boolean).join(" · ")}{sourceRequest(i.source) && <> · {can(user, "requests") ? <Link className="link" href={`/requests/${sourceRequest(i.source)}`}>ver su solicitud</Link> : "de una solicitud"}</>}</div>
                               {i.received_note && <div className="sub tr-note">{i.received_note}</div>}
                             </div>

@@ -30,7 +30,7 @@ function DropOption({ p, busy, onPick }: { p: Match; busy: boolean; onPick: (p: 
 }
 
 /** Buscar en el catálogo de Drop, de a poco mientras se escribe. */
-function DropSearch({ busy, onPick }: { busy: boolean; onPick: (p: Match) => void }) {
+export function DropSearch({ busy, onPick }: { busy: boolean; onPick: (p: Match) => void }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<{ term: string; list: DropProductRef[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);

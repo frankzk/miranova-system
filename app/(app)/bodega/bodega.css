@@ -122,3 +122,70 @@
 
 /* el paso de aprobar en Drop el inventario que ingresó Miranova (bodegas de Drop: Honduras y Guatemala) */
 .bd-call { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--r); background: var(--warning-bg); color: var(--warning); font-size: var(--t-sm); }
+
+/* recibir del laboratorio: varios productos en una tabla (lo que envían y lo que se cuenta) */
+.bd-wide { max-width: 1080px; }
+.bd-h-hint { margin: -4px 0 10px; }
+.rc-scroll { overflow-x: auto; margin: 0 -18px; }
+.rc-table, .rc-count { width: 100%; border-collapse: collapse; font-size: var(--t-md); font-variant-numeric: tabular-nums; }
+.rc-table th, .rc-table td, .rc-count th, .rc-count td { padding: 10px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.rc-table thead th, .rc-count thead th { border-top: 0; font-size: var(--t-xs); font-weight: 600; color: var(--ink-3); background: var(--bg-app); white-space: nowrap; }
+.rc-table .r, .rc-count .r { text-align: right; }
+.rc-table .nowrap { white-space: nowrap; }
+.rc-table th:first-child, .rc-table td:first-child { padding-left: 18px; }
+.rc-table th:last-child, .rc-table td:last-child { padding-right: 18px; }
+.rc-table tbody tr[data-on] td { background: var(--accent-soft); }
+.rc-table tbody tr:only-child td { background: transparent; }
+.rc-check input { width: 20px; height: 20px; accent-color: var(--accent); display: block; }
+.rc-img img, .rc-img span { display: block; width: 48px; height: 48px; border-radius: var(--r-sm); border: 1px solid var(--line); object-fit: cover; background: var(--bg-app); }
+.rc-name { min-width: 160px; }
+.rc-name b { display: block; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.rc-links { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--t-sm); }
+.rc-links a { color: var(--accent-ink); font-weight: 500; }
+.rc-code { white-space: nowrap; font-weight: 600; }
+.rc-code .bd-hint { display: block; font-weight: 400; }
+.rc-lot { white-space: nowrap; }
+.rc-soon { display: block; font-size: var(--t-xs); color: var(--ink-3); }
+.rc-table th, .rc-table td { padding-inline: 6px; }
+.rc-none { color: var(--ink-4); }
+.rc-count { table-layout: fixed; }
+.rc-count th:first-child { width: 40%; }
+.rc-count tbody th, .rc-count tfoot th { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.rc-count .rc-gift th { font-weight: 400; color: var(--ink-2); padding-left: 20px; }
+.rc-count .rc-gift th, .rc-count .rc-gift td { border-top: 0; padding-top: 2px; }
+.rc-count tfoot td, .rc-count tfoot th { background: var(--bg-app); font-weight: 650; }
+.rc-in { height: 42px; width: 100%; text-align: right; font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 760px) {
+  .rc-scroll { overflow: visible; margin: 0; }
+  .rc-table, .rc-table tbody, .rc-count, .rc-count tbody, .rc-count tfoot { display: block; }
+  .rc-table thead, .rc-count thead { display: none; }
+  .rc-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); position: relative; }
+  .rc-table tr + tr { margin-top: 10px; }
+  .rc-table tr[data-on]:not(:only-child) { border-color: var(--accent); background: var(--accent-soft); }
+  .rc-soon { display: none; }
+  .rc-lot { white-space: normal; overflow-wrap: anywhere; }
+  .rc-table td, .rc-table td.r, .rc-table td:first-child, .rc-table td:last-child { display: block; padding: 0; border: 0; text-align: left; background: transparent !important; }
+  .rc-table td[data-l]::before, .rc-count td[data-l]::before { content: attr(data-l); display: block; font-size: var(--t-xs); font-weight: 400; color: var(--ink-3); }
+  .rc-table td.rc-name { grid-column: 2 / -1; min-width: 0; }
+  .rc-table tr:has(.rc-check) td.rc-name { padding-right: 34px; }
+  .rc-table td.rc-check { position: absolute; top: 12px; right: 12px; }
+  .rc-check input { width: 24px; height: 24px; }
+  .rc-code { white-space: normal; }
+  .rc-count tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; padding: 10px 0; align-items: end; }
+  .rc-count tbody + tbody, .rc-count tfoot { border-top: 1px solid var(--line); }
+  .rc-count th, .rc-count th:first-child { grid-column: 1 / -1; width: auto; }
+  .rc-count th, .rc-count td, .rc-count td.r, .rc-count .rc-gift th, .rc-count .rc-gift td { padding: 0; border: 0; text-align: left; }
+  .rc-count td.r { min-height: 42px; }
+  .rc-count tfoot tr { padding: 10px; border-radius: var(--r); background: var(--bg-app); }
+  .rc-in { height: 44px; }
+}
+
+/* solicitadas, cortesía y total de lo que se envía */
+.ub { margin: 0; padding: 10px 12px; border-radius: var(--r); background: var(--bg-app); display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+.ub > div { display: flex; justify-content: space-between; gap: 12px; color: var(--ink-2); font-size: var(--t-sm); }
+.ub dd { margin: 0; }
+.ub [data-total] { color: var(--ink); font-size: var(--t-md); font-weight: 650; }
+.ub > div + [data-total] { padding-top: 6px; border-top: 1px solid var(--line); }
+.bd-variant.ub-tag { margin-left: 0; background: var(--accent-soft); color: var(--accent-ink); }
+.bd-line-name .ub-tag { justify-self: start; }

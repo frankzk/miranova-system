@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  boxLabels, cleanDelivery, cleanLabReception, countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, hubReception, nextOrderCode, orderCourtesy, orderProgress, progressText, raulitoCost,
+  arrivalFloor, boxLabels, cleanDelivery, cleanPromise, cleanLabReception, countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, hubReception, movedPromise, nextOrderCode, orderCourtesy, orderProgress, progressText, raulitoCost,
   receptionText, replaceLines, replaceNotice, specMissing, statusAfter, visibleToLab, withCourtesy,
   type DeliveryView,
 } from "./production.ts";
@@ -71,21 +71,27 @@ test("destinos de una entrega: la bodega de Guatemala y, directo con Raulito, la
   // El Salvador no va directo (se junta en Guatemala); a Tegucigalpa ya se le mandó todo
   assert.deepEqual(dests.map((x) => [x.point_id, x.direct, x.account, x.left]), [["boxful_gt", false, null, null], ["sps", true, "miranova_hn", 200]]);
 
-  const ok = cleanDelivery({ qty: "200", courtesy_qty: "10", lot: " L-2291 ", boxes: "8", dest_point_id: "sps", dispatched_at: "2026-12-18", eta: "2026-12-20", photos: 2 }, { pending: 600, dests, today: "2026-12-18" });
+  const ok = cleanDelivery({ qty: "200", courtesy_qty: "10", lot: " L-2291 ", boxes: "8", dest_point_id: "sps", dispatched_at: "2026-12-18", eta: "2026-12-20", open: 1, sealed: 1 }, { pending: 600, dests, today: "2026-12-18" });
   assert.ok(ok.ok);
   assert.deepEqual(ok.ok && [ok.row.qty, ok.row.courtesy_qty, ok.row.lot, ok.row.boxes, ok.row.carrier, ok.row.eta, ok.dest.direct], [200, 10, "L-2291", 8, "Raulito", "2026-12-20", true]);
   // Raulito cobra Q5 por unidad que lleva, también las de cortesía
   assert.equal(ok.ok && raulitoCost(ok.row), 1050);
 
-  const base = { qty: "200", lot: "L-1", boxes: "8", dest_point_id: "boxful_gt", dispatched_at: "2026-12-18", photos: 1 };
+  const base = { qty: "200", lot: "L-1", boxes: "8", dest_point_id: "boxful_gt", dispatched_at: "2026-12-18", open: 1, sealed: 1 };
   const ctx = { pending: 600, dests, today: "2026-12-18" };
   const msg = (over: Record<string, unknown>, c = ctx) => { const r = cleanDelivery({ ...base, ...over } as never, c); return r.ok ? "ok" : r.msg; };
   assert.equal(msg({}), "ok");
   assert.equal(msg({ lot: " " }), "Escribe el número de lote.");
   assert.equal(msg({ boxes: "" }), "Escribe en cuántas cajas va.");
-  assert.equal(msg({ photos: 0 }), "Sube al menos una foto de las cajas.");
+  // dos fotos obligatorias, cada una para lo suyo
+  assert.match(msg({ open: 0 }), /^Falta la foto de la caja abierta/);
+  assert.match(msg({ sealed: 0 }), /^Falta la foto de la caja sellada/);
+  assert.equal(msg({ photos: 10 }), "ok");
+  assert.equal(msg({ photos: 11 }), "Máximo 12 fotos por entrega.");
   assert.equal(msg({ qty: "700" }), "Solo faltan 600 unidades por entregar de esta orden. Si van unidades de regalo, ponlas en cortesía.");
-  assert.equal(msg({ dispatched_at: "2026-12-19" }), "La fecha de salida no puede ser futura.");
+  // lista hoy y sale otro día: se puede hasta 30 días después
+  assert.equal(msg({ dispatched_at: "2026-12-24" }), "ok");
+  assert.equal(msg({ dispatched_at: "2027-01-18" }), "La fecha de salida puede ser hasta 30 días después de hoy.");
   assert.equal(msg({ expires_on: "2026-12-01" }), "La fecha de vencimiento ya pasó: revísala.");
   assert.equal(msg({ expires_on: "" }), "ok");
   assert.equal(msg({ dest_point_id: "alex_sv" }), "Elige a dónde va esta entrega.");
@@ -95,7 +101,7 @@ test("destinos de una entrega: la bodega de Guatemala y, directo con Raulito, la
 });
 
 test("recepción en la bodega de Guatemala: conteo, cortesía, dañadas y foto", () => {
-  const ctx = { dispatched_at: "2026-12-16", today: "2026-12-18" };
+  const ctx = { from: "2026-12-16", today: "2026-12-18" };
   const ok = cleanLabReception({ received: "480", damaged: "5", courtesy: "10", arrived_at: "2026-12-17", note: " Una caja abierta ", photos: 1 }, ctx);
   assert.deepEqual(ok, { ok: true, row: { received_at: "2026-12-17", received_qty: 480, damaged_qty: 5, courtesy_received: 10, received_note: "Una caja abierta" } });
   const msg = (over: Record<string, unknown>) => { const r = cleanLabReception({ received: "480", arrived_at: "2026-12-17", photos: 1, ...over } as never, ctx); return r.ok ? "ok" : r.msg; };
@@ -103,7 +109,7 @@ test("recepción en la bodega de Guatemala: conteo, cortesía, dañadas y foto",
   assert.equal(msg({ received: "0" }), "ok");
   assert.equal(msg({ damaged: "500" }), "No pueden ser más dañadas que recibidas.");
   assert.equal(msg({ photos: 0 }), "Sube al menos una foto de lo que recibiste.");
-  assert.equal(msg({ arrived_at: "2026-12-15" }), "La llegada no puede ser antes de la salida del laboratorio.");
+  assert.equal(msg({ arrived_at: "2026-12-15" }), "La llegada no puede ser antes de que saliera del laboratorio (16 dic 2026).");
   assert.equal(msg({ arrived_at: "2026-12-19" }), "La fecha de llegada no puede ser futura.");
 
   const view = { qty: 500, reception: hubReception({ received_at: "2026-12-17", received_qty: 480, damaged_qty: 5, courtesy_received: 10 }) };
@@ -151,4 +157,29 @@ test("aviso de reposición: qué faltó o llegó dañado en cada entrega y cuán
     "Por reponer en la siguiente entrega: 31 u.",
   ].join("\n"));
   assert.equal(replaceNotice({ code: "OP-2026-002", product: "Drenaje" }, [], { to_replace: 0 }), null);
+});
+
+test("entrega prometida: el laboratorio la mueve, dice por qué si se atrasa y queda la primera fecha", () => {
+  const order = { promised_at: "2026-12-22", promised_first: null };
+  const move = (input: { promised_at?: string; reason?: string }, o = order as { promised_at: string | null; promised_first: string | null }) => cleanPromise(input, { today: "2026-12-20", order: o });
+  assert.deepEqual(move({ promised_at: "2026-12-28", reason: "  falta   envase " }), { ok: true, row: { promised_at: "2026-12-28", promised_first: "2026-12-22", promised_reason: "falta envase" } });
+  const msg = (r: ReturnType<typeof move>) => (r.ok ? "ok" : r.msg);
+  assert.equal(msg(move({ promised_at: "2026-12-28" })), "Escribe por qué se atrasa: Miranova lo ve.");
+  assert.equal(msg(move({ promised_at: "2026-12-21" })), "ok");
+  assert.equal(msg(move({ promised_at: "2026-12-19", reason: "x" })), "La entrega prometida no puede ser una fecha pasada.");
+  assert.equal(msg(move({ promised_at: "2026-12-22" })), "Es la misma fecha que ya tiene.");
+  // la segunda vez sigue la fecha original de Miranova; sin fecha antes, no hay nada que comparar
+  const again = move({ promised_at: "2026-12-30", reason: "otra vez" }, { promised_at: "2026-12-28", promised_first: "2026-12-22" });
+  assert.equal(again.ok && again.row.promised_first, "2026-12-22");
+  assert.equal(msg(move({ promised_at: "2026-12-30" }, { promised_at: null, promised_first: null })), "ok");
+  assert.equal(movedPromise({ promised_at: "2026-12-28", promised_first: "2026-12-22", promised_reason: "falta envase" }), "antes 22 dic 2026: falta envase");
+  assert.equal(movedPromise({ promised_at: "2026-12-22", promised_first: "2026-12-22" }), null);
+});
+
+test("llegada: desde el día en que salió, o desde que se registró si salió antes de lo previsto", () => {
+  assert.equal(arrivalFloor({ dispatched_at: "2026-12-22", created_at: "2026-12-22T23:01:00Z" }), "2026-12-22");
+  assert.equal(arrivalFloor({ dispatched_at: "2026-12-21", created_at: "2026-12-23T15:00:00Z" }), "2026-12-21");
+  assert.equal(arrivalFloor({ dispatched_at: "2026-12-26", created_at: "2026-12-23T15:00:00Z" }), "2026-12-23");
+  // de noche en Guatemala todavía es el mismo día
+  assert.equal(arrivalFloor({ dispatched_at: "2026-12-26", created_at: "2026-12-24T04:00:00Z" }), "2026-12-23");
 });

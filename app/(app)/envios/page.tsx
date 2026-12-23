@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { IconCheck, IconPlus } from "@/components/icons";
+import { CourtesyTag, UnitsBreakdown } from "@/components/units-breakdown";
 import { ShipChecklist } from "@/components/ship-checklist";
 import { PageHead } from "@/components/ui";
 import { requireDispatch } from "@/lib/auth";
@@ -23,7 +24,7 @@ function Products({ e }: { e: DispatchEntry }) {
   return (
     <ul className="bd-prods" aria-label="Productos">
       {shown.map((l) => (
-        <li key={l.id}><span className="q">{fmtInt(l.qty)} u.</span> {l.name}{l.variant && <span className="bd-variant">{l.variant}</span>}</li>
+        <li key={l.id}><span className="q">{fmtInt(l.qty)} u.</span> {l.name}{l.variant && <span className="bd-variant">{l.variant}</span>} <CourtesyTag name={l.name} qty={l.qty} courtesy={l.courtesy} /></li>
       ))}
       {e.products.length > shown.length && <li className="more">y {e.products.length - shown.length} más</li>}
       {e.products.length === 0 && <li className="more">Sin productos</li>}
@@ -73,6 +74,7 @@ export default async function EnviosPage() {
                       </div>
                       <p className="bd-route">{many && <>De {e.origin} </>}{many ? "a" : "A"} <b>{countryName(e.dest_country)}</b> · {e.dests.map((d) => d.name).join(" · ") || "sin bodega"} · {fmtInt(e.units)} u.</p>
                       <Products e={e} />
+                      {e.courtesy > 0 && <UnitsBreakdown total={e.units} courtesy={e.courtesy} />}
                       <ShipChecklist checks={e.checks.filter((c) => c.id !== "eta")} />
                       <Link className="btn btn-primary bd-cta" href={`/envios/${e.id}`}>{left ? "Completar y enviar" : "Marcar como enviado"}</Link>
                     </li>
@@ -97,10 +99,11 @@ export default async function EnviosPage() {
                     {many && <p className="bd-route">Sale de {g.origin}</p>}
                     <ul className="bd-prods" aria-label={`Por enviar a ${countryName(g.country)}`}>
                       {g.rows.slice(0, 5).map((r) => (
-                        <li key={r.source}><span className="q">{fmtInt(r.pending)} u.</span> {r.product} <span className="ev-from">· {r.from}</span></li>
+                        <li key={r.source}><span className="q">{fmtInt(r.pending)} u.</span> {r.product} <CourtesyTag name={r.product} qty={r.pending} courtesy={r.courtesy} /> <span className="ev-from">· {r.from}</span></li>
                       ))}
                       {g.rows.length > 5 && <li className="more">y {g.rows.length - 5} más</li>}
                     </ul>
+                    {g.courtesy > 0 && <UnitsBreakdown total={g.units} courtesy={g.courtesy} />}
                     <Link className="btn bd-cta" href={`/envios/nuevo?c=${g.country}&o=${g.origin_id}`}><IconPlus /> Armar traslado a {countryName(g.country)}</Link>
                   </li>
                 ))}

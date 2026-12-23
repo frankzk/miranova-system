@@ -97,6 +97,8 @@ export type TransferItem = {
   product_external_id: string | null;
   image_url: string | null;
   qty: number;
+  /** De esas, las que son de cortesía (las de regalo del laboratorio). */
+  courtesy_qty?: number;
   /** Variante del producto ("Negro / XL") o null; variant_id es su id en Drop si salió del catálogo. */
   variant?: string | null;
   variant_id?: string | null;
@@ -201,6 +203,13 @@ export function totals(items: readonly Pick<TransferItem, "qty" | "received_qty"
   }
   return t;
 }
+
+/** Las unidades de cortesía que van en unas líneas (ya están contadas en su total). */
+export const courtesyOf = (items: readonly Pick<TransferItem, "courtesy_qty">[]) => items.reduce((s, i) => s + (i.courtesy_qty ?? 0), 0);
+
+/** Lo que se dice de la cortesía de una línea: "Cortesía" si toda lo es, "incluye 50 de cortesía" si es una parte. */
+export const courtesyNote = (qty: number, courtesy: number): string | null =>
+  !(courtesy > 0) ? null : courtesy >= qty ? "Cortesía" : `incluye ${courtesy.toLocaleString("en-US")} de cortesía`;
 
 // ─── Costo del traslado ───
 
@@ -533,6 +542,8 @@ export type PendingRow = {
   date: string;
   /** Se junta en la bodega de Guatemala y sale de ahí, sea importado o maquilado. */
   from_hub?: boolean;
+  /** De lo que falta, lo que es de cortesía: primero sale lo solicitado. */
+  courtesy?: number;
   /**
    * Por qué todavía no puede salir: falta juntar todo en Guatemala. `public` es para quien lo despacha (un externo).
    * Sin esto, ya se puede enviar.
@@ -586,13 +597,15 @@ export function pendingToSend(input: {
   sent: ReadonlyMap<string, number>;
   settled: ReadonlySet<string>;
   courtesy?: ReadonlyMap<string, Distribution>;
+  /** Órdenes con cortesía que la bodega de Guatemala todavía no cuenta. */
+  courtesyComing?: ReadonlySet<string>;
   supply?: ReadonlyMap<string, SupplyState>;
 }): PendingRow[] {
   const out: PendingRow[] = [];
-  const add = (row: Omit<PendingRow, "sent" | "pending">, already = 0) => {
+  const add = (row: Omit<PendingRow, "sent" | "pending" | "courtesy">, already = 0, gift = 0) => {
     if (input.settled.has(row.source)) return;
     const sent = (input.sent.get(row.source) ?? 0) + already;
-    if (row.allocated - sent > 0) out.push({ ...row, sent, pending: row.allocated - sent });
+    if (row.allocated - sent > 0) out.push({ ...row, sent, pending: row.allocated - sent, ...(gift > 0 ? { courtesy: Math.min(gift, row.allocated - sent) } : {}) });
   };
   for (const r of input.requests) {
     // ya salió hacia el destino (o terminó, o se descartó): no queda nada por enviar
@@ -629,12 +642,20 @@ export function pendingToSend(input: {
       if (!point || point.country === HUB_COUNTRY) continue;
       const theirs = Math.min(directLeft[point.country] ?? 0, input.sent.get(labSource(l.id, account)) ?? 0);
       if (theirs) directLeft[point.country] -= theirs;
+      // cuando solo queda la cortesía (lo demás es de una solicitud): está en la bodega de Guatemala, sale de ahí y va
+      // junto con lo solicitado, así que espera lo mismo
+      const only = !(Number(qty) > 0);
+      const held = only ? [...(input.supply?.values() ?? [])].find((s) => s.link.lab_purchase_id === l.id && (s.made[point.country] ?? 0) > 0 && !s.cancelled && waitingText(s)) : undefined;
+      const wait = held ? { text: waitingText(held)!, public: publicWaitingText(held) ?? waitingText(held)! }
+        : only && input.courtesyComing?.has(l.id) ? { text: "La cortesía todavía no llega a la bodega de Guatemala", public: "Todavía no llega a la bodega" } : null;
       add({
-        source: labSource(l.id, account), kind: "maquila", product: l.product, country: point.country, dest_id: point.id,
+        source: labSource(l.id, account), kind: "maquila", product: l.product, country: point.country,
+        // sola, va a la bodega que se elija para lo solicitado
+        dest_id: only ? null : point.id,
         allocated: Number(qty) + extra,
         from: `${labName(l.lab_name)} · para ${LAB_DESTINATIONS.find((d) => d.id === account)?.label ?? account}`,
-        state: labStatus(l.status).label, date: l.requested_at,
-      }, -theirs);
+        state: labStatus(l.status).label, date: l.requested_at, ...(only ? { from_hub: true, waiting: wait } : {}),
+      }, -theirs, extra);
     }
   }
   return out.sort((a, b) => a.country.localeCompare(b.country) || a.date.localeCompare(b.date) || a.product.localeCompare(b.product, "es"));

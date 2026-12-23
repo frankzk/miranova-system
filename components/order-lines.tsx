@@ -8,7 +8,7 @@ export function OrderLines({ orders, current, base }: { orders: Order[]; current
     <ul className="pr-lines">
       {orders.map((o) => {
         const p = o.progress;
-        const state = o.status === "cancelled" ? "cancelada" : p.complete ? "completa" : p.to_replace ? `${fmtInt(p.to_replace)} por reponer` : p.dispatched ? `faltan ${fmtInt(p.pending)}` : "";
+        const state = o.status === "cancelled" ? "cancelada" : p.complete ? "completa" : p.to_replace ? `${fmtInt(p.to_replace)} por reponer` : !p.dispatched ? "" : p.pending ? `faltan ${fmtInt(p.pending)}` : "en camino";
         return (
           <li key={o.id}>
             <Link href={`${base}/${o.id}`} aria-current={o.id === current ? "page" : undefined}>

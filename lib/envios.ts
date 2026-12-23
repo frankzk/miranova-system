@@ -4,9 +4,10 @@
 // y sin el historial interno. Sin base de datos ni Next: sirve en servidor, cliente y pruebas.
 
 import {
-  byDestination, pendingOrigin, destinationsFor, lateDays, publicPendingFrom, shipChecklist, totals,
+  byDestination, courtesyOf, pendingOrigin, destinationsFor, lateDays, publicPendingFrom, shipChecklist, totals,
   type ItemKind, type PendingRow, type ShipCheck, type TransferCost, type TransferFull, type TransferPoint, type TransferStatus,
 } from "./transfers.ts";
+import { norm } from "./store-requests.ts";
 
 /** Una bodega de destino de un envío, con lo que recibió (si ya registró su llegada). */
 export type DispatchDest = {
@@ -29,7 +30,9 @@ export type DispatchEntry = {
   shipped_at: string | null;
   eta: string | null;
   units: number;
-  products: { id: string; name: string; variant: string | null; qty: number }[];
+  /** De esas, las de cortesía. */
+  courtesy: number;
+  products: { id: string; name: string; variant: string | null; qty: number; courtesy: number }[];
   dests: DispatchDest[];
   /** Candado de envío (solo importa mientras se prepara). */
   checks: ShipCheck[];
@@ -55,8 +58,8 @@ export function dispatchEntries(
     const groups = byDestination(t, points);
     out.push({
       id: t.id, code: t.code, status: t.status, origin: pointOf.get(t.origin_id)?.name ?? "Tu bodega", dest_country: t.dest_country, carrier: t.carrier, reference: t.reference,
-      shipped_at: t.shipped_at, eta: t.eta, units: totals(t.items).sent, created_at: t.created_at,
-      products: [...t.items].sort((a, b) => a.position - b.position).map((i) => ({ id: i.id, name: i.name, variant: i.variant ?? null, qty: i.qty })),
+      shipped_at: t.shipped_at, eta: t.eta, units: totals(t.items).sent, courtesy: courtesyOf(t.items), created_at: t.created_at,
+      products: [...t.items].sort((a, b) => a.position - b.position).map((i) => ({ id: i.id, name: i.name, variant: i.variant ?? null, qty: i.qty, courtesy: i.courtesy_qty ?? 0 })),
       dests: groups.map((g) => ({
         id: g.point.id, name: g.point.name, units: g.totals.sent, lines: g.items.length,
         arrival: g.arrival ? { arrived_at: g.arrival.arrived_at, received: g.totals.received, damaged: g.totals.damaged, shortage: g.totals.shortage } : null,
@@ -81,6 +84,8 @@ export type DispatchPending = {
   product: string;
   kind: ItemKind;
   pending: number;
+  /** De esas, las de cortesía. */
+  courtesy: number;
   /** "Solicitud" o "Laboratorio Maya". */
   from: string;
   /** Bodega fija (repartos de Laboratorios) o null: se elige al armar. */
@@ -95,6 +100,7 @@ export type DispatchGroup = {
   /** Lo que ya puede salir. */
   rows: DispatchPending[];
   units: number;
+  courtesy: number;
   /** Lo que todavía no puede salir porque se está juntando en la bodega, con lo que falta. */
   waiting: { source: string; product: string; pending: number; reason: string }[];
   /** Bodegas del país a donde puede ir (sin la de origen). */
@@ -113,7 +119,7 @@ export function dispatchPending(pending: readonly PendingRow[], points: readonly
     if (!origin || !originIds.includes(origin.id)) continue;
     const key = `${origin.id}>${p.country}`;
     const g = groups.get(key) ?? {
-      origin_id: origin.id, origin: origin.name, country: p.country, rows: [], units: 0, waiting: [],
+      origin_id: origin.id, origin: origin.name, country: p.country, rows: [], units: 0, courtesy: 0, waiting: [],
       dests: destinationsFor(points, p.country).filter((d) => d.id !== origin.id).map((d) => ({ id: d.id, name: d.name, goods: d.goods })),
     };
     groups.set(key, g);
@@ -121,8 +127,18 @@ export function dispatchPending(pending: readonly PendingRow[], points: readonly
       g.waiting.push({ source: p.source, product: p.product, pending: p.pending, reason: p.waiting.public });
       continue;
     }
-    g.rows.push({ source: p.source, product: p.product, kind: p.kind, pending: p.pending, from: publicPendingFrom(p), dest_id: p.dest_id });
+    g.rows.push({ source: p.source, product: p.product, kind: p.kind, pending: p.pending, courtesy: p.courtesy ?? 0, from: publicPendingFrom(p), dest_id: p.dest_id });
     g.units += p.pending;
+    g.courtesy += p.courtesy ?? 0;
+  }
+  // la cortesía, al lado de su producto
+  for (const g of groups.values()) {
+    const gift = g.rows.filter((r) => r.courtesy > 0 && r.courtesy === r.pending);
+    for (const r of gift) {
+      const rest = g.rows.filter((x) => x !== r);
+      const at = rest.findLastIndex((x) => norm(x.product) === norm(r.product));
+      if (at >= 0) g.rows = [...rest.slice(0, at + 1), r, ...rest.slice(at + 1)];
+    }
   }
   return [...groups.values()].sort((a, b) => a.origin.localeCompare(b.origin, "es") || a.country.localeCompare(b.country));
 }
