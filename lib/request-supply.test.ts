@@ -78,6 +78,12 @@ test("por enviar: lo de una solicitud no se cuenta otra vez en el reparto de su 
   assert.deepEqual(pending(new Map(), { orders: [big] }).map((r) => [r.country, r.pending]), [["HN", 250], ["HN", 300], ["SV", 150], ["SV", 400]]);
   // la cortesía de la orden se sigue mandando aunque todo lo demás sea de la solicitud
   assert.deepEqual(pending(states(), { courtesy: new Map([["o1", { miranova_hn: 30 }]]) }).filter((r) => r.source.startsWith("lab:")).map((r) => r.pending), [30]);
+  // y sale de la bodega de Guatemala junto con lo solicitado: espera lo mismo que la solicitud
+  const courtesy = new Map([["o1", { miranova_hn: 30 }]]);
+  const gift = (s: ReturnType<typeof states>, orders?: SupplyOrder[]) => pendingFromOrigins(pending(s, { orders, courtesy }), POINTS, ["hub"]).filter((r) => r.country === "HN").map((r) => [r.pending, r.courtesy ?? 0, !!r.waiting]);
+  assert.deepEqual(gift(states()), [[250, 0, true], [30, 30, true]]);
+  const arrived = [order({ deliveries: [delivery({ reception: { arrived_at: "2026-12-10", received: 250, damaged: 0 } })] })];
+  assert.deepEqual(gift(states({ orders: arrived }), arrived), [[250, 0, false], [30, 30, false]]);
 });
 
 test("lo que se junta en Guatemala sale de esa bodega, aunque sea maquilado para Honduras", () => {

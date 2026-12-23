@@ -898,6 +898,16 @@ En el menú, «Compras» y «Solicitudes» pasaron a ser una entrada: **Abasteci
 
 **Confirmación.** El laboratorio confirma la orden completa (`confirmOrder`); registrar la primera entrega también la confirma. Hasta ahí Compras la puede cambiar; después, el producto, las unidades y el reparto quedan fijos (`lockedChange`) y un cambio se pide como una orden nueva. Tampoco se borra: se cancela. A una orden confirmada solo se le suma otra solicitud si su reparto ya alcanza.
 
+### 6.26 Ajustes después de probar con Altamira y Dannis
+
+- **Entrega prometida.** La cambia el laboratorio desde su orden (`movePromise`, `cleanPromise`); si la atrasa, dice por qué. Queda la primera fecha, la que puso Miranova (`promised_first`), y Compras la ve en la orden y en la solicitud. Si Compras la edita, es un acuerdo nuevo y se borra ese rastro.
+- **«Sale el»** acepta desde la solicitud hasta 30 días después de hoy: la entrega queda registrada como lista. La bodega puede poner que llegó desde el día de salida o, si salió antes de lo previsto, desde el día en que el laboratorio la registró (`arrivalFloor`); nunca un día futuro.
+- **Dos fotos obligatorias** por entrega: la caja abierta (`box_open`) y la caja sellada con su rótulo (`box_sealed`). El rótulo se imprime antes de registrar, con lo que se va escribiendo (`/produccion/[id]/rotulo?borrador=1…`). Las fotos de antes siguen como `boxes`.
+- **Recibir varios productos a la vez** (`components/lab-reception.tsx`, `saveLabReceptions`): una tabla con todo lo que viene del laboratorio (imagen, producto, cantidad, cortesía, cajas, orden, lote, salida, vencimiento y total) y otra para contar (llegaron, dañadas, faltan y la cortesía). Vienen marcados los productos de la misma orden. La fecha, las fotos y el comentario valen para todo lo marcado, y sale un solo comprobante.
+- **Mis recepciones** separa «Recibidos» (contados, falta que entren a Drop) de «Ingresados a Drop» (fin del proceso).
+- **La cortesía en los envíos.** «Por enviar», el traslado, sus comprobantes y la recepción en destino dicen cuántas unidades son solicitadas, cuántas de cortesía y el total (`transfer_items.courtesy_qty`, `components/units-breakdown.tsx`). La cortesía que se juntó en Guatemala la envía esa bodega junto con lo solicitado: espera lo mismo que la solicitud y va a la misma bodega de destino, también a Honduras.
+- **Cerrar una solicitud que ya está en Drop** (`lib/request-close.ts`, `closeRequest`): cualquiera con permiso de Solicitudes la cierra eligiendo la entrada que registró Drop, si cubre al menos el 90% de lo pedido. Una entrada no cierra dos solicitudes (`store_requests.closed_with`). Sin esa entrada, ponerla a mano sigue siendo solo de los dueños.
+
 ## 7. Integraciones
 
 ### 7.1 Paqueteras

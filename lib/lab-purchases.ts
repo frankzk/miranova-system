@@ -64,6 +64,10 @@ export type LabPurchase = {
   viability_by?: string | null;
   /** Para cuándo promete el laboratorio la entrega (YYYY-MM-DD). */
   promised_at?: string | null;
+  /** Si el laboratorio cambió esa fecha: la que había puesto Miranova, por qué la cambió y cuándo. */
+  promised_first?: string | null;
+  promised_reason?: string | null;
+  promised_moved_at?: string | null;
   // ── una orden con varios productos es una fila por producto, con el mismo grupo (lib/order-draft.ts) ──
   group_id?: string | null;
   line?: number;

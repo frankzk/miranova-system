@@ -128,3 +128,19 @@
   .banner:has(.pr-confirm-form) { flex-wrap: wrap; }
   .banner .pr-confirm-form { margin-left: 0; width: 100%; }
 }
+
+/* las dos fotos obligatorias de una entrega, y el rótulo antes de la segunda */
+.pr-shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.pr-shots > div { display: grid; gap: 8px; align-content: start; }
+.pr-shots h3 { margin: 0; font-size: var(--t-md); font-weight: 600; color: var(--ink); }
+.pr-shots .bd-photos { grid-template-columns: minmax(0, 1fr); }
+.pr-shots .bd-photos li { aspect-ratio: 4 / 3; }
+.pr-print { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; }
+.pr-print .btn { height: 38px; }
+.pr-more summary { cursor: pointer; font-size: var(--t-sm); font-weight: 500; color: var(--accent-ink); }
+.pr-more .bd-photos { margin-top: 10px; }
+.pr-promise { display: grid; gap: 14px; padding: 16px 0; }
+.pr-promise .field { margin: 0; }
+.pr-promise .btn { justify-self: start; }
+.pr-check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.pr-check input { width: 18px; height: 18px; accent-color: var(--accent); }

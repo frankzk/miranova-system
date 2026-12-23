@@ -2,9 +2,9 @@ import { redirect } from "next/navigation";
 import { PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
-import { fmtInt } from "@/lib/format";
+import { fmtInt, todayIn } from "@/lib/format";
 import { homeFor } from "@/lib/permissions";
-import { hubPoint, progressText, receptionText, visibleToLab } from "@/lib/production";
+import { hubPoint, progressText, receptionText, sailText, visibleToLab } from "@/lib/production";
 import { listOrders } from "@/lib/production-data";
 import { dayLabel, totals, transferStatus } from "@/lib/transfers";
 import { listPoints, listTransfers } from "@/lib/transfers-data";
@@ -56,7 +56,7 @@ export default async function MovementsPage() {
                   </dl>
                   <p className="bd-hint">
                     {progressText(o.progress)}{o.promised_at && <> · prometida para el {dayLabel(o.promised_at)}</>}
-                    {onWay.map((d) => <span key={d.id}> · entrega {d.number}: {fmtInt(d.qty)} u., lote {d.lot}, {fmtInt(d.boxes)} cajas, salió el {dayLabel(d.dispatched_at)}</span>)}
+                    {onWay.map((d) => <span key={d.id}> · entrega {d.number}: {fmtInt(d.qty)} u., lote {d.lot}, {fmtInt(d.boxes)} cajas, {sailText(d.dispatched_at, todayIn()).toLowerCase()}</span>)}
                   </p>
                 </li>
               );

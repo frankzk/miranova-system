@@ -40,6 +40,7 @@ export const toItem = (i: TransferItem): TransferItem => ({
   ...i,
   kind: isItemKind(i.kind) ? i.kind : "import",
   qty: Number(i.qty),
+  courtesy_qty: Number(i.courtesy_qty ?? 0),
   received_qty: i.received_qty === null || i.received_qty === undefined ? null : Number(i.received_qty),
   damaged_qty: Number(i.damaged_qty ?? 0),
   variant: i.variant ?? null,
@@ -248,9 +249,11 @@ export async function listSettled(): Promise<Set<string>> {
 /**
  * La cortesía que llegó (o viene) a la bodega de Guatemala de cada orden, ya repartida por cuenta: al destino con
  * más unidades solicitadas, o por igual si empatan. La de una entrega directa a otro país se queda allá.
+ * `coming`: las órdenes con cortesía que la bodega todavía no cuenta.
  */
-export async function courtesyByOrder(labs: readonly { id: string; distribution: Distribution }[]): Promise<Map<string, Distribution>> {
-  const out = new Map<string, Distribution>();
+export async function courtesyByOrder(labs: readonly { id: string; distribution: Distribution }[]): Promise<{ gift: Map<string, Distribution>; coming: Set<string> }> {
+  const gift = new Map<string, Distribution>(), coming = new Set<string>();
+  const out = { gift, coming };
   const { data, error } = await db().from("lab_deliveries").select("purchase_id, courtesy_qty, courtesy_received, received_at, received_qty, transfer_id").limit(20000);
   if (error) {
     if (missingTable(error) || error.code === "42703") return out;
@@ -263,11 +266,12 @@ export async function courtesyByOrder(labs: readonly { id: string; distribution:
     // lo que contó la bodega si ya la recibió; si no, lo que dijo el laboratorio
     const counted = !!d.received_at && d.received_qty !== null && d.received_qty !== undefined;
     const units = Number((counted ? d.courtesy_received : d.courtesy_qty) ?? 0);
+    if (units > 0 && !counted) coming.add(d.purchase_id);
     if (units > 0) total.set(d.purchase_id, (total.get(d.purchase_id) ?? 0) + units);
   }
   for (const l of labs) {
     const units = total.get(l.id);
-    if (units) out.set(l.id, courtesySplit(l.distribution, units));
+    if (units) gift.set(l.id, courtesySplit(l.distribution, units));
   }
   return out;
 }
@@ -279,11 +283,11 @@ export async function listPending(transfers: readonly TransferFull[], points: re
     listLabPurchases().catch((e) => (console.error("traslados: laboratorios", e), [])),
     listSettled(),
   ]);
-  const courtesy = await courtesyByOrder(labs).catch((e) => (console.error("traslados: cortesía", e), new Map<string, Distribution>()));
+  const courtesy = await courtesyByOrder(labs).catch((e) => (console.error("traslados: cortesía", e), { gift: new Map<string, Distribution>(), coming: new Set<string>() }));
   const sent = sentBySource(transfers);
   // si no se puede leer cómo se atienden, no se arma la lista: podría dejar salir algo que todavía no está completo
   const supply = await loadSupply(requests, points, sent);
-  return pendingToSend({ requests, labs, points, sent, settled, courtesy, supply });
+  return pendingToSend({ requests, labs, points, sent, settled, courtesy: courtesy.gift, courtesyComing: courtesy.coming, supply });
 }
 
 // ─── Archivos ───

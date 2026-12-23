@@ -16,7 +16,7 @@ type Picked = { path: string; name: string; preview: string };
  * guardadas (al corregir), que se ven por `viewUrl` y, con `removeSaved`, se pueden quitar. `onCount` recibe
  * cuántas hay en total, o -1 mientras alguna sube.
  */
-export function PhotoPicker({ start, saved = [], viewUrl, removeSaved, onCount, empty = "Tomar o elegir foto", max = 12 }: {
+export function PhotoPicker({ start, saved = [], viewUrl, removeSaved, onCount, empty = "Tomar o elegir foto", max = 12, field = "photo" }: {
   start: StartUpload;
   saved?: { id: string }[];
   viewUrl?: (id: string) => string;
@@ -24,6 +24,8 @@ export function PhotoPicker({ start, saved = [], viewUrl, removeSaved, onCount, 
   onCount: (n: number) => void;
   empty?: string;
   max?: number;
+  /** Nombre de los campos ocultos: `<field>_path` y `<field>_name`. */
+  field?: string;
 }) {
   const [picked, setPicked] = useState<Picked[]>([]);
   const [kept, setKept] = useState(saved);
@@ -82,8 +84,8 @@ export function PhotoPicker({ start, saved = [], viewUrl, removeSaved, onCount, 
           <li key={p.path}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={p.preview} alt={`Foto ${kept.length + i + 1}`} />
-            <input type="hidden" name="photo_path" value={p.path} />
-            <input type="hidden" name="photo_name" value={p.name} />
+            <input type="hidden" name={`${field}_path`} value={p.path} />
+            <input type="hidden" name={`${field}_name`} value={p.name} />
             <button type="button" className="bd-photo-x" onClick={() => setPicked((cur) => cur.filter((x) => x.path !== p.path))} aria-label={`Quitar la foto ${kept.length + i + 1}`}><IconClose /></button>
           </li>
         ))}
@@ -93,7 +95,7 @@ export function PhotoPicker({ start, saved = [], viewUrl, removeSaved, onCount, 
             <label className="bd-photo-add">
               <IconImage />
               <span>{total ? "Agregar otra" : empty}</span>
-              <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple={max > 1} hidden onChange={(e) => { add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
             </label>
           </li>
         )}

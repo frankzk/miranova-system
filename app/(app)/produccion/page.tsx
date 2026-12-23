@@ -6,7 +6,7 @@ import { requireLab } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt } from "@/lib/format";
 import { orderBase, sameOrder } from "@/lib/lab-purchases";
-import { countryAllocation, progressText } from "@/lib/production";
+import { countryAllocation, movedPromise, progressText } from "@/lib/production";
 import { listLabOrders, type Order } from "@/lib/production-data";
 import { dayLabel } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
@@ -78,7 +78,7 @@ export default async function ProductionPage() {
                       <div className="pr-bar" aria-hidden><i style={{ width: pct(p.good, p.requested) }} /><i data-transit style={{ width: pct(p.in_transit, p.requested) }} /></div>
                       <p className="bd-hint">
                         {several ? `${g.length} productos` : progressText(o.progress)}
-                        {o.promised_at && <> · prometida para el {dayLabel(o.promised_at)}</>}
+                        {o.promised_at && <> · prometida para el {dayLabel(o.promised_at)}{movedPromise(o) && ` (antes ${dayLabel(o.promised_first!)})`}</>}
                         {!several && allocation(o) && <> · reparto: {allocation(o)}</>}
                       </p>
                       <Link className="btn btn-primary bd-cta" href={`/produccion/${(g.find((x) => x.progress.pending > 0) ?? o).id}`}>{wait ? "Revisar y confirmar la orden" : p.pending > 0 ? "Ver la orden y registrar entrega" : "Ver la orden"}</Link>

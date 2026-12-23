@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { LabPurchase } from "./lab-purchases.ts";
 import type { StoreRequest } from "./store-requests.ts";
 import {
-  byDestination, cleanArrival, cleanHeader, cleanLine, cleanPoint, compareSize, dayLabel, defaultDest, delayAction, delayText, dueDate, lateDays, lateTransfers, lineLabel, productVariants, variantGrid, defaultOrigin, destinationsFor, isLate, labName, labSource, nextTransferCode,
+ courtesyNote, byDestination, cleanArrival, cleanHeader, cleanLine, cleanPoint, compareSize, dayLabel, defaultDest, delayAction, delayText, dueDate, lateDays, lateTransfers, lineLabel, productVariants, variantGrid, defaultOrigin, destinationsFor, isLate, labName, labSource, nextTransferCode,
   pendingFromOrigins, pendingToSend, pointCode, publicPendingFrom, requestSource, routeSummary, sentBySource, shipBlock, shipChecklist, shipReady, shortage, statusAfterArrivals, totals,
   maxTransitDays, transferDocLabel, transitText,
   type TransferFull, type TransferItem, type TransferPoint,
@@ -133,6 +133,11 @@ test("por enviar: repartos a otros países menos lo enviado; Guatemala no cuenta
   // la cortesía que se le repartió a una cuenta se suma a lo que falta enviarle
   const gift = pendingToSend({ requests: [], labs: [lab({})], points: POINTS, sent: new Map(), settled: new Set(), courtesy: new Map([["l1", { miranova_sv: 40 }]]) });
   assert.deepEqual(gift.map((r) => [r.country, r.allocated, r.pending]), [["HN", 300, 300], ["SV", 240, 240]]);
+  // y se dice cuánto de eso es cortesía: primero sale lo solicitado
+  assert.deepEqual(gift.map((r) => r.courtesy ?? 0), [0, 40]);
+  const part = (sent: number) => pendingToSend({ requests: [], labs: [lab({})], points: POINTS, sent: new Map([[labSource("l1", "miranova_sv"), sent]]), settled: new Set(), courtesy: new Map([["l1", { miranova_sv: 40 }]]) }).filter((r) => r.country === "SV").map((r) => [r.pending, r.courtesy]);
+  assert.deepEqual([part(100), part(210), part(240)], [[[140, 40]], [[30, 30]], []]);
+  assert.deepEqual([courtesyNote(50, 50), courtesyNote(240, 40), courtesyNote(200, 0)], ["Cortesía", "incluye 40 de cortesía", null]);
   // cada fila dice de qué laboratorio y para qué cuenta (no se ven repetidas)
   assert.deepEqual(labs.map((r) => r.from), ["Laboratorio Maya · para Miranova HN", "Laboratorio Maya · para Miranova SV"]);
   assert.equal(labName("Laboratorios Maya"), "Laboratorios Maya");

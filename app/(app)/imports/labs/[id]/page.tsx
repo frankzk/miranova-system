@@ -17,7 +17,7 @@ import { fmtInt, todayIn } from "@/lib/format";
 import { LAB_DESTINATIONS, labStatus, orderBase, orderPhotoUrl, sameOrder } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
-import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice, SPEC_REQUIRED, specMissing } from "@/lib/production";
+import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice, isBoxKind, labDocLabel, movedPromise, SPEC_REQUIRED, specMissing } from "@/lib/production";
 import { docsOf, getOrder, listOrders } from "@/lib/production-data";
 import { hasLabSpecs } from "@/lib/product-specs";
 import { requestType } from "@/lib/store-requests";
@@ -114,6 +114,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <ConfirmOrderForm id={order.id} forLab />
         </div>
       )}
+      {movedPromise(order) && !p.complete && !cancelled && (
+        <div className="banner" data-tone="warning" role="status">
+          <span><b>{lab?.name ?? "El laboratorio"} cambió la entrega prometida al {dayLabel(order.promised_at!)}</b> ({movedPromise(order)}).</span>
+        </div>
+      )}
       {notice && (
         <div className="banner" data-tone="warning" role="status">
           <span>
@@ -207,7 +212,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         ) : (
           <ul className="pr-deliveries">
             {order.deliveries.map((d) => {
-              const boxes = docsOf(order, "boxes", d.id);
+              const boxes = order.documents.filter((x) => x.delivery_id === d.id && isBoxKind(x.kind));
               const evidence = docsOf(order, "evidence", d.id);
               // lo que la bodega de Guatemala recibió de esta entrega frente a lo que registró Drop de Guatemala
               const entry = entries.get(d.id);
@@ -216,13 +221,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 <li key={d.id}>
                   <div className="pr-delivery-head">
                     <h3>Entrega {d.number} <span className="sub">→ {pointName(d.dest_point_id)}{d.transfer_id && " · directo"}</span></h3>
-                    {d.reception ? <span className="pill" data-tone="success">Recibida el {dayLabel(d.reception.arrived_at)}</span> : <span className="pill" data-tone="info">En camino</span>}
+                    {d.reception ? <span className="pill" data-tone="success">Recibida el {dayLabel(d.reception.arrived_at)}</span> : <span className="pill" data-tone="info">{d.dispatched_at > today ? "Lista, sale después" : "En camino"}</span>}
                   </div>
                   <dl className="pr-facts">
                     <div><dt>Unidades</dt><dd>{fmtInt(d.qty)}{d.courtesy_qty > 0 && <span className="sub"> + {fmtInt(d.courtesy_qty)} cortesía</span>}</dd></div>
                     <div><dt>Lote</dt><dd>{d.lot}</dd></div>
                     <div><dt>Cajas</dt><dd>{fmtInt(d.boxes)}</dd></div>
-                    <div><dt>Salió</dt><dd>{dayLabel(d.dispatched_at)}</dd></div>
+                    <div><dt>{d.dispatched_at > today ? "Sale" : "Salió"}</dt><dd>{dayLabel(d.dispatched_at)}</dd></div>
                     {d.expires_on && <div><dt>Vence</dt><dd>{dayLabel(d.expires_on)}</dd></div>}
                     {d.eta && <div><dt>Llegada estimada</dt><dd>{dayLabel(d.eta)}</dd></div>}
                   </dl>
@@ -239,9 +244,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                           <ul className="tr-evidence" aria-label={`Fotos de ${g.label.toLowerCase()} de la entrega ${d.number}`}>
                             {g.list.map((doc, i) => (
                               <li key={doc.id}>
-                                <a href={`/api/labs/doc/${doc.id}`} target="_blank" rel="noreferrer" title={doc.filename ?? `Foto ${i + 1}`}>
+                                <a href={`/api/labs/doc/${doc.id}`} target="_blank" rel="noreferrer" title={doc.kind === "evidence" ? doc.filename ?? `Foto ${i + 1}` : labDocLabel(doc.kind)}>
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={`/api/labs/doc/${doc.id}`} alt={`Foto ${i + 1} de ${g.label.toLowerCase()}`} loading="lazy" />
+                                  <img src={`/api/labs/doc/${doc.id}`} alt={doc.kind === "evidence" ? `Foto ${i + 1} de ${g.label.toLowerCase()}` : labDocLabel(doc.kind)} loading="lazy" />
                                 </a>
                               </li>
                             ))}

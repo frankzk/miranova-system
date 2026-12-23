@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CloseRequest } from "@/components/close-request";
 import { CopyText } from "@/components/copy-text";
 import { IconCheck } from "@/components/icons";
 import { SpecUpload } from "@/components/production-forms";
@@ -15,9 +16,10 @@ import { fmtInt, todayIn } from "@/lib/format";
 import { statusInfo } from "@/lib/imports";
 import { can, IMPORTS_EDIT } from "@/lib/permissions";
 import { listText, specsText } from "@/lib/product-specs";
-import { labPoints, receptionText, SPEC_REQUIRED, specMissing } from "@/lib/production";
+import { labPoints, movedPromise, receptionText, sailText, SPEC_REQUIRED, specMissing } from "@/lib/production";
 import { suppliesDrop } from "@/lib/product-surge";
 import { holdText, type FlowLeg } from "@/lib/request-flow";
+import { closeGroups } from "@/lib/request-close-data";
 import { requestPage, type LineView, type RequestPage, type TransferView } from "@/lib/request-page-data";
 import { agoText, reminderText, stepInfo, whoDoes, type StepId } from "@/lib/request-steps";
 import { waitingText } from "@/lib/request-supply";
@@ -93,6 +95,8 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
       requestType={isRequestType(r.request_type) ? r.request_type : "product"} me={user.name} money={can(user, "money")}
     />
   );
+  // lo que no pasó por el recorrido del panel se puede cerrar con la entrada que registró Drop
+  const closing = j.current && !j.lines.some((l) => l.decided) ? await closeGroups(r, page.requests).catch((e) => (console.error("solicitud: entradas de Drop", e), null)) : null;
   const ctx: BlockCtx = { page, today, canOrder, canImport, several, who, edit, deciding };
 
   return (
@@ -124,6 +128,13 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
           {j.steps.map((s) => <i key={s.id} data-state={s.state} />)}
           {j.open_ended && [0, 1, 2].map((i) => <i key={i} />)}
         </div>
+        {closing && (
+          <div className="rs-close">
+            <SideSheet trigger="Ya está en Drop: cerrar la solicitud" triggerClass="btn btn-sm" title="Cerrar la solicitud" sub="Con la entrada que Drop registró">
+              <CloseRequest key={closing.flatMap((g) => g.entries.map((e) => e.key)).join()} id={r.id} groups={closing} countries={Object.fromEntries(countries.map((c) => [c.code, c.name]))} />
+            </SideSheet>
+          </div>
+        )}
         {(hold || dropped) && <ResumeForm id={r.id} label={hold ? "Retomarla" : "Recuperarla"} />}
       </section>
 
@@ -405,7 +416,7 @@ function Deliveries({ l, received = false }: { l: LineView; received?: boolean }
         {list.map((d) => (
           <li key={d.id}>
             <span><b>Entrega {d.number}</b> · {fmtInt(d.qty)} u.{d.courtesy_qty > 0 && ` y ${fmtInt(d.courtesy_qty)} de cortesía`} · lote {d.lot} · {fmtInt(d.boxes)} {d.boxes === 1 ? "caja" : "cajas"}{d.transfer_id && " · directo"}</span>
-            <span className="sub">{d.reception ? receptionText(d) : `Salió el ${dayLabel(d.dispatched_at)}, todavía sin contar`}</span>
+            <span className="sub">{d.reception ? receptionText(d) : `${sailText(d.dispatched_at, todayIn())}, todavía sin contar`}</span>
           </li>
         ))}
       </ul>
@@ -477,7 +488,7 @@ const NOW: Record<StepId, Block> = {
               </div>
             )}
             <p>
-              {fmtInt(done)} de {fmtInt(p.requested)} u. entregadas.{o.promised_at && <> <span className={late ? "im-alert-text" : undefined}>Prometida para el {dayLabel(o.promised_at)}{late ? ", ya pasó" : ""}</span>.</>}
+              {fmtInt(done)} de {fmtInt(p.requested)} u. entregadas.{o.promised_at && <> <span className={late ? "im-alert-text" : undefined}>Prometida para el {dayLabel(o.promised_at)}{late ? ", ya pasó" : ""}</span>{movedPromise(o) && ` (la cambió ${c.who("production")}, ${movedPromise(o)})`}.</>}
               {p.to_replace > 0 && ` ${fmtInt(p.to_replace)} son reposición de lo que faltó o llegó dañado.`}
               {!o.confirmed_at && o.deliveries.length === 0 && ` ${c.who("production")} todavía no la confirma.`}
             </p>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { IconCheck } from "@/components/icons";
+import { CourtesyTag } from "@/components/units-breakdown";
 import { requireBodega } from "@/lib/auth";
 import { canCount, countSummary } from "@/lib/bodega";
 import { evidencePhotos, getBodegaEntry, userName } from "@/lib/bodega-data";
@@ -71,7 +72,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
               const miss = shortage(l) ?? 0;
               return (
                 <tr key={l.id}>
-                  <td>{l.name}{l.variant && <span className="bd-variant">{l.variant}</span>}{l.received_note && <span className="bd-receipt-note">{l.received_note}</span>}</td>
+                  <td>{l.name}{l.variant && <span className="bd-variant">{l.variant}</span>} <CourtesyTag name={l.name} qty={l.qty} courtesy={l.courtesy} />{l.received_note && <span className="bd-receipt-note">{l.received_note}</span>}</td>
                   <td className="r">{fmtInt(l.qty)}</td>
                   <td className="r strong">{l.received_qty === null ? "—" : fmtInt(l.received_qty)}</td>
                   <td className={l.damaged_qty ? "r bd-bad" : "r"}>{fmtInt(l.damaged_qty)}</td>

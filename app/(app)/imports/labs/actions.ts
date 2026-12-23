@@ -65,7 +65,7 @@ export async function saveLabPurchase(_prev: LabFormState, form: FormData): Prom
     if (lockedChange(before, c.row)) return fail("El laboratorio ya confirmó esta orden: el producto, las unidades y el reparto ya no se cambian aquí. Pide el cambio como una orden nueva.");
     // la cortesía no se edita aquí: la lleva la orden según lo que registra el laboratorio en sus entregas
     const { qty_courtesy: _courtesy, ...edited } = row;
-    const { data, error } = await db().from("lab_purchases").update({ ...edited, updated_at: now }).eq("id", id).select("id");
+    const { data, error } = await db().from("lab_purchases").update({ ...edited, ...(edited.promised_at !== (before.promised_at ?? null) ? { promised_first: null, promised_reason: null, promised_moved_at: null } : {}), updated_at: now }).eq("id", id).select("id");
     if (error) return fail(`No se pudo guardar: ${error.message}`);
     if (!data?.length) return fail(GONE);
   } else {
