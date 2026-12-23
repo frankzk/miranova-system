@@ -7,7 +7,7 @@ import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
 import { requirePermission } from "@/lib/auth";
 import { fmtInt, todayIn } from "@/lib/format";
-import { inLabView, LAB_DESTINATIONS, LAB_VIEWS, labTotals, matchesLab } from "@/lib/lab-purchases";
+import { inLabView, LAB_DESTINATIONS, LAB_VIEWS, labTotals, matchesLab, orderBase } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
 import { coveredRequests, type Share } from "@/lib/request-page-data";
@@ -146,6 +146,9 @@ export default async function LabsPage({ searchParams }: { searchParams: Promise
                           {r.boxes !== null && <> · {fmtInt(r.boxes)} {r.boxes === 1 ? "caja" : "cajas"}</>}
                         </div>
                         {can(user, "requests") && <CoveredRequests shares={covered.get(r.id)} />}
+                        {r.store_name && <div className="sub">Exclusivo de {r.store_name}</div>}
+                        {r.group_id && <div className="sub">Producto {r.line} de {all.filter((x) => x.group_id === r.group_id).length} de {orderBase(r.code)}</div>}
+                        {r.status !== "cancelled" && !r.confirmed_at && r.deliveries.length === 0 && r.status !== "arrived" && <div className="sub im-warn-text">Falta que el laboratorio la confirme</div>}
                         {r.status !== "cancelled" && specMissing(r.has_spec) && <div className="sub im-alert-text">Falta la ficha técnica: el laboratorio no la ve</div>}
                         {r.deliveries.length > 0 && <div className="sub">{r.deliveries.length} {r.deliveries.length === 1 ? "entrega" : "entregas"} · {progressText(r.progress).toLowerCase()}</div>}
                         {r.notes && <div className="sub rq-notes" title={r.notes}>{r.notes}</div>}

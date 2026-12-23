@@ -3,25 +3,23 @@
 import { revalidatePath } from "next/cache";
 import { authorizeAction } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
-import { todayIn } from "@/lib/format";
 import { insertImport } from "@/lib/imports-data";
-import { insertLabOrder } from "@/lib/lab-purchases-data";
 import { can, IMPORTS_EDIT } from "@/lib/permissions";
-import { defaultLabPoint } from "@/lib/production";
+import { productProblem } from "@/lib/product-specs";
 import { sentForRequest } from "@/lib/production-data";
 import { cleanHold } from "@/lib/request-flow";
 import { advanceRequestsQuietly, contextSupply, flowContext } from "@/lib/request-flow-data";
-import { joinable } from "@/lib/request-page-data";
-import { claimsByOrder, cleanDecision, distributionFor, fitDistribution, isDecided, missingUnits, supplyKey } from "@/lib/request-supply";
+import { joinable, productLookup } from "@/lib/request-page-data";
+import { claimsByOrder, cleanDecision, fitDistribution, isDecided, missingUnits, supplyKey } from "@/lib/request-supply";
 import { listRequests, type RequestRow } from "@/lib/store-requests-data";
 import { norm, requestLines } from "@/lib/store-requests";
 import { db } from "@/lib/supabase";
 
-// La página de una solicitud: decidir cómo se atiende cada producto (producir, importar, usar lo que ya está en
-// Guatemala, dejar en espera o descartar) y cambiarlo mientras no haya salido nada.
+// La página de una solicitud: decidir cómo se atiende cada producto (sumarlo a una orden abierta, importar, usar lo
+// que ya está en Guatemala, dejar en espera o descartar) y cambiarlo mientras no haya salido nada. Definir el producto
+// está en product-actions.ts y crear la orden de producción, en order-actions.ts.
 
-/** `order_id`: la orden recién creada, para subirle la ficha técnica elegida en el mismo formulario. */
-export type DecideState = { ok: boolean; msg: string; order_id?: string } | null;
+export type DecideState = { ok: boolean; msg: string } | null;
 
 const field = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -91,14 +89,18 @@ export async function decideSupply(form: FormData): Promise<DecideState> {
   const mine = supplyKey(id, line.product);
   const before = supply.get(mine);
   if (isDecided(before)) return fail("Alguien ya decidió cómo se atiende. Recarga la página; si hay que cambiarlo, usa «Cambiar».");
-  const open = joinable(line.product, mine, ctx, supply);
+  const open = joinable(line.product, mine, line.byCountry, ctx, supply);
   const c = cleanDecision(
-    { mode, hub_units: field(form, "hub_units"), join: field(form, "join"), produce: field(form, "produce"), promised_at: field(form, "promised_at"), eta: field(form, "eta") },
+    { mode, hub_units: field(form, "hub_units"), join: field(form, "join"), eta: field(form, "eta") },
     line,
-    { today: todayIn(), free: (ref) => [...open.orders, ...open.imports].find((o) => o.id === ref)?.free ?? null },
+    { free: (ref) => [...open.orders, ...open.imports].find((o) => o.id === ref)?.free ?? null },
   );
   if (!c.ok) return fail(c.msg);
   const d = c.row;
+  // primero se define el producto: sin saber exactamente qué es, no se produce ni se importa
+  const what = (await productLookup(ctx))(line.product);
+  const problem = productProblem(what, d.mode);
+  if (problem) return fail(problem);
   // antes de crear nada: si la tabla todavía no existe, no queda una orden suelta
   const probe = await db().from("request_supply").select("id").limit(1);
   if (probe.error) return fail(missingTable(probe.error) ? NO_TABLE : `No se pudo guardar: ${probe.error.message}`);
@@ -106,23 +108,13 @@ export async function decideSupply(form: FormData): Promise<DecideState> {
   const missing = missingUnits(line.byCountry, d.hub_units);
   let lab: string | null = null, imp: string | null = null, code = "", created = false;
   if (d.mode === "lab") {
-    if (d.join) lab = d.join;
-    else {
-      const point = defaultLabPoint(ctx.points);
-      const today = todayIn();
-      const r = await insertLabOrder({
-        product: line.product, lab_name: point?.name ?? null, status: "requested", requested_at: today, shipped_at: null, arrived_at: null, boxes: null,
-        qty_requested: d.produce, distribution: distributionFor(missing), notes: null, promised_at: d.promised_at,
-      }, point?.id ?? null, auth.user.id, "Orden creada desde una solicitud");
-      if (!r.ok) return fail(r.msg);
-      lab = r.id;
-      code = r.code;
-      created = true;
-    }
+    lab = d.join;
   } else if (d.mode === "import") {
     if (d.join) imp = d.join;
     else {
-      const r = await insertImport({ dest_country: "GT", transport: "courier", eta: d.eta }, auth.user.id, "Importación creada desde una solicitud");
+      // quien lo compra ve ahí mismo qué es
+      const notes = [what.specs.description, what.specs.link && `Proveedor: ${what.specs.link}`, what.specs.notes].filter(Boolean).join("\n") || null;
+      const r = await insertImport({ dest_country: "GT", transport: "courier", eta: d.eta, notes }, auth.user.id, "Importación creada desde una solicitud");
       if (!r.ok) return fail(r.msg);
       const item = await db().from("import_items").insert({ import_id: r.id, name: line.product, qty: d.units, unit_cost: 0, position: 0, created_at: now() });
       if (item.error) {
@@ -138,13 +130,12 @@ export async function decideSupply(form: FormData): Promise<DecideState> {
   const { error } = await db().from("request_supply").upsert(row, { onConflict: "request_id,product_key" });
   if (error) {
     // lo recién creado para esta solicitud no se queda suelto
-    if (created && lab) await db().from("lab_purchases").delete().eq("id", lab);
     if (created && imp) await db().from("imports").delete().eq("id", imp);
     return fail(`No se pudo guardar: ${error.message}`);
   }
 
   let extra = "";
-  if (d.mode === "lab" && d.join) {
+  if (d.mode === "lab") {
     // el reparto de esa orden tiene que alcanzar para lo de esta solicitud: es lo que ve el laboratorio
     const order = ctx.orders.find((o) => o.id === d.join)!;
     code = order.code ?? "la orden";
@@ -160,7 +151,7 @@ export async function decideSupply(form: FormData): Promise<DecideState> {
   await recalculate(id);
   refresh(id);
   const msg = d.mode === "stock" ? "Listo: sale de lo que ya hay en Guatemala." : created ? `Se creó ${code}.` : `Se sumó a ${code}.`;
-  return { ok: true, msg: msg + extra, ...(created && lab ? { order_id: lab } : {}) };
+  return { ok: true, msg: msg + extra };
 }
 
 /** Volver a decidir cómo se atiende un producto, mientras no haya salido nada para él. */
