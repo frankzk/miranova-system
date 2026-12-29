@@ -240,8 +240,8 @@ function Dates({ c }: { c: BlockCtx }) {
   const rows = inOrder(asked).flatMap((country) => {
     const open = lines.filter((l) => { const leg = l.legs.find((x) => x.country === country); return (l.byCountry[country] ?? 0) > (leg?.arrived ?? 0); });
     if (!open.length) return [];
-    const going = c.page.transfers.filter((t) => t.status === "transit" && t.eta && t.dests.some((d) => d.country === country && !d.arrived_at)).map((t) => t.eta!).sort().at(-1);
-    if (going) return [{ country, when: dayLabel(going), how: "Ya va en camino" }];
+    const going = c.page.transfers.filter((t) => t.status === "transit" && t.eta && t.dests.some((d) => d.country === country && !d.arrived_at)).sort((a, b) => a.eta!.localeCompare(b.eta!)).at(-1);
+    if (going) return [{ country, when: dayLabel(going.eta!), how: (going.shipped_at ?? "") > c.today ? sailText(going.shipped_at!, c.today) : "Ya va en camino" }];
     // cuándo queda listo lo último: lo prometido por el laboratorio, la llegada de la importación o, sin nada pedido, si se pidiera hoy
     const ready = open.map((l) => (l.state?.ready ? c.today : l.order?.promised_at ?? l.import?.eta ?? addWorkdays(c.today, LAB_DAYS))).map((d) => (d < c.today ? c.today : d)).sort().at(-1)!;
     return [{ country, ...tentativeText(tentative(country, c.today, ready)) }];
