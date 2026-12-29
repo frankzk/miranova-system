@@ -65,7 +65,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
 
         <div className="bd-receipt-counts"><CountFacts c={{ sent: t.sent, through: 0, received: t.received, damaged: t.damaged, missing: t.shortage, extra: Math.max(0, t.received - t.sent), good: Math.max(0, t.received - t.damaged), replace: 0 }} sentBy={shortPlace(entry.origin)} at={shortPlace(entry.dest)} /></div>
 
-        <table className="bd-receipt-table">
+        <table className="bd-receipt-table bd-receipt-wide">
           <thead>
             <tr><th>Producto</th><th className="r">Enviadas</th><th className="r">Llegaron</th><th className="r">Dañadas</th><th className="r">Faltan</th><th className="r">En buen estado</th></tr>
           </thead>

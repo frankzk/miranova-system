@@ -74,7 +74,7 @@ export default async function LabReceiptPage({ params, searchParams }: { params:
 
         <div className="bd-receipt-counts"><CountFacts c={total} sentBy={shortPlace(name(order.lab_point_id, "el laboratorio"))} at={shortPlace(name(d.dest_point_id, "la bodega"))} /></div>
 
-        <table className="bd-receipt-table">
+        <table className="bd-receipt-table bd-receipt-wide">
           <thead>
             <tr><th>Producto</th><th className="r">Enviadas</th><th className="r">Llegaron</th><th className="r">Dañadas</th><th className="r">Faltan</th><th className="r">Reponer</th></tr>
           </thead>
