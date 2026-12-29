@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { authorizeBodega, type SessionUser } from "@/lib/auth";
-import { canCount, MAX_EVIDENCE_PHOTOS, MIN_EVIDENCE_PHOTOS, receptionNote, type BodegaEntry } from "@/lib/bodega";
+import { canCount, countRows, MAX_EVIDENCE_PHOTOS, MIN_EVIDENCE_PHOTOS, receptionNote, type BodegaEntry } from "@/lib/bodega";
 import { evidencePhotos, getBodegaEntry } from "@/lib/bodega-data";
 import { todayIn } from "@/lib/format";
 import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_BYTES } from "@/lib/imports";
@@ -117,7 +117,7 @@ export async function removeEvidence(docId: string): Promise<Result<object>> {
 
 /**
  * Guarda lo que la bodega contó al recibir: fecha, recibidas y dañadas por producto, con al menos una foto de
- * evidencia ya subida. Lo que cuenta la bodega es lo que vale; lo que falte queda como merma. Al guardar va a
+ * evidencia ya subida. Lo que cuenta la bodega es lo que vale; lo que falte se calcula solo. Al guardar va a
  * su comprobante. Sirve también para corregir, hasta que ese inventario entre a Drop.
  */
 export async function saveReception(_prev: BodegaFormState, form: FormData): Promise<BodegaFormState> {
@@ -127,13 +127,13 @@ export async function saveReception(_prev: BodegaFormState, form: FormData): Pro
   const arrived = field(form, "arrived_at");
   if (!isDay(arrived)) return fail("Escribe la fecha en que llegó.");
   if (arrived > todayIn()) return fail("La fecha de llegada no puede ser futura.");
-  if (entry.shipped_at && arrived < entry.shipped_at) return fail(`La llegada no puede ser antes de la salida (${dayLabel(entry.shipped_at)}).`);
+  if (entry.from && arrived < entry.from) return fail(`La llegada no puede ser antes de que se armara el traslado (${dayLabel(entry.from)}).`);
   const c = cleanArrival(entry.lines, Object.fromEntries(entry.lines.map((l) => [l.id, { received: field(form, `recv_${l.id}`), damaged: field(form, `dmg_${l.id}`), note: field(form, `note_${l.id}`) }])));
   if (!c.ok) return fail(c.msg);
   const photos = await evidencePhotos(entry.transfer_id, entry.dest_id);
   if (photos.length < MIN_EVIDENCE_PHOTOS) return fail("Sube al menos una foto de lo que recibiste antes de guardar.");
 
-  for (const r of c.rows) {
+  for (const r of entry.lines.flatMap((l) => countRows(l, c.rows.find((x) => x.id === l.id)!))) {
     const { error } = await db().from("transfer_items").update({ received_qty: r.received_qty, damaged_qty: r.damaged_qty, received_note: r.received_note }).eq("id", r.id).eq("dest_id", entry.dest_id);
     if (error) return fail(`No se pudo guardar: ${error.message}`);
   }

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { IconCheck } from "@/components/icons";
-import { CourtesyTag } from "@/components/units-breakdown";
+import { CountFacts } from "@/components/warehouse-ui";
 import { requireBodega } from "@/lib/auth";
 import { canCount, countSummary } from "@/lib/bodega";
 import { evidencePhotos, getBodegaEntry, userName } from "@/lib/bodega-data";
 import { DROP_APPROVAL_FOR_BODEGA } from "@/lib/drop-entry";
 import { fmtInt } from "@/lib/format";
-import { dayLabel, hasIssues, shortage } from "@/lib/transfers";
+import { dayLabel, hasIssues, shortage, shortPlace } from "@/lib/transfers";
 import "../../bodega.css";
 
 export const metadata = { title: "Comprobante de recepción" };
@@ -63,20 +63,23 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           <div><dt>Recibió</dt><dd>{who ?? "—"}</dd></div>
         </dl>
 
+        <div className="bd-receipt-counts"><CountFacts c={{ sent: t.sent, through: 0, received: t.received, damaged: t.damaged, missing: t.shortage, extra: Math.max(0, t.received - t.sent), good: Math.max(0, t.received - t.damaged), replace: 0 }} sentBy={shortPlace(entry.origin)} at={shortPlace(entry.dest)} /></div>
+
         <table className="bd-receipt-table">
           <thead>
-            <tr><th>Producto</th><th className="r">Enviadas</th><th className="r">Llegaron</th><th className="r">Dañadas</th><th className="r">Merma</th></tr>
+            <tr><th>Producto</th><th className="r">Enviadas</th><th className="r">Llegaron</th><th className="r">Dañadas</th><th className="r">Faltan</th><th className="r">En buen estado</th></tr>
           </thead>
           <tbody>
             {entry.lines.map((l) => {
               const miss = shortage(l) ?? 0;
               return (
                 <tr key={l.id}>
-                  <td>{l.name}{l.variant && <span className="bd-variant">{l.variant}</span>} <CourtesyTag name={l.name} qty={l.qty} courtesy={l.courtesy} />{l.received_note && <span className="bd-receipt-note">{l.received_note}</span>}</td>
+                  <td><b>{l.name}</b>{l.variant && <span className="bd-variant">{l.variant}</span>}{l.received_note && <span className="bd-receipt-note">{l.received_note}</span>}</td>
                   <td className="r">{fmtInt(l.qty)}</td>
                   <td className="r strong">{l.received_qty === null ? "—" : fmtInt(l.received_qty)}</td>
                   <td className={l.damaged_qty ? "r bd-bad" : "r"}>{fmtInt(l.damaged_qty)}</td>
                   <td className={miss ? "r bd-bad" : "r"}>{fmtInt(miss)}</td>
+                  <td className="r bd-ok">{fmtInt(Math.max(0, (l.received_qty ?? 0) - l.damaged_qty))}</td>
                 </tr>
               );
             })}
@@ -88,6 +91,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
               <td className="r strong">{fmtInt(t.received)}</td>
               <td className={t.damaged ? "r bd-bad" : "r"}>{fmtInt(t.damaged)}</td>
               <td className={t.shortage ? "r bd-bad" : "r"}>{fmtInt(t.shortage)}</td>
+              <td className="r bd-ok">{fmtInt(Math.max(0, t.received - t.damaged))}</td>
             </tr>
           </tfoot>
         </table>

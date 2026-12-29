@@ -3,13 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import { buildTransfer, registerTransferDocument, removeTransferDocument } from "@/app/(app)/imports/transfers/actions";
-import type { DispatchGroup } from "@/lib/envios";
+import { dispatchDests, type DispatchGroup } from "@/lib/envios";
 import { IMPORT_FILE_ACCEPT } from "@/lib/imports";
-import { accepts, TRANSFER_CARRIERS } from "@/lib/transfers";
+import { carriersFor } from "@/lib/transfers";
 import { IconClose, IconImage, IconUpload } from "./icons";
-import { CourtesyTag, UnitsBreakdown } from "./units-breakdown";
 import { SubmitButton } from "./submit-button";
 import { uploadTransferFile } from "./transfer-forms";
+import { Thumb } from "./warehouse-ui";
 
 // Formularios de "Mis envíos": lo que usa quien despacha desde una bodega de origen para armar un traslado con
 // lo ya repartido y subirle el manifiesto y las fotos de la carga. Pensados para el celular y la computadora.
@@ -22,9 +22,10 @@ const fmt = (n: number) => n.toLocaleString("en-US");
  * va cada uno. Las unidades no se cambian aquí: sale lo que Miranova repartió, completo; si hay que mandar otra
  * cantidad, la cambia Miranova.
  */
-export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup; countryName: string }) {
+export function DispatchBuildForm({ group, countryName, images }: { group: DispatchGroup; countryName: string; images: Record<string, string | null> }) {
   const [state, run] = useActionState(buildTransfer, null);
-  const options = (r: DispatchGroup["rows"][number]) => (r.dest_id ? group.dests.filter((d) => d.id === r.dest_id) : group.dests.filter((d) => accepts(d, r.kind)));
+  const options = (r: DispatchGroup["rows"][number]) => dispatchDests(group, r);
+  const carriers = carriersFor(group.country);
   const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(group.rows.map((r) => [r.source, true])));
   const [destOf, setDestOf] = useState<Record<string, string>>(() => Object.fromEntries(group.rows.map((r) => [r.source, options(r)[0]?.id ?? ""])));
 
@@ -54,15 +55,17 @@ export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup
               <li key={r.source} data-off={!on[r.source] || undefined}>
                 <label className="ev-build-check">
                   <input type="checkbox" name="source" value={r.source} checked={on[r.source]} onChange={(e) => setOn((cur) => ({ ...cur, [r.source]: e.target.checked }))} />
+                  <Thumb src={images[r.product]} name={r.product} />
                   <span>
-                    <b>{r.product} <CourtesyTag name={r.product} qty={r.pending} courtesy={r.courtesy} /></b>
-                    <span>{r.kind === "maquila" ? "Maquilado" : "Importado"} · {r.from}</span>
+                    <b className="wh-name">{r.product}</b>
+                    <span>{[r.code, r.kind === "maquila" ? "Maquilado" : "Importado", r.from].filter(Boolean).join(" · ")}</span>
                   </span>
                 </label>
+                {on[r.source] && r.gifts.map((x) => <span key={x} hidden><input type="hidden" name="source" value={x} /><input type="hidden" name={`dest_${x}`} value={destOf[r.source]} /></span>)}
                 <div className="ev-build-fields">
                   <div className="field">
                     <span>Unidades</span>
-                    <span className="ev-fixed" aria-label={`Unidades de ${r.product}`}>{fmt(r.pending)}</span>
+                    <span className="ev-fixed ev-units" aria-label={`Unidades de ${r.product}`}>{fmt(r.pending)}</span>
                   </div>
                   <label className="field">
                     <span>Va a la bodega</span>
@@ -83,16 +86,20 @@ export function DispatchBuildForm({ group, countryName }: { group: DispatchGroup
             );
           })}
         </ul>
-        {units > 0 && <UnitsBreakdown total={units} courtesy={chosen.reduce((s, r) => s + r.courtesy, 0)} />}
+        {units > 0 && <p className="ev-total">Total <b>{fmt(units)} u.</b></p>}
       </section>
 
       <section className="bd-step" aria-labelledby="ev-who">
         <div className="bd-step-head">
           <h2 id="ev-who"><span className="bd-n" aria-hidden>2</span> Quién lo lleva</h2>
-          <span className="bd-hint">Opcional: lo puedes poner al enviarlo</span>
+          {carriers.length > 1 && <span className="bd-hint">Opcional: lo puedes poner al enviarlo</span>}
         </div>
-        <input className="input ev-carrier" name="carrier" list="ev-carriers" maxLength={60} placeholder="Castañeda, Raulito…" aria-labelledby="ev-who" />
-        <datalist id="ev-carriers">{TRANSFER_CARRIERS.map((c) => <option key={c} value={c} />)}</datalist>
+        {carriers.length === 1 ? <p className="ev-fixed"><input type="hidden" name="carrier" value={carriers[0]} />{carriers[0]}</p> : (
+          <>
+            <input className="input ev-carrier" name="carrier" list="ev-carriers" maxLength={60} placeholder="Castañeda, Raulito…" aria-labelledby="ev-who" />
+            <datalist id="ev-carriers">{carriers.map((c) => <option key={c} value={c} />)}</datalist>
+          </>
+        )}
       </section>
 
       <p className="bd-hint">Las unidades las define Miranova: sale completo lo que repartió a {countryName}. Si no puedes enviar todo de un producto, avísale a Miranova para que cambie la cantidad.</p>

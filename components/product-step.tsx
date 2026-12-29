@@ -161,7 +161,7 @@ export function SpecEditor({ name, kind, specs, photo, onSaved }: { name: string
       </div>
       <label className="field">
         <span>Observaciones <span className="hint">opcional</span></span>
-        <input className="input" value={v.notes ?? ""} onChange={set("notes")} maxLength={1000} autoComplete="off" placeholder={kind === "import" ? "Algo más que deba saber quien lo compra" : "Algo más que el laboratorio deba saber"} />
+        <textarea className="input ps-notes" rows={2} value={v.notes ?? ""} onChange={set("notes")} maxLength={1000} placeholder={kind === "import" ? "Algo más que deba saber quien lo compra" : "Etiqueta, color de tapa y otros detalles para el laboratorio"} />
       </label>
       <Note m={state} />
       <div className="rs-actions">

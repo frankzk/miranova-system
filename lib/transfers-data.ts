@@ -276,6 +276,22 @@ export async function courtesyByOrder(labs: readonly { id: string; distribution:
   return out;
 }
 
+/** Las órdenes abiertas de las que la bodega de Guatemala todavía no cuenta todo: lo suyo no puede salir de ahí. */
+async function comingOrders(labs: readonly { id: string; status: string; qty_requested: number }[]): Promise<Set<string>> {
+  const open = labs.filter((l) => l.status !== "cancelled" && l.status !== "arrived");
+  if (!open.length) return new Set();
+  const { data, error } = await db().from("lab_deliveries").select("purchase_id, qty, received_at, transfer_id").in("purchase_id", open.map((l) => l.id)).limit(20000);
+  if (error) {
+    if (missingTable(error)) return new Set();
+    throw error;
+  }
+  const rows = (data ?? []) as { purchase_id: string; qty: number; received_at: string | null; transfer_id: string | null }[];
+  return new Set(open.filter((l) => {
+    const mine = rows.filter((d) => d.purchase_id === l.id);
+    return mine.reduce((s, d) => s + Number(d.qty), 0) < l.qty_requested || mine.some((d) => !d.transfer_id && !d.received_at);
+  }).map((l) => l.id));
+}
+
 /** Lo que falta mandar a cada país (repartos de Solicitudes y Laboratorios menos lo enviado). */
 export async function listPending(transfers: readonly TransferFull[], points: readonly TransferPoint[]): Promise<PendingRow[]> {
   const [requests, labs, settled] = await Promise.all([
@@ -284,10 +300,11 @@ export async function listPending(transfers: readonly TransferFull[], points: re
     listSettled(),
   ]);
   const courtesy = await courtesyByOrder(labs).catch((e) => (console.error("traslados: cortesía", e), { gift: new Map<string, Distribution>(), coming: new Set<string>() }));
+  const coming = await comingOrders(labs).catch((e) => (console.error("traslados: lo que viene del laboratorio", e), new Set<string>()));
   const sent = sentBySource(transfers);
   // si no se puede leer cómo se atienden, no se arma la lista: podría dejar salir algo que todavía no está completo
   const supply = await loadSupply(requests, points, sent);
-  return pendingToSend({ requests, labs, points, sent, settled, courtesy: courtesy.gift, courtesyComing: courtesy.coming, supply });
+  return pendingToSend({ requests, labs, points, sent, settled, courtesy: courtesy.gift, courtesyComing: courtesy.coming, coming, supply });
 }
 
 // ─── Archivos ───

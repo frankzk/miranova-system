@@ -3,12 +3,13 @@ import { notFound } from "next/navigation";
 import { CloseRequest } from "@/components/close-request";
 import { CopyText } from "@/components/copy-text";
 import { IconCheck } from "@/components/icons";
-import { SpecUpload } from "@/components/production-forms";
+import { ReplaceForm, SpecUpload } from "@/components/production-forms";
 import { DeleteRequestForm, RequestForm, RequestStatusSelect } from "@/components/request-forms";
 import { ProductStep, SpecEditor, UnchooseProduct } from "@/components/product-step";
 import { SpecsView } from "@/components/product-specs-view";
 import { DecideForm, ResumeForm, UndoSupplyForm, type DecideProps } from "@/components/request-supply-forms";
 import { SideSheet } from "@/components/side-sheet";
+import { ReceptionCount, Thumb } from "@/components/warehouse-ui";
 import { requirePermission } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { DROP_APPROVAL_NOTE, pointNeedsDropApproval } from "@/lib/drop-entry";
@@ -16,12 +17,15 @@ import { fmtInt, todayIn } from "@/lib/format";
 import { statusInfo } from "@/lib/imports";
 import { can, IMPORTS_EDIT } from "@/lib/permissions";
 import { listText, specsText } from "@/lib/product-specs";
-import { labPoints, movedPromise, receptionText, sailText, SPEC_REQUIRED, specMissing } from "@/lib/production";
+import { deliveryDiff, DIRECT_COUNTRIES, labPoints, movedPromise, replaceMode, sailText, SPEC_REQUIRED, specMissing } from "@/lib/production";
+import { productLook, type Look } from "@/lib/product-look";
+import { dispatchPoints } from "@/lib/envios";
 import { suppliesDrop } from "@/lib/product-surge";
 import { holdText, type FlowLeg } from "@/lib/request-flow";
 import { closeGroups } from "@/lib/request-close-data";
 import { requestPage, type LineView, type RequestPage, type TransferView } from "@/lib/request-page-data";
-import { agoText, reminderText, stepInfo, whoDoes, type StepId } from "@/lib/request-steps";
+import { agoText, MIRANOVA, reminderText, stepInfo, whoDoes, whoList, type StepId } from "@/lib/request-steps";
+import { addWorkdays, LAB_DAYS, tentative, tentativeText } from "@/lib/schedule";
 import { waitingText } from "@/lib/request-supply";
 import { requestFormOptions, listRequestProducts, requestCountries } from "@/lib/store-requests-data";
 import { formatPhone, whatsappChat } from "@/lib/store-contacts";
@@ -30,6 +34,7 @@ import { dayLabel, destinationsFor, HUB_COUNTRY, transitText } from "@/lib/trans
 import { deleteRequest, saveRequest, setRequestStatus } from "../actions";
 import "../../imports/imports.css";
 import "../../produccion/produccion.css";
+import "../../bodega/bodega.css";
 import "../requests.css";
 import "./request.css";
 
@@ -57,7 +62,8 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
   if (!page) notFound();
   const { request: r, journey: j } = page;
   const today = todayIn();
-  const [options, countries] = await Promise.all([
+  const [look, options, countries] = await Promise.all([
+    productLook(j.lines.map((l) => l.product)),
     listRequestProducts().catch(() => []).then((created) => requestFormOptions(page.requests, created)),
     requestCountries(),
   ]);
@@ -97,7 +103,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
   );
   // lo que no pasó por el recorrido del panel se puede cerrar con la entrada que registró Drop
   const closing = j.current && !j.lines.some((l) => l.decided) ? await closeGroups(r, page.requests).catch((e) => (console.error("solicitud: entradas de Drop", e), null)) : null;
-  const ctx: BlockCtx = { page, today, canOrder, canImport, several, who, edit, deciding };
+  const ctx: BlockCtx = { page, today, canOrder, canImport, several, who, edit, deciding, look };
 
   return (
     <div className="page im-page rs-page">
@@ -138,8 +144,13 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
         {(hold || dropped) && <ResumeForm id={r.id} label={hold ? "Retomarla" : "Recuperarla"} />}
       </section>
 
+      {!dropped && <Replacements c={ctx} />}
+
       <div className="rs-grid">
-        <Progress lines={j.lines} several={several} />
+        <div className="rs-side">
+          <Progress lines={j.lines} several={several} />
+          {!dropped && !finished && <Dates c={ctx} />}
+        </div>
         <ol className="rs-flow" aria-label="Pasos de la solicitud">
           {j.steps.map((s, i) => {
             const label = stepInfo(s.id).label;
@@ -221,6 +232,53 @@ function Progress({ lines, several }: { lines: LineView[]; several: boolean }) {
   );
 }
 
+// ─── Llegada tentativa ───
+
+/** Para cuándo llegaría a cada país lo que falta: lo que ya va en camino, con su fecha; lo demás, según los tiempos acordados. */
+function Dates({ c }: { c: BlockCtx }) {
+  const lines = c.page.journey.lines, asked = [...new Set(lines.flatMap((l) => Object.keys(l.byCountry)))];
+  const rows = inOrder(asked).flatMap((country) => {
+    const open = lines.filter((l) => { const leg = l.legs.find((x) => x.country === country); return (l.byCountry[country] ?? 0) > (leg?.arrived ?? 0); });
+    if (!open.length) return [];
+    const going = c.page.transfers.filter((t) => t.status === "transit" && t.eta && t.dests.some((d) => d.country === country && !d.arrived_at)).map((t) => t.eta!).sort().at(-1);
+    if (going) return [{ country, when: dayLabel(going), how: "Ya va en camino" }];
+    // cuándo queda listo lo último: lo prometido por el laboratorio, la llegada de la importación o, sin nada pedido, si se pidiera hoy
+    const ready = open.map((l) => (l.state?.ready ? c.today : l.order?.promised_at ?? l.import?.eta ?? addWorkdays(c.today, LAB_DAYS))).map((d) => (d < c.today ? c.today : d)).sort().at(-1)!;
+    return [{ country, ...tentativeText(tentative(country, c.today, ready)) }];
+  });
+  if (!rows.length) return null;
+  return (
+    <aside className="panel rs-aside rs-dates" aria-label="Llegada tentativa">
+      <h2>Llegada tentativa</h2>
+      <dl className="ob-dates">{rows.map((r) => <div key={r.country}><dt>{countryName(r.country)}</dt><dd><b>{r.when}</b><span>{r.how}</span></dd></div>)}</dl>
+      {!lines.some((l) => l.decided || l.inferred) && <p>Si se pide hoy. Se ajusta sola con la entrega prometida.</p>}
+    </aside>
+  );
+}
+
+// ─── Reposición ───
+
+/** Lo que faltó o llegó dañado de sus órdenes: qué se hace con eso. Lo que llegó bueno sigue su camino mientras tanto. */
+function Replacements({ c }: { c: BlockCtx }) {
+  const rows = c.page.journey.lines.flatMap((l) => (l.order && l.decided ? l.order.deliveries.filter((d) => d.reception && deliveryDiff(d) > 0).map((d) => ({ l, o: l.order!, d })) : []));
+  if (!rows.length) return null;
+  const open = rows.filter((r) => !r.d.replace_mode);
+  return (
+    <section className="panel rs-replace" data-open={open.length > 0 || undefined} aria-label="Faltantes y dañadas">
+      <h2>{open.length ? "Falta decidir la reposición" : "Faltantes y dañadas"}</h2>
+      {rows.map(({ l, o, d }) => (
+        <div className="rs-replace-row" key={d.id}>
+          <p className="rs-replace-name"><Thumb src={c.look(l.product).image} name={l.product} /><span><b className="wh-name">{l.product}</b><span className="wh-sub">{o.code} · entrega {d.number}, contada el {dayLabel(d.counted_on ?? d.reception!.arrived_at)}</span></span></p>
+          <ReceptionCount d={d} />
+          {c.canOrder && !(d.replace_mode === "waived" || o.progress.to_replace === 0) ? <ReplaceForm orderId={o.id} deliveryId={d.id} units={deliveryDiff(d)} mode={d.replace_mode ?? null} />
+            : <p className="wh-sub">{d.replace_mode === "waived" ? "No se cobra ni se produce." : o.progress.to_replace === 0 ? "Ya se repuso." : `${replaceMode(d.replace_mode)?.label ?? "Compras decide si se repone ya, en la siguiente orden o no se cobra"}.`}</p>}
+        </div>
+      ))}
+      <p className="wh-sub">Lo que llegó en buen estado sigue su camino: no espera a la reposición.</p>
+    </section>
+  );
+}
+
 // ─── Lo que dice cada bloque ───
 
 type BlockCtx = {
@@ -229,6 +287,8 @@ type BlockCtx = {
   edit: (trigger: React.ReactNode, triggerClass?: string) => React.ReactNode;
   /** Cómo se atienden los productos que faltan; o solo dejarla en espera o descartarla. */
   deciding: (onlyStop?: boolean) => React.ReactNode;
+  /** La foto de cada producto. */
+  look: (name: string) => Look;
 };
 type Block = (c: BlockCtx) => React.ReactNode;
 
@@ -246,7 +306,7 @@ const NEXT: Record<StepId, string> = {
 
 /** El nombre del producto encima de lo suyo, solo si la solicitud tiene varios. */
 const Each = ({ lines, several, children }: { lines: LineView[]; several: boolean; children: (l: LineView) => React.ReactNode }) => (
-  <>{lines.map((l) => <div className="rs-line" key={l.key}>{several && <h3>{l.product}</h3>}{children(l)}</div>)}</>
+  <>{lines.map((l, i) => <div className="rs-line" data-many={several || undefined} data-even={i % 2 === 1 || undefined} key={l.key}>{several && <h3><span className="pn" data-n={(i % 6) + 1} aria-hidden>{i + 1}</span> {l.product}</h3>}{children(l)}</div>)}</>
 );
 const away = (c: BlockCtx) => c.page.journey.lines.flatMap((l) => l.legs).filter((l) => l.country !== HUB_COUNTRY);
 const say = (legs: { country: string; units: number }[]) => names(legs.map((l) => `${fmtInt(l.units)} u. a ${countryName(l.country)}`));
@@ -256,7 +316,7 @@ const transfersOf = (c: BlockCtx, statuses: TransferView["status"][]) => c.page.
 /** Los países donde Drop pide aprobación por teléfono, y quién llama. */
 const approval = (c: BlockCtx, country: string) => destinationsFor(c.page.points, country).some((p) => suppliesDrop(p.accounts, p.country) && pointNeedsDropApproval(p));
 const receivers = (c: BlockCtx, country: string) => {
-  const dests = destinationsFor(c.page.points, country).filter((p) => p.goods !== "maquila" || p.country !== HUB_COUNTRY);
+  const dests = dispatchPoints(c.page.points, country, c.page.places.hub?.id ?? "").filter((p) => p.goods !== "maquila" || p.country !== HUB_COUNTRY);
   // quien despacha elige una de las bodegas del país
   return dests.map((d) => whoDoes("bodega", c.page.people, { ...c.page.places, dests: [d] })).filter((x, i, all) => all.indexOf(x) === i).join(" o ");
 };
@@ -264,14 +324,14 @@ const receivers = (c: BlockCtx, country: string) => {
 function Reminder({ c, step }: { c: BlockCtx; step: StepId }) {
   const lines = c.page.journey.lines;
   const texts = lines.flatMap((l) => {
-    const pending = l.legs.filter((x) => x.country !== HUB_COUNTRY).map((x) => ({ name: countryName(x.country), units: x.allocated - (step === "transfer" ? x.shipped : x.arrived) })).filter((x) => x.units > 0);
+    const pending = l.legs.filter((x) => x.country !== HUB_COUNTRY).filter((x) => step !== "transfer" || !DIRECT_COUNTRIES.includes(x.country)).map((x) => ({ name: countryName(x.country), units: x.allocated - (step === "transfer" ? x.shipped : x.arrived) })).filter((x) => x.units > 0);
     if (step === "production" && l.state?.mode !== "lab") return [];
     if (step === "import" && l.state?.mode !== "import") return [];
     if (step === "hub" && (!l.state || l.state.ready)) return [];
     if ((step === "transfer" || step === "arrival") && !pending.length) return [];
-    const text = reminderText(step, c.who(step), {
+    const text = reminderText(step, step === "transfer" ? names(whoList("dispatch", c.page.people, c.page.places).filter((x) => x !== MIRANOVA)) : c.who(step), {
       product: l.product, code: l.state?.code ?? null, promised: l.order?.promised_at ?? l.import?.eta ?? null, countries: pending,
-      units: step === "production" ? l.order?.progress.pending ?? 0 : step === "hub" ? (l.state!.needed - l.state!.received) : l.state?.needed ?? l.quantity,
+      units: step === "production" ? l.order?.progress.pending ?? 0 : step === "hub" ? (l.state!.needed - l.state!.counted) : l.state?.needed ?? l.quantity,
     });
     return text ? [text] : [];
   });
@@ -379,14 +439,14 @@ const DONE: Record<StepId, (c: BlockCtx) => [React.ReactNode, React.ReactNode]> 
   },
   hub: (c) => {
     const lines = c.page.journey.lines.filter((l) => l.state && l.state.mode !== "stock");
-    return [names(lines.map((l) => { const h = total(l.state!.fromHub); return h ? `${fmtInt(total(l.byCountry) - total(l.state!.direct))} u. juntas: ${fmtInt(h)} que ya había y ${fmtInt(l.state!.needed)} que llegaron` : `${fmtInt(l.state!.needed)} u. recibidas`; })) || "Recibido",
+    return [names(lines.map((l) => { const h = total(l.state!.fromHub); return h ? `${fmtInt(total(l.byCountry) - total(l.state!.direct))} u. juntas: ${fmtInt(h)} que ya había y ${fmtInt(l.state!.needed)} que llegaron` : `${fmtInt(l.state!.received)} de ${fmtInt(l.state!.needed)} u. en buen estado`; })) || "Recibido",
       <Each key="d" lines={lines} several={c.several}>{(l) => <Deliveries l={l} received />}</Each>];
   },
   transfer: (c) => {
     const list = transfersOf(c, ["transit", "arrived"]);
     return [list.length ? names(list.map((t) => `${t.code} a ${countryName(t.dest_country)}`)) : "Enviado", <ul key="d" className="rs-list">{list.map((t) => (
       <li key={t.id}>
-        <span><Link href={`/imports/transfers/${t.id}`}>{t.code}</Link> · salió el {t.shipped_at ? dayLabel(t.shipped_at) : "sin fecha"}{t.carrier && ` · lo lleva ${t.carrier}`}</span>
+        <span><Link href={`/imports/transfers/${t.id}`}>{t.code}</Link> · {t.shipped_at ? sailText(t.shipped_at, c.today).toLowerCase() : "salió sin fecha"}{t.carrier && ` · lo lleva ${t.carrier}`}</span>
         <TransferProofs t={t} />
       </li>
     ))}</ul>];
@@ -416,7 +476,7 @@ function Deliveries({ l, received = false }: { l: LineView; received?: boolean }
         {list.map((d) => (
           <li key={d.id}>
             <span><b>Entrega {d.number}</b> · {fmtInt(d.qty)} u.{d.courtesy_qty > 0 && ` y ${fmtInt(d.courtesy_qty)} de cortesía`} · lote {d.lot} · {fmtInt(d.boxes)} {d.boxes === 1 ? "caja" : "cajas"}{d.transfer_id && " · directo"}</span>
-            <span className="sub">{d.reception ? receptionText(d) : `${sailText(d.dispatched_at, todayIn())}, todavía sin contar`}</span>
+            {d.reception ? <ReceptionCount d={d} /> : <span className="sub">{sailText(d.dispatched_at, todayIn())}, {d.landed_at ? "ya llegó y falta contarla" : "todavía sin contar"}{d.partial_reason && ` · el pedido viene incompleto: ${d.partial_reason}`}</span>}
           </li>
         ))}
       </ul>
@@ -521,7 +581,7 @@ const NOW: Record<StepId, Block> = {
           const hub = total(l.state!.fromHub);
           return (
             <>
-              <p>Va para {c.page.places.hub?.name ?? "la bodega de Guatemala"}. {c.who("hub")} cuenta las buenas, las dañadas y la cortesía.</p>
+              <p>Va para {c.page.places.hub?.name ?? "la bodega de Guatemala"}. {c.who("hub")} cuenta lo que llegó y lo dañado; lo que falta se calcula solo.</p>
               {hub > 0 && <p>Al contarlas se juntan con las {fmtInt(hub)} que ya había. Hasta entonces, esta solicitud no se puede enviar.</p>}
               <Deliveries l={l} />
             </>
@@ -548,7 +608,7 @@ const NOW: Record<StepId, Block> = {
             <div className="rs-proofs">{["Manifiesto", "Foto de la carga", "Costo con comprobante", "Fecha de llegada"].map((x) => <Proof key={x} ok={false}>{x}</Proof>)}</div>
           </>
         )}
-        <p className="sub">{c.who("transfer")} lo arma desde «Mis envíos» y no puede cambiar las unidades: solo ustedes, en <Link className="link" href="/imports/transfers?s=enviar">Traslados</Link>.</p>
+        <p className="sub">{pending.some((l) => !DIRECT_COUNTRIES.includes(l.country)) && <>{names(whoList("dispatch", c.page.people, c.page.places).filter((x) => x !== MIRANOVA))} lo arma desde «Mis envíos» y no puede cambiar las unidades: solo ustedes, en <Link className="link" href="/imports/transfers?s=enviar">Traslados</Link>. </>}{pending.some((l) => DIRECT_COUNTRIES.includes(l.country)) && <>Lo de Honduras lo arman ustedes en <Link className="link" href="/imports/transfers?s=enviar">Traslados</Link>.</>}</p>
         <Reminder c={c} step="transfer" />
       </>
     );

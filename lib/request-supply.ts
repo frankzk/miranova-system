@@ -35,7 +35,8 @@ export type SupplyLink = {
 /** Lo que hace falta saber de una orden del laboratorio (lib/production-data.ts Order). */
 export type SupplyOrder = Pick<LabPurchase, "id" | "product" | "status" | "qty_requested" | "distribution"> & {
   code?: string | null;
-  progress: { complete: boolean };
+  /** `to_replace` y `replace_next`: lo que falta reponer y, de eso, lo que va en la siguiente orden. */
+  progress: { complete: boolean; to_replace?: number; replace_next?: number };
   deliveries: readonly {
     qty: number;
     /** Con traslado: fue directo del laboratorio a otro país, sin pasar por Guatemala. */
@@ -43,8 +44,12 @@ export type SupplyOrder = Pick<LabPurchase, "id" | "product" | "status" | "qty_r
     dest_point_id: string;
     dispatched_at: string;
     reception: { received: number; damaged: number; arrived_at: string } | null;
+    /** Qué día se contó, si no fue el mismo en que llegó. */
+    counted_on?: string | null;
     stocked_at: string | null;
     drop_seen_at?: string | null;
+    /** De la entrega, lo que sigue a otro país sin contarse en Guatemala. */
+    through_qty?: number;
   }[];
 };
 
@@ -75,9 +80,15 @@ export type SupplyState = {
   /** Unidades de la orden o la importación que tienen que llegar a Guatemala, y en qué van. */
   needed: number;
   dispatched: number;
+  /** De eso, lo que la bodega ya contó (haya llegado bien o no) y lo que llegó bueno. */
+  counted: number;
   received: number;
   entered: number;
-  /** Ya está todo junto en Guatemala: recién ahora puede salir el traslado. */
+  /** De lo contado, lo que solo pasa por Guatemala y sigue a otro país: no se queda ahí. */
+  through: number;
+  /** Lo que faltó o llegó dañado y se va a reponer pronto: no detiene lo que sí llegó bueno. */
+  owed: number;
+  /** Ya se contó todo en Guatemala: recién ahora puede salir el traslado, con lo que llegó bueno. */
   ready: boolean;
   /** Días (YYYY-MM-DD) en que salió lo último hacia Guatemala y en que se contó lo último. */
   dispatched_on: string | null;
@@ -121,8 +132,8 @@ const IMPORT_SHIPPED = ["to_warehouse", "received", "in_drop", "closed"];
 const IMPORT_RECEIVED = ["received", "in_drop", "closed"];
 const IMPORT_ENTERED = ["in_drop", "closed"];
 
-/** Lo que de una orden ya va para la bodega de Guatemala, lo que ya se contó bueno y lo que ya entró a Drop. */
-function orderPool(o: SupplyOrder): { dispatched: number; received: number; entered: number } {
+/** Lo que de una orden ya va para la bodega de Guatemala, lo que ya se contó, lo que llegó bueno y lo que ya entró a Drop. */
+function orderPool(o: SupplyOrder): { dispatched: number; counted: number; received: number; entered: number; through: number } {
   const hub = o.deliveries.filter((d) => !d.transfer_id);
   const good = (d: (typeof hub)[number]) => (d.reception ? Math.max(0, d.reception.received - d.reception.damaged) : 0);
   const inDrop = (d: (typeof hub)[number]) => !!d.stocked_at || !!d.drop_seen_at;
@@ -130,8 +141,10 @@ function orderPool(o: SupplyOrder): { dispatched: number; received: number; ente
   const done = o.progress.complete || o.status === "arrived";
   const counted = hub.filter((d) => d.reception);
   return {
-    dispatched: done ? Infinity : hub.reduce((s, d) => s + (d.reception ? good(d) : d.qty), 0),
+    dispatched: done ? Infinity : hub.reduce((s, d) => s + d.qty, 0),
+    counted: done ? Infinity : counted.reduce((s, d) => s + d.qty, 0),
     received: done ? Infinity : counted.reduce((s, d) => s + good(d), 0),
+    through: counted.reduce((s, d) => s + (d.through_qty ?? 0), 0),
     entered: done && counted.every(inDrop) ? Infinity : counted.filter(inDrop).reduce((s, d) => s + good(d), 0),
   };
 }
@@ -167,7 +180,7 @@ export function supplyStates(input: {
   const importOf = new Map(input.imports.map((i) => [i.id, i]));
   const country = new Map(input.points.map((p) => [p.id, p.country]));
   // de cada orden: lo que ya se asignó a las solicitudes anteriores (y lo que ya salió de Guatemala sin ser de ninguna)
-  const taken = new Map<string, number>();
+  const taken = new Map<string, number>(), passing = new Map<string, number>();
   // y lo que fue directo del laboratorio a otro país, por entrega, que todavía no es de ninguna solicitud
   const direct = new Map<string, { country: string; day: string; left: number }[]>();
   for (const o of input.orders) {
@@ -189,7 +202,7 @@ export function supplyStates(input: {
     }
     const s: SupplyState = {
       link, mode: link.mode, code: order?.code ?? imp?.code ?? null, product: line.product, asked: line.quantity, byCountry: line.byCountry, fromHub, made,
-      short: Math.max(0, line.quantity - sum(fromHub) - sum(made)), cancelled, direct: {}, needed: sum(made), dispatched: 0, received: 0, entered: 0, ready: false,
+      short: Math.max(0, line.quantity - sum(fromHub) - sum(made)), cancelled, direct: {}, needed: sum(made), dispatched: 0, counted: 0, received: 0, entered: 0, through: 0, owed: 0, ready: false,
       dispatched_on: null, received_on: null,
     };
     if (!cancelled) {
@@ -208,21 +221,26 @@ export function supplyStates(input: {
         const before = taken.get(order.id) ?? 0;
         const pool = orderPool(order);
         s.dispatched = clamp(pool.dispatched - before, s.needed);
-        s.received = clamp(pool.received - before, s.needed);
+        s.counted = clamp(pool.counted - before, s.needed);
+        s.received = clamp(pool.received - before, s.counted);
+        s.owed = clamp((order.progress.to_replace ?? 0) - (order.progress.replace_next ?? 0), s.counted - s.received);
         s.entered = clamp(pool.entered - before, s.needed);
+        const passed = passing.get(order.id) ?? 0;
+        s.through = clamp(pool.through - passed, Math.min(s.counted, Object.entries(made).reduce((a, [c, n]) => a + (c === HUB ? 0 : n - (s.direct[c] ?? 0)), 0)));
+        passing.set(order.id, passed + s.through);
         taken.set(order.id, before + s.needed);
         for (const d of order.deliveries) {
           if (d.transfer_id) continue;
           s.dispatched_on = latest(s.dispatched_on, d.dispatched_at.slice(0, 10));
-          if (d.reception) s.received_on = latest(s.received_on, d.reception.arrived_at.slice(0, 10));
+          if (d.reception) s.received_on = latest(s.received_on, (d.counted_on ?? d.reception.arrived_at).slice(0, 10));
         }
       } else if (imp) {
         s.dispatched = IMPORT_SHIPPED.includes(imp.status) ? s.needed : 0;
-        s.received = IMPORT_RECEIVED.includes(imp.status) ? s.needed : 0;
+        s.counted = s.received = IMPORT_RECEIVED.includes(imp.status) ? s.needed : 0;
         s.entered = IMPORT_ENTERED.includes(imp.status) ? s.needed : 0;
         if (s.received) s.received_on = imp.arrived_at?.slice(0, 10) ?? null;
       }
-      s.ready = s.short === 0 && s.received >= s.needed;
+      s.ready = s.short === 0 && s.counted >= s.needed;
     }
     out.set(supplyKey(link.request_id, line.product), s);
   }
@@ -240,14 +258,45 @@ export function waitingText(s: SupplyState): string | null {
   if (s.short > 0) return `La solicitud cambió después de decidir: ${n(s.short)} u. no las cubre nada`;
   if (s.ready) return null;
   const hub = sum(s.fromHub);
-  return `Faltan ${n(s.needed - s.received)} de ${n(s.needed)} u. de ${s.code ?? "su orden"} en Guatemala${hub ? `; se juntan con las ${n(hub)} que ya hay` : ""}`;
+  return `Faltan ${n(s.needed - s.counted)} de ${n(s.needed)} u. de ${s.code ?? "su orden"} en Guatemala${hub ? `; se juntan con las ${n(hub)} que ya hay` : ""}`;
 }
 
 /** Para quien despacha (externo): lo mismo, sin decir de la solicitud ni de la orden más de lo que le toca. */
 export function publicWaitingText(s: SupplyState): string | null {
   if (s.ready && !s.cancelled) return null;
   if (s.cancelled || s.short > 0) return "Miranova está completando lo que falta";
-  return `Faltan ${n(s.needed - s.received)} u. por llegar a la bodega`;
+  return `Faltan ${n(s.needed - s.counted)} u. por llegar a la bodega`;
+}
+
+/** Los países a los que se envía desde Guatemala. */
+const awayUnits = (s: SupplyState) => Object.entries(s.byCountry).filter(([c]) => c !== HUB).map(([c, n]) => [c, Math.max(0, n - (s.direct[c] ?? 0))] as const);
+
+/**
+ * De lo que se pidió para otros países, lo que ya se puede enviar desde Guatemala. Lo que faltó o llegó dañado se le
+ * descuenta primero a lo que se queda en Guatemala; si no alcanza, al país que pide más.
+ */
+export function sendable(s: SupplyState): Record<string, number> {
+  const away = awayUnits(s);
+  let lack = Math.max(0, away.reduce((a, [, n]) => a + n, 0) - sum(s.fromHub) - s.received);
+  const out: Record<string, number> = {};
+  for (const [c, n] of [...away].sort((a, b) => b[1] - a[1])) {
+    const cut = Math.min(lack, n);
+    out[c] = n - cut + (s.direct[c] ?? 0);
+    lack -= cut;
+  }
+  return out;
+}
+
+/** Lo bueno que se queda en Guatemala de una solicitud, y lo que ya se da por entregado ahí (sin esperar lo que no se repone pronto). */
+export function hubLeg(s: SupplyState): { arrived: number; good: number; entered: number } {
+  const had = s.fromHub[HUB] ?? 0, made = s.made[HUB] ?? 0;
+  const stays = (units: number) => had + clamp(units - s.through, made);
+  if (!s.ready) return { arrived: stays(s.counted), good: stays(s.received), entered: stays(s.entered) };
+  const away = Object.entries(s.made).filter(([c]) => c !== HUB).reduce((a, [c, n]) => a + Math.max(0, n - (s.direct[c] ?? 0)), 0);
+  const good = clamp(s.received - away, made);
+  // lo que se repone pronto sigue pendiente de entrar; lo demás no detiene la solicitud
+  const entered = s.entered >= s.received ? made - Math.min(s.owed, made - good) : Math.min(good, s.entered);
+  return { arrived: had + made, good: had + good, entered: had + entered };
 }
 
 // ─── La orden: lo que ya cubre y lo que le queda libre ───

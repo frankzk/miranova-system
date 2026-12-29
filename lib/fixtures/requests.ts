@@ -31,6 +31,9 @@ const store_requests: Row[] = [
   row(9, { days: 2, store_name: "Tienda Bella", owner_name: "Sofía Luna", countries: ["HN"], product: "Drenaje Linfático en Gotas", quantity: 600 }),
   // se pidió antes de llevarlo en el panel y ya entró a Drop Honduras: se cierra con esa entrada
   row(10, { id: "e0000000-0000-4000-8000-00000000000a", days: 45, store_name: "Nuvora", countries: ["HN"], product: "Mini ventilador portátil", quantity: 200, request_type: "maquila" }),
+  // dos productos en una solicitud, con su orden: una por entregar y otra ya contada con dañadas y faltantes
+  row(11, { id: "e0000000-0000-4000-8000-00000000000b", days: 3, store_name: "Miranova", countries: ["HN", "SV", "GT"], product: "Hepatex cápsulas", quantity: 800, status: "lab_requested" }),
+  row(12, { id: "e0000000-0000-4000-8000-00000000000c", days: 7, store_name: "Miranova", countries: ["GT", "SV"], product: "Kora cápsulas", quantity: 600, status: "lab_requested" }),
 ];
 
 const DRENAJE_ORDER = "f0000000-0000-4000-8000-000000000001";
@@ -43,6 +46,10 @@ const request_supply: Row[] = [
     id: "e3000000-0000-4000-8000-000000000002", request_id: store_requests[6].id, product_key: "cinturon sin hebilla", mode: "stock", lab_purchase_id: null, import_id: null,
     hub_units: 200, units: 0, decided_by: OWNER, decided_at: at(3),
   },
+  ...([[11, 4, "hepatex capsulas", 500, 2], [11, 5, "digescan capsulas", 300, 2], [12, 6, "kora capsulas", 400, 6], [12, 7, "neurovit capsulas", 200, 6]] as const).map(([r, o, product_key, units, days], i) => ({
+    id: `e3000000-0000-4000-8000-0000000000${10 + i}`, request_id: store_requests[r - 1].id, product_key, mode: "lab", lab_purchase_id: `f0000000-0000-4000-8000-00000000000${o}`, import_id: null,
+    hub_units: 0, units, decided_by: OWNER, decided_at: at(days),
+  })),
 ];
 
 // líneas de producto: ZONAHN pidió dos productos en la misma solicitud; las demás, uno
@@ -66,6 +73,11 @@ store_request_items.push({
   id: "e1000000-0000-4000-8000-000000000005", request_id: store_requests[7].id, position: 0, product: "Magnesio en cápsulas", quantity: 2300,
   country_quantities: { HN: 1000, SV: 800, GT: 500 }, created_at: at(1),
 });
+
+for (const [i, [r, position, product, quantity, country_quantities]] of ([
+  [11, 0, "Hepatex cápsulas", 500, { HN: 200, SV: 150, GT: 150 }], [11, 1, "Digescan cápsulas", 300, { SV: 100, GT: 200 }],
+  [12, 0, "Kora cápsulas", 400, { GT: 250, SV: 150 }], [12, 1, "Neurovit cápsulas", 200, { GT: 200 }],
+] as const).entries()) store_request_items.push({ id: `e1000000-0000-4000-8000-0000000000${10 + i}`, request_id: store_requests[r - 1].id, position, product, quantity, country_quantities, created_at: at(3) });
 
 // productos nuevos (lo que piden y todavía no está en Drop): la crema del cliente potencial, sin
 // vincular, y el mini ventilador, ya vinculado con el MINI FAN de Drop Honduras

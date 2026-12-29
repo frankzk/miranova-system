@@ -1,7 +1,8 @@
 import "server-only";
+import { sameOrder } from "./lab-purchases";
 import { listLabPurchases, type LabRow } from "./lab-purchases-data";
 import {
-  hubReception, isLabDocKind, orderProgress, visibleToLab,
+  hubOwed, hubReception, isLabDocKind, isReplaceMode, orderProgress, visibleToLab,
   type DeliveryView, type LabDelivery, type LabDocument, type OrderProgress, type Reception,
 } from "./production";
 import { db } from "./supabase";
@@ -22,24 +23,39 @@ const toDelivery = (d: LabDelivery): LabDelivery => ({
   expires_on: d.expires_on ?? null, eta: d.eta ?? null, carrier: d.carrier ?? null, note: d.note ?? null, transfer_id: d.transfer_id ?? null,
   received_at: d.received_at ?? null, received_note: d.received_note ?? null, received_by: d.received_by ?? null,
   received_logged_at: d.received_logged_at ?? null, stocked_at: d.stocked_at ?? null, stocked_by: d.stocked_by ?? null,
+  through_qty: Number(d.through_qty ?? 0), partial_reason: d.partial_reason ?? null, landed_at: d.landed_at ?? null, late_arrival: !!d.late_arrival,
+  counted_on: d.counted_on ?? null, replace_mode: isReplaceMode(d.replace_mode) ? d.replace_mode : null, replace_at: d.replace_at ?? null,
 });
 
-/** Lo que se contó en destino de las entregas directas: sale de su traslado (línea del producto y línea de cortesía). */
-async function directReceptions(transferIds: readonly string[]): Promise<Map<string, Reception>> {
+/** La línea de cortesía de una orden en un traslado directo: no se descuenta de lo repartido. */
+export const giftSource = (orderId: string) => `gift:${orderId}`;
+/** Las líneas de una orden en un traslado directo, que puede llevar varias: las del producto y las de su cortesía. */
+export function directLines<T extends { source: string | null; name: string }>(items: readonly T[], order: Pick<LabRow, "id" | "product">): { product: T[]; gift: T[] } {
+  return {
+    product: items.filter((i) => i.source?.startsWith(`lab:${order.id}:`)),
+    // las de antes no llevaban la orden, solo el nombre
+    gift: items.filter((i) => i.source === giftSource(order.id) || (!i.source && i.name === `${order.product} (cortesía)`)),
+  };
+}
+
+/** Lo que se contó en destino de las entregas directas ("traslado:orden"): sale de las líneas de su traslado. */
+async function directReceptions(direct: readonly { transfer_id: string; order: LabRow }[]): Promise<Map<string, Reception>> {
+  const transferIds = [...new Set(direct.map((d) => d.transfer_id))];
   const out = new Map<string, Reception>();
   if (!transferIds.length) return out;
   const [items, arrivals] = await Promise.all([
-    db().from("transfer_items").select("transfer_id, source, received_qty, damaged_qty").in("transfer_id", [...transferIds]),
+    db().from("transfer_items").select("transfer_id, name, source, received_qty, damaged_qty").in("transfer_id", [...transferIds]),
     db().from("transfer_arrivals").select("transfer_id, arrived_at").in("transfer_id", [...transferIds]),
   ]);
   if (items.error || arrivals.error) return out;
-  type Item = { transfer_id: string; source: string | null; received_qty: number | null; damaged_qty: number | null };
-  for (const a of (arrivals.data ?? []) as { transfer_id: string; arrived_at: string }[]) {
-    const lines = ((items.data ?? []) as Item[]).filter((i) => i.transfer_id === a.transfer_id);
-    const product = lines.find((i) => i.source?.startsWith("lab:"));
-    if (!product || product.received_qty === null || product.received_qty === undefined) continue;
-    const courtesy = lines.filter((i) => !i.source?.startsWith("lab:")).reduce((s, i) => s + Number(i.received_qty ?? 0), 0);
-    out.set(a.transfer_id, { arrived_at: a.arrived_at, received: Number(product.received_qty), damaged: Number(product.damaged_qty ?? 0), courtesy });
+  type Item = { transfer_id: string; name: string; source: string | null; received_qty: number | null; damaged_qty: number | null };
+  const sum = (rows: Item[], k: "received_qty" | "damaged_qty") => rows.reduce((s, i) => s + Number(i[k] ?? 0), 0);
+  for (const { transfer_id, order } of direct) {
+    const a = ((arrivals.data ?? []) as { transfer_id: string; arrived_at: string }[]).find((x) => x.transfer_id === transfer_id);
+    if (!a) continue;
+    const { product, gift } = directLines(((items.data ?? []) as Item[]).filter((i) => i.transfer_id === transfer_id), order);
+    if (!product.length || product.some((i) => i.received_qty === null || i.received_qty === undefined)) continue;
+    out.set(`${transfer_id}:${order.id}`, { arrived_at: a.arrived_at, received: sum(product, "received_qty"), damaged: sum(product, "damaged_qty"), courtesy: sum(gift, "received_qty") });
   }
   return out;
 }
@@ -55,9 +71,10 @@ async function load(rows: LabRow[]): Promise<Order[]> {
   if (docs.error && !missing(docs.error)) throw docs.error;
   const deliveries = ((del.error ? [] : del.data ?? []) as LabDelivery[]).map(toDelivery);
   const documents = ((docs.error ? [] : docs.data ?? []) as LabDocument[]).filter((d) => isLabDocKind(d.kind));
-  const direct = await directReceptions(deliveries.flatMap((d) => (d.transfer_id ? [d.transfer_id] : [])));
+  const rowOf = new Map(rows.map((r) => [r.id, r]));
+  const direct = await directReceptions(deliveries.flatMap((d) => (d.transfer_id ? [{ transfer_id: d.transfer_id, order: rowOf.get(d.purchase_id)! }] : [])));
   return rows.map((r) => {
-    const mine: DeliveryView[] = deliveries.filter((d) => d.purchase_id === r.id).map((d) => ({ ...d, reception: d.transfer_id ? direct.get(d.transfer_id) ?? null : hubReception(d) }));
+    const mine: DeliveryView[] = deliveries.filter((d) => d.purchase_id === r.id).map((d) => ({ ...d, reception: d.transfer_id ? direct.get(`${d.transfer_id}:${r.id}`) ?? null : hubReception(d) }));
     const files = documents.filter((d) => d.purchase_id === r.id);
     return { ...r, deliveries: mine, documents: files, progress: orderProgress(r, mine), has_spec: files.some((d) => d.kind === "spec") };
   });
@@ -92,6 +109,15 @@ export async function listLabOrders(labPointIds: readonly string[]): Promise<Ord
 
 /** La orden completa a la que pertenece una fila: todos los productos de una orden comparten esta clave. */
 export const orderKey = (o: Pick<LabRow, "id" | "group_id">) => o.group_id ?? o.id;
+
+/** Lo que el laboratorio todavía no manda a la bodega de Guatemala de una orden que ya empezó a entregar, con el motivo que dio; null si no falta nada. */
+export async function incompleteOrder(order: Order, all?: readonly Order[]): Promise<{ rows: { product: string; units: number }[]; reason: string | null } | null> {
+  const group = order.group_id ? sameOrder(all ?? (await listOrders()), order) : [order];
+  const rows = group.filter((o) => o.status !== "cancelled").map((o) => ({ product: o.product, units: hubOwed(o).missing })).filter((r) => r.units > 0);
+  if (!rows.length || !group.some((o) => o.deliveries.length)) return null;
+  const last = group.flatMap((o) => o.deliveries).filter((d) => d.partial_reason).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  return { rows, reason: last?.partial_reason ?? null };
+}
 
 /** La foto que tienen en Drop estos productos, por su nombre: para los que ya existen y no tienen una propia. */
 export async function dropImages(names: readonly string[]): Promise<Map<string, string>> {

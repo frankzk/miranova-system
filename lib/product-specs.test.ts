@@ -5,19 +5,23 @@ import { flowEvidence } from "./request-flow.ts";
 import { journeyOf } from "./request-steps.ts";
 import type { RequestProduct, StoreRequest } from "./store-requests.ts";
 
-const FULL: ProductSpecs = { content: "60 cápsulas", bottle: "Frasco plástico", label: "Kora v2", color: "cápsula verde", cap: "blanca", expiry: "2 años" };
+const FULL: ProductSpecs = { content: "60 cápsulas", bottle: "Frasco plástico", color: "cápsula verde", expiry: "2 años" };
 const product = (p: Partial<RequestProduct>): RequestProduct => ({ id: "p", name: "Kora", photo: null, linked: null, kind: null, specs: {}, ...p });
 const states = (created: RequestProduct[] = [], drop: string[] = [], made: string[] = []) => productStates({ created, drop, made });
 
 test("características: qué falta según si se produce o se importa", () => {
-  assert.deepEqual(missingSpecs("lab", {}, false), ["la foto", "el contenido por unidad", "el tipo de frasco", "la etiqueta", "el color de la cápsula o el líquido", "el color de la tapa", "el vencimiento"]);
-  assert.deepEqual(missingSpecs("lab", { ...FULL, cap: undefined }, true), ["el color de la tapa"]);
+  assert.deepEqual(missingSpecs("lab", {}, false), ["la foto", "el contenido por unidad", "el tipo de frasco", "el color de la cápsula o el líquido", "el vencimiento"]);
+  assert.deepEqual(missingSpecs("lab", { ...FULL, bottle: undefined }, true), ["el tipo de frasco"]);
   assert.deepEqual(missingSpecs("lab", FULL, true), []);
   assert.deepEqual(missingSpecs("import", FULL, false), ["la foto", "la descripción"]);
   assert.deepEqual(missingSpecs("import", { description: "Faja negra, tallas S a XL" }, true), []);
   assert.deepEqual(parseSpecs({ content: "  60   cápsulas ", cap: 3, otra: "x", label: "" }), { content: "60 cápsulas" });
+  // la etiqueta y la tapa de antes se leen en las observaciones, sin repetirse al guardar otra vez
+  const old = parseSpecs({ content: "60 cápsulas", label: "Kora v2", cap: "blanca", notes: "Frágil" });
+  assert.deepEqual(old, { content: "60 cápsulas", notes: "Etiqueta: Kora v2. Tapa: blanca. Frágil" });
+  assert.deepEqual(parseSpecs({ ...old, label: "Kora v2" }), old);
   assert.deepEqual(parseSpecs(null), {});
-  assert.equal(specsText(FULL), "60 cápsulas · Frasco plástico · etiqueta Kora v2 · cápsula verde · tapa blanca · vence en 2 años");
+  assert.equal(specsText(FULL), "60 cápsulas · Frasco plástico · cápsula verde · vence en 2 años");
 });
 
 test("un producto que ya existe sigue directo; uno nuevo, solo con todo lleno", () => {
@@ -26,9 +30,9 @@ test("un producto que ya existe sigue directo; uno nuevo, solo con todo lleno", 
   const linked = states([product({ linked: { account_id: "a", external_id: "x", name: "K.P.E", sku: null, image_url: null, account_name: "Drop SV" } })])("Kora");
   assert.deepEqual([linked.source, linked.ready, linked.dropName, productExists(linked)], ["linked", true, "K.P.E", true]);
   // con las características a medias no pasa, y dice qué falta
-  const half = states([product({ kind: "lab", specs: { ...FULL, label: undefined } })])("Kora");
-  assert.deepEqual([half.source, half.ready, half.missing], ["new", false, ["la foto", "la etiqueta"]]);
-  assert.match(productProblem(half, "lab")!, /^Primero define «Kora» en el paso Producto: falta la foto y la etiqueta\.$/);
+  const half = states([product({ kind: "lab", specs: { ...FULL, color: undefined } })])("Kora");
+  assert.deepEqual([half.source, half.ready, half.missing], ["new", false, ["la foto", "el color de la cápsula o el líquido"]]);
+  assert.match(productProblem(half, "lab")!, /^Primero define «Kora» en el paso Producto: falta la foto y el color de la cápsula o el líquido\.$/);
   const done = states([product({ kind: "lab", specs: FULL, photo: "/foto" })])("Kora");
   assert.deepEqual([done.ready, productProblem(done, "lab"), productProblem(done, "stock")], [true, null, null]);
   assert.match(productProblem(done, "import")!, /se definió para producir\. Para importarlo falta la descripción/);

@@ -7,6 +7,7 @@ import { createOrder } from "@/app/(app)/requests/[id]/order-actions";
 import { destinationLabel, draftTotals, MAIN_DESTINATIONS, units } from "@/lib/order-draft";
 import { hasLabSpecs, specsText, type ProductState } from "@/lib/product-specs";
 import type { Candidate, OtherLine } from "@/lib/request-page-data";
+import { addWorkdays, LAB_DAYS, tentative, tentativeText } from "@/lib/schedule";
 import { REQUEST_TYPES, type RequestType } from "@/lib/store-requests";
 import { IconPlus } from "./icons";
 import { SpecEditor } from "./product-step";
@@ -102,7 +103,7 @@ function JoinBox({ requestId, line, hub }: { requestId: string; line: DecideLine
 
 /**
  * La orden para el laboratorio: una sola, con los productos de esta solicitud y los que se agreguen. Cada producto
- * lleva sus características, sus unidades por destino y lo que ya hay en Guatemala: solo se produce lo que falta.
+ * lleva sus características y sus unidades por destino; si Drop Guatemala tiene, se puede usar y solo se produce lo que falta.
  */
 export function OrderBuilder(p: BuilderProps) {
   const router = useRouter();
@@ -117,7 +118,7 @@ export function OrderBuilder(p: BuilderProps) {
     const lab = p.lines.filter((l) => l.what.kind !== "import");
     return (lab.length ? lab : p.lines).map((l) => cardOf(l, null, p.id, l));
   });
-  const [head, setHead] = useState({ request_type: p.requestType as string, lab_point_id: p.labs[0]?.id ?? "", requested_by: p.me, requested_at: p.today, promised_at: "" });
+  const [head, setHead] = useState({ request_type: p.requestType as string, lab_point_id: p.labs[0]?.id ?? "", requested_by: p.me, requested_at: p.today, promised_at: addWorkdays(p.today, LAB_DAYS) });
   const [confirm, setConfirm] = useState(false);
   const [adding, setAdding] = useState(false);
   const [state, setState] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -131,6 +132,8 @@ export function OrderBuilder(p: BuilderProps) {
   const mine = p.lines.filter((l) => !has(p.id, l.product));
   const rest = p.others.filter((o) => !has(o.request_id, o.product));
   const usedCountries = [...new Set([...MAIN_DESTINATIONS, ...cards.flatMap((c) => Object.keys(c.asked))])];
+  // los que ya tienen unidades: para cuándo llegaría a cada uno
+  const dates = usedCountries.filter((c) => cards.some((x) => (units(x.units[c]) ?? 0) > 0)).map((c) => ({ c, ...tentativeText(tentative(c, p.today, /^\d{4}-\d{2}-\d{2}$/.test(head.promised_at) ? head.promised_at : undefined)) }));
   const totals = usedCountries.map((c) => ({ c, n: cards.reduce((s, x) => s + (units(x.units[c]) ?? 0), 0) }));
   const produce = cards.reduce((s, c) => s + draftTotals(c).produce, 0);
   const lab = p.labs.find((l) => l.id === head.lab_point_id)?.name ?? "el laboratorio";
@@ -172,11 +175,11 @@ export function OrderBuilder(p: BuilderProps) {
         const t = draftTotals(c);
         const cols = [...new Set([...MAIN_DESTINATIONS, ...Object.keys(c.asked)])];
         const short = cols.find((k) => (units(c.units[k]) ?? 0) < (c.asked[k] ?? 0));
-        const hub = units(c.hub), what = whatOf(c);
+        const hub = units(c.hub), what = whatOf(c), inHub = c.line?.inHub ?? 0;
         return (
-          <section className="ob-card" key={c.key} aria-label={`Producto ${i + 1}`}>
+          <section className="ob-card" key={c.key} data-n={(i % 6) + 1} data-even={i % 2 === 1 || undefined} aria-label={`Producto ${i + 1}`}>
             <header>
-              <h3>Producto {i + 1}{c.product && `: ${c.product}`}{c.from && <span className="sub"> · de {c.from}</span>}</h3>
+              <h3><span className="pn" data-n={(i % 6) + 1} aria-hidden>{i + 1}</span> {c.product || `Producto ${i + 1}`}{c.from && <span className="sub"> · de {c.from}</span>}</h3>
               {cards.length > 1 && <button type="button" className="btn btn-sm" onClick={() => { setState(null); setCards((all) => all.filter((x) => x.key !== c.key)); }}>Quitar</button>}
             </header>
             {c.line && <JoinBox requestId={p.id} line={c.line} hub={hub ?? 0} />}
@@ -202,14 +205,19 @@ export function OrderBuilder(p: BuilderProps) {
                   <label className="field" key={k}><span>{destinationLabel(k, countryName(k))}</span>
                     <input className="input" inputMode="numeric" value={c.units[k] ?? ""} placeholder="0" autoComplete="off" onChange={(e) => edit(c.key, { units: { ...c.units, [k]: e.target.value } })} /></label>
                 ))}
-                <label className="field ob-hub"><span>Ya hay en Guatemala</span>
-                  <input className="input" inputMode="numeric" value={c.hub} autoComplete="off" onChange={(e) => edit(c.key, { hub: e.target.value })} /></label>
               </div>
+              {(inHub > 0 || (hub ?? 0) > 0) && (
+                <div className="ob-stock">
+                  <label>
+                    <input type="checkbox" checked={hub !== 0} onChange={(e) => edit(c.key, { hub: e.target.checked ? fmt(Math.max(1, Math.min(inHub || (c.line?.suggested ?? 1), (c.line?.units ?? 2) - 1))) : "0" })} />
+                    <span><b>{inHub > 0 ? `Drop Guatemala tiene ${fmt(inHub)} u. disponibles.` : "Hay unidades en Guatemala."}</b> Usarlas y producir solo lo que falta.{c.line?.suggested != null && ` El aviso de inventario propuso usar ${fmt(c.line.suggested)}.`}</span>
+                  </label>
+                  {hub !== 0 && <label className="field"><span>Se usan</span><input className="input" inputMode="numeric" value={c.hub} autoComplete="off" onChange={(e) => edit(c.key, { hub: e.target.value })} /></label>}
+                </div>
+              )}
               <p className="ob-sum">
                 Se piden <b>{fmt(t.asked)}</b> y se producen <b>{fmt(t.produce)}</b> unidades.
                 {(hub ?? 0) > 0 && " Se juntan en Guatemala y sale un solo traslado."}
-                {c.line?.inHub != null && ` En Drop Guatemala aparecen ${fmt(c.line.inHub)} u. disponibles.`}
-                {c.line?.suggested != null && ` El aviso de inventario propuso usar ${fmt(c.line.suggested)}.`}
               </p>
               {short && <p className="rs-warn">La solicitud pide {fmt(c.asked[short])} para {countryName(short)}. Si son menos, cámbialo primero en «Editar».</p>}
             </fieldset>
@@ -238,6 +246,13 @@ export function OrderBuilder(p: BuilderProps) {
           <div data-total><dt>Por producir</dt><dd>{fmt(produce)}</dd></div>
         </dl>
       </div>
+      {dates.length > 0 && (
+        <div>
+          <h3 className="ob-h">Llegada tentativa</h3>
+          <dl className="ob-dates">{dates.map((d) => <div key={d.c}><dt>{countryName(d.c)}</dt><dd><b>{d.when}</b><span>{d.how}</span></dd></div>)}</dl>
+          <p className="ob-sum">Se calcula sola con la entrega prometida: {lab} tiene {LAB_DAYS} días de trabajo, de lunes a sábado.</p>
+        </div>
+      )}
       <label className="ob-confirm">
         <input type="checkbox" checked={confirm} onChange={(e) => { setConfirm(e.target.checked); setState(null); }} />
         <span>Confirmo productos, presentaciones, cantidades y destinos. Cuando {lab} confirme la orden, cualquier cambio se pide como una orden nueva.</span>

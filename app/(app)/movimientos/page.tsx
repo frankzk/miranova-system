@@ -1,12 +1,14 @@
 import { redirect } from "next/navigation";
 import { PageHead } from "@/components/ui";
+import { ProductLine } from "@/components/warehouse-ui";
 import { requireUser } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
 import { homeFor } from "@/lib/permissions";
-import { hubPoint, progressText, receptionText, sailText, visibleToLab } from "@/lib/production";
+import { countText, handCount, handSent, hubPoint, progressText, sailText, visibleToLab } from "@/lib/production";
 import { listOrders } from "@/lib/production-data";
-import { dayLabel, totals, transferStatus } from "@/lib/transfers";
+import { orderLook, productLook } from "@/lib/product-look";
+import { dayLabel, joinCourtesy, plainName, totals, transferStatus } from "@/lib/transfers";
 import { listPoints, listTransfers } from "@/lib/transfers-data";
 import "../bodega/bodega.css";
 import "../produccion/produccion.css";
@@ -31,6 +33,8 @@ export default async function MovementsPage() {
   const received = orders.flatMap((o) => o.deliveries.filter((d) => d.dest_point_id === hub.id && !d.transfer_id && d.reception).map((d) => ({ o, d })))
     .sort((a, b) => b.d.reception!.arrived_at.localeCompare(a.d.reception!.arrived_at)).slice(0, 30);
   const leaving = transfers.filter((t) => t.origin_id === hub.id && (t.status === "preparing" || t.status === "transit"));
+  const [photo, look] = await Promise.all([orderLook([...coming, ...received.map((x) => x.o)]), productLook(leaving.flatMap((t) => t.items.filter((i) => !i.image_url).map((i) => i.name)))]);
+  const today = todayIn();
 
   return (
     <div className="page page-narrow bd-page">
@@ -48,7 +52,7 @@ export default async function MovementsPage() {
                     <span className="bd-code">{o.code ?? "Orden"}</span>
                     {onWay.length ? <span className="pill" data-tone="info">Viene en camino</span> : <span className="pill" data-tone="neutral">En producción</span>}
                   </div>
-                  <p className="bd-route"><b>{o.product}</b> · {name(o.lab_point_id)}</p>
+                  <ProductLine name={o.product} image={photo(o).image} units={o.progress.requested}>De {name(o.lab_point_id)}</ProductLine>
                   <dl className="bd-facts">
                     <div><dt>Pedidas</dt><dd>{fmtInt(o.progress.requested)}</dd></div>
                     <div><dt>Recibidas</dt><dd>{fmtInt(o.progress.good)}</dd></div>
@@ -56,7 +60,7 @@ export default async function MovementsPage() {
                   </dl>
                   <p className="bd-hint">
                     {progressText(o.progress)}{o.promised_at && <> · prometida para el {dayLabel(o.promised_at)}</>}
-                    {onWay.map((d) => <span key={d.id}> · entrega {d.number}: {fmtInt(d.qty)} u., lote {d.lot}, {fmtInt(d.boxes)} cajas, {sailText(d.dispatched_at, todayIn()).toLowerCase()}</span>)}
+                    {onWay.map((d) => <span key={d.id}> · entrega {d.number}: {fmtInt(handSent(d))} u., lote {d.lot}, {fmtInt(d.boxes)} cajas, {sailText(d.dispatched_at, today).toLowerCase()}</span>)}
                   </p>
                 </li>
               );
@@ -75,8 +79,8 @@ export default async function MovementsPage() {
                   <span className="bd-code">{o.code ?? "Orden"} · entrega {d.number}</span>
                   {d.stocked_at ? <span className="pill" data-tone="success">Ingresado en Drop</span> : <span className="pill" data-tone="accent">Recibido</span>}
                 </div>
-                <p className="bd-route">{o.product} · llegó el {dayLabel(d.reception!.arrived_at)} · lote {d.lot}</p>
-                <p className={d.reception!.received < d.qty || d.reception!.damaged > 0 ? "bd-result bd-bad" : "bd-result bd-ok"}>{receptionText(d)}</p>
+                <ProductLine name={o.product} image={photo(o).image} units={handCount(d)!.good} unit="buenas">Llegó el {dayLabel(d.reception!.arrived_at)} · lote {d.lot}</ProductLine>
+                <p className={handCount(d)!.replace > 0 ? "bd-result bd-bad" : "bd-result bd-ok"}>{countText(d)}</p>
               </li>
             ))}
           </ul>
@@ -96,11 +100,10 @@ export default async function MovementsPage() {
                     <span className="pill" data-tone={st.tone}>{st.label}</span>
                   </div>
                   <p className="bd-route">A <b>{countryByCode(t.dest_country)?.name ?? t.dest_country}</b>{t.carrier && <> · lo lleva {t.carrier}</>} · {fmtInt(totals(t.items).sent)} u.</p>
-                  <ul className="bd-prods" aria-label="Productos">
-                    {t.items.slice(0, 4).map((i) => <li key={i.id}><span className="q">{fmtInt(i.qty)} u.</span> {i.name}{i.variant && <span className="bd-variant">{i.variant}</span>}</li>)}
-                    {t.items.length > 4 && <li className="more">y {t.items.length - 4} más</li>}
-                  </ul>
-                  <p className="bd-hint">{t.shipped_at ? `Salió el ${dayLabel(t.shipped_at)}${t.eta ? ` · llega el ${dayLabel(t.eta)}` : ""}` : "Todavía no sale"}</p>
+                  <div className="wh-prods">
+                    {joinCourtesy(t.items).map(({ main: i, gifts }) => <ProductLine key={i.id} name={plainName(i.name)} variant={i.variant} image={i.image_url ?? look(i.name).image} units={gifts.reduce((s, x) => s + x.qty, i.qty)} />)}
+                  </div>
+                  <p className="bd-hint">{t.shipped_at ? `${sailText(t.shipped_at, today)}${t.eta ? ` · llega el ${dayLabel(t.eta)}` : ""}` : "Todavía no sale"}</p>
                 </li>
               );
             })}

@@ -4,7 +4,7 @@ import { autoStatus, flowEvidence, reachable, type FlowShipment } from "./reques
 import { agoText, journeyOf, reminderText, whoDoes, type StepPerson } from "./request-steps.ts";
 import {
   claimsByOrder, cleanDecision, distributionFor, fitDistribution, freeUnits, heldForHub, isDecided, missingUnits, publicWaitingText, splitHub, supplyKey, supplyStates, unclaimedDistribution, waitingText,
-  type SupplyLink, type SupplyOrder,
+  type SupplyLink, type SupplyOrder, hubLeg,
 } from "./request-supply.ts";
 import type { StoreRequest } from "./store-requests.ts";
 import { deliveryDestinations } from "./production.ts";
@@ -59,10 +59,17 @@ test("se produce solo lo que falta, se junta en Guatemala y recién con todo jun
   assert.equal(publicWaitingText(s), "Faltan 250 u. por llegar a la bodega");
   // llegó una parte, con 5 dañadas: sigue esperando
   s = one({ orders: [order({ deliveries: [delivery({ qty: 200, reception: { received: 200, damaged: 5, arrived_at: "2026-12-10" } }), delivery({ qty: 50 })] })] });
-  assert.deepEqual([s.dispatched, s.received, s.ready], [245, 195, false]);
+  assert.deepEqual([s.dispatched, s.counted, s.received, s.ready], [250, 200, 195, false]);
   // completo: ya puede salir
   s = one({ orders: [order({ progress: { complete: true }, deliveries: [delivery({ reception: { received: 250, damaged: 0, arrived_at: "2026-12-10" } })] })] });
   assert.deepEqual([s.ready, waitingText(s), s.received_on], [true, null, "2026-12-10"]);
+});
+
+test("lo que solo pasa por Guatemala hacia El Salvador no cuenta como recibido en Guatemala", () => {
+  const r = req({ countries: ["GT", "SV"], items: [{ product: CREAM, quantity: 300, country_quantities: { GT: 200, SV: 100 } }] });
+  const o = order({ qty_requested: 300, distribution: { miranova_gt: 200, miranova_sv: 100 }, deliveries: [delivery({ qty: 220, through_qty: 100, reception: { received: 220, damaged: 0, arrived_at: "2026-12-10" } })] });
+  const s = supplyStates({ requests: [r], links: [link({ hub_units: 0, units: 300 })], orders: [o], imports: [], points: POINTS, sent: new Map() }).get(supplyKey("r1", CREAM))!;
+  assert.deepEqual([s.through, s.ready, hubLeg(s).good, hubLeg(s).arrived], [100, false, 120, 120]);
 });
 
 test("por enviar: lo de una solicitud no se cuenta otra vez en el reparto de su orden", () => {
@@ -220,6 +227,9 @@ test("el recorrido: solo los pasos que la solicitud necesita, y a quién le toca
   j = walk(req({ status: "dest_verified" }), ready, [ship("HN", 250, "arrived", "2026-12-15"), ship("SV", 150, "entered", "2026-12-13")]);
   assert.deepEqual([j.current, j.since], ["entry", "2026-12-15"]);
   assert.equal(walk(req({ status: "done" }), ready).current, null);
+  // salió una parte, pero el laboratorio todavía debe: le sigue tocando a él
+  const partial = states({ orders: [order({ deliveries: [delivery({ qty: 200, reception: { received: 200, damaged: 0, arrived_at: "2026-12-10" } })] })] });
+  assert.equal(walk(req({ status: "in_progress" }), partial, [ship("HN", 250, "transit", "2026-12-12"), ship("SV", 150, "transit", "2026-12-11")]).current, "production");
   // en espera: no le toca a nadie
   assert.equal(journeyOf(req({ status: "on_hold" }), new Map(), undefined).current, null);
 });

@@ -5,24 +5,28 @@ import { RemoveButton } from "@/components/import-forms";
 import { LabForm } from "@/components/lab-forms";
 import { OrderLines } from "@/components/order-lines";
 import { SpecsView } from "@/components/product-specs-view";
-import { ConfirmOrderForm, DeliveryForm, SpecUpload } from "@/components/production-forms";
+import { LabDeliveryForm } from "@/components/lab-delivery";
+import { ConfirmOrderForm, ReplaceForm, SpecUpload } from "@/components/production-forms";
 import { CopyText } from "@/components/copy-text";
 import { DropApprovalNote, EntryLines, EntryPill } from "@/components/drop-entry-state";
 import { CoveredRequests } from "@/components/covered-requests";
 import { SideSheet } from "@/components/side-sheet";
 import { PageHead } from "@/components/ui";
+import { LightPill, ReceptionCount } from "@/components/warehouse-ui";
 import { requirePermission } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
-import { LAB_DESTINATIONS, labStatus, orderBase, orderPhotoUrl, sameOrder } from "@/lib/lab-purchases";
+import { LAB_DESTINATIONS, labStatus, orderBase, sameOrder } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
-import { accountCountry, countryAllocation, courtesySplit, hubCourtesy, progressText, receptionText, replaceNotice, isBoxKind, labDocLabel, movedPromise, SPEC_REQUIRED, specMissing } from "@/lib/production";
+import { accountCountry, countryAllocation, courtesySplit, deliveryDiff, hubCourtesy, progressText, replaceNotice, isBoxKind, labDocLabel, movedPromise, SPEC_REQUIRED, specMissing } from "@/lib/production";
 import { docsOf, getOrder, listOrders } from "@/lib/production-data";
 import { hasLabSpecs } from "@/lib/product-specs";
 import { requestType } from "@/lib/store-requests";
 import { coveredRequests, type Share } from "@/lib/request-page-data";
-import { orderDestinations } from "@/lib/request-supply-data";
+import { deliveryLines } from "@/lib/lab-delivery-data";
+import { orderLook } from "@/lib/product-look";
+import { orderLight } from "@/lib/schedule";
 import { needsEntry } from "@/lib/drop-entry";
 import { orderEntries, type EntryRow } from "@/lib/drop-entry-data";
 import { dayLabel, HUB_COUNTRY } from "@/lib/transfers";
@@ -33,6 +37,7 @@ import "../../imports.css";
 import "../../transfers/transfers.css";
 import "../labs.css";
 import "../../../produccion/produccion.css";
+import "../../../bodega/bodega.css";
 
 export const metadata = { title: "Orden de producción" };
 
@@ -49,7 +54,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   ]);
   if (!order) notFound();
   const group = order.group_id ? sameOrder(await listOrders(), order) : [order];
-  const photo = orderPhotoUrl(order), described = hasLabSpecs(order.specs ?? {}) || !!photo;
+  const { image: photo, specs: known } = (await orderLook([order]))(order), described = hasLabSpecs(known) || !!photo;
   const money = can(user, "money");
   const today = todayIn();
   const p = order.progress;
@@ -59,7 +64,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const specs = docsOf(order, "spec");
   const cancelled = order.status === "cancelled";
   const canDeliver = !cancelled && !specMissing(order.has_spec) && p.pending > 0;
-  const dests = canDeliver ? await orderDestinations(order, points) : [];
+  const lines = canDeliver ? await deliveryLines(order, points) : [];
+  const light = orderLight([order], today);
   const parts = LAB_DESTINATIONS.filter((d) => (order.distribution[d.id] ?? 0) > 0);
   const byCountry = countryAllocation(order.distribution);
   // la cortesía que llega a la bodega de Guatemala se reparte sola: al destino con más unidades (o por igual si empatan)
@@ -84,11 +90,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           {order.requested_by && <> por {order.requested_by}</>}
           {order.promised_at && <> · prometida para el {dayLabel(order.promised_at)}</>}
           {order.request_type && order.request_type !== "product" && <> · {requestType(order.request_type).label}</>}
+          {light && !cancelled && <> <LightPill light={light} /></>}
         </>}
         actions={<>
           {canDeliver && (
             <SideSheet trigger={<><IconPlus /> Registrar entrega</>} triggerClass="btn btn-primary" title={`Entrega de ${order.code ?? order.product}`} sub="A nombre del laboratorio: lote, cajas, fotos y a dónde va">
-              <DeliveryForm orderId={order.id} pending={p.pending} dests={dests} />
+              <LabDeliveryForm orderId={order.id} lines={lines} />
             </SideSheet>
           )}
           <SideSheet trigger="Editar" title={order.product} sub="Producto, cantidad, reparto, entrega prometida y estado">
@@ -122,7 +129,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       {notice && (
         <div className="banner" data-tone="warning" role="status">
           <span>
-            <b>Hay {fmtInt(p.to_replace)} {p.to_replace === 1 ? "unidad" : "unidades"} por reponer.</b> El laboratorio ya lo ve como aviso en su orden; si quieres, mándaselo también por WhatsApp.
+            <b>Hay {fmtInt(p.to_replace)} {p.to_replace === 1 ? "unidad" : "unidades"} por reponer.</b> {p.replace_open > 0 ? "Abajo, en su entrega, elige si se reponen ya, en la siguiente orden o no se cobran." : "El laboratorio ya lo ve en su orden."} Si quieres, mándale el aviso también por WhatsApp.
           </span>
           <CopyText text={notice} label="Copiar aviso para WhatsApp" />
         </div>
@@ -147,7 +154,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         <div className="metric" data-alert={p.to_replace > 0 || undefined}>
           <span className="label">Falta que entregue</span>
           <span className="value">{p.complete ? "Nada" : `${fmtInt(p.pending)} u.`}</span>
-          <span className="foot">{p.complete ? "Orden completa" : p.to_replace ? `${fmtInt(p.to_replace)} ${p.to_replace === 1 ? "es" : "son"} reposición de faltante o dañadas` : progressText(p)}</span>
+          <span className="foot">{p.waived ? `${fmtInt(p.waived)} ya no se cobran ni se producen` : p.complete ? "Orden completa" : p.to_replace ? `${fmtInt(p.to_replace)} ${p.to_replace === 1 ? "es" : "son"} reposición de faltante o dañadas` : progressText(p)}</span>
         </div>
       </section>
 
@@ -158,7 +165,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <span className="aside">{order.confirmed_at ? `Confirmadas el ${dayLabel(order.confirmed_at.slice(0, 10))}` : "El laboratorio las ve en su orden"}</span>
           </div>
           <div className="panel-body">
-            {described ? <SpecsView name={order.product} specs={order.specs ?? {}} photo={photo} /> : <p className="muted">Es un producto que ya existe y no tiene características guardadas.</p>}
+            {described ? <SpecsView name={order.product} specs={known} photo={photo} /> : <p className="muted">Es un producto que ya existe y no tiene características guardadas.</p>}
             {order.store_name && <p className="sub pr-excl">Exclusivo de <b>{order.store_name}</b>. El laboratorio no lo ve.</p>}
             <h3 className="pr-sub">Ficha técnica <span className="sub">{specs.length ? "" : SPEC_REQUIRED ? "obligatoria" : "opcional"}</span></h3>
             {specs.length > 0 && (
@@ -221,7 +228,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 <li key={d.id}>
                   <div className="pr-delivery-head">
                     <h3>Entrega {d.number} <span className="sub">→ {pointName(d.dest_point_id)}{d.transfer_id && " · directo"}</span></h3>
-                    {d.reception ? <span className="pill" data-tone="success">Recibida el {dayLabel(d.reception.arrived_at)}</span> : <span className="pill" data-tone="info">{d.dispatched_at > today ? "Lista, sale después" : "En camino"}</span>}
+                    {d.reception ? <span className="pill" data-tone="success">Recibida el {dayLabel(d.reception.arrived_at)}{d.counted_on && d.counted_on !== d.reception.arrived_at && `, contada el ${dayLabel(d.counted_on)}`}</span> : <span className="pill" data-tone="info">{d.dispatched_at > today ? "Lista, sale después" : d.landed_at ? "Llegó, falta contarla" : "En camino"}</span>}
                   </div>
                   <dl className="pr-facts">
                     <div><dt>Unidades</dt><dd>{fmtInt(d.qty)}{d.courtesy_qty > 0 && <span className="sub"> + {fmtInt(d.courtesy_qty)} cortesía</span>}</dd></div>
@@ -230,12 +237,15 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     <div><dt>{d.dispatched_at > today ? "Sale" : "Salió"}</dt><dd>{dayLabel(d.dispatched_at)}</dd></div>
                     {d.expires_on && <div><dt>Vence</dt><dd>{dayLabel(d.expires_on)}</dd></div>}
                     {d.eta && <div><dt>Llegada estimada</dt><dd>{dayLabel(d.eta)}</dd></div>}
+                    {(d.through_qty ?? 0) > 0 && <div><dt>Siguen a El Salvador</dt><dd>{fmtInt(d.through_qty!)}</dd></div>}
                   </dl>
+                  {d.partial_reason && <p className="pr-note">El pedido salió incompleto: {d.partial_reason}</p>}
                   {d.note && <p className="pr-note">{d.note}</p>}
-                  <p className={d.reception && (d.reception.received < d.qty || d.reception.damaged > 0) ? "pr-count im-alert-text" : "pr-count"}>
-                    {d.reception ? <>Conteo de la bodega: <b>{receptionText(d)}</b>{d.received_by && order.people[d.received_by] ? ` · ${order.people[d.received_by].split(" ")[0]}` : ""}</> : "Todavía no se recibe."}
-                    {d.received_note && <span className="sub"> · “{d.received_note}”</span>}
-                  </p>
+                  {d.reception ? <ReceptionCount d={d} /> : <p className="pr-count">Todavía no se recibe.</p>}
+                  {d.reception && (d.received_note || (d.received_by && order.people[d.received_by])) && (
+                    <p className="pr-count">{d.received_by && order.people[d.received_by] ? `Contó ${order.people[d.received_by].split(" ")[0]}.` : ""}{d.received_note && <span className="sub"> “{d.received_note}”</span>}</p>
+                  )}
+                  {deliveryDiff(d) > 0 && (p.to_replace > 0 || d.replace_mode) && <ReplaceForm orderId={order.id} deliveryId={d.id} units={deliveryDiff(d)} mode={d.replace_mode ?? null} />}
                   {(boxes.length > 0 || evidence.length > 0) && (
                     <div className="pr-photos">
                       {[{ label: "Cajas", list: boxes }, { label: "Recepción", list: evidence }].filter((g) => g.list.length).map((g) => (

@@ -131,6 +131,8 @@ type DeliveryRow = {
   id: string; purchase_id: string; number: number; dest_point_id: string; dispatched_at: string; transfer_id: string | null;
   received_at: string | null; received_qty: number | null; damaged_qty: number | null; courtesy_qty?: number | null; courtesy_received: number | null; received_logged_at: string | null;
   stocked_at: string | null; drop_seen_at?: string | null; drop_units?: number | null;
+  /** Lo que siguió a otro país sin contarse aquí: no entra a Drop de Guatemala. */
+  through_qty?: number | null;
 };
 
 /**
@@ -171,7 +173,7 @@ async function labReceptions(ctx: Ctx, s: Scope): Promise<Found[]> {
       const point = ctx.points.get(del.dest_point_id);
       if (!point) continue;
       const account = dropAccountFor(point, ctx.accounts);
-      const good = Math.max(0, Number(del.received_qty) - Number(del.damaged_qty ?? 0)) + Number(del.courtesy_received ?? 0);
+      const good = Math.max(0, Number(del.received_qty) - Number(del.through_qty ?? 0) - Number(del.damaged_qty ?? 0)) + Number(del.courtesy_received ?? 0);
       const account_key = `miranova_${point.country.toLowerCase()}` as keyof Distribution;
       const allocated = Number((order.distribution ?? {})[account_key] ?? 0) + Number(gift[account_key] ?? 0);
       const before = earlier.get(point.id) ?? [];

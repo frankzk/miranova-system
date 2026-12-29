@@ -86,12 +86,12 @@ test("estado y corrección: la bodega cuenta hasta que el inventario entra a Dro
 
 test("resumen del conteo y nota del historial", () => {
   assert.equal(countSummary({ sent: 100, received: 100, shortage: 0, damaged: 0 }), "Completo, sin daños");
-  assert.equal(countSummary({ sent: 100, received: 96, shortage: 4, damaged: 1 }), "merma 4 · 1 dañada");
+  assert.equal(countSummary({ sent: 100, received: 96, shortage: 4, damaged: 1 }), "faltan 4 · 1 dañada");
   assert.equal(countSummary({ sent: 100, received: 103, shortage: 0, damaged: 2 }), "2 dañadas · sobran 3");
   const t = { sent: 1200, received: 1196, shortage: 4, damaged: 2 };
   assert.equal(
     receptionNote({ who: "Mario", dest: "Miranova · San Pedro Sula", day: "16 dic 2026", totals: t, photos: 3, correction: false }),
-    "Mario registró la llegada a Miranova · San Pedro Sula el 16 dic 2026: 1,196 de 1,200 u., merma 4, 2 dañadas · 3 fotos de evidencia",
+    "Mario registró la llegada a Miranova · San Pedro Sula el 16 dic 2026: 1,196 de 1,200 u., faltan 4, 2 dañadas · 3 fotos de evidencia",
   );
   assert.equal(
     receptionNote({ who: "Mario", dest: "Miranova · San Pedro Sula", day: "16 dic 2026", totals: { sent: 10, received: 10, shortage: 0, damaged: 0 }, photos: 1, correction: true }),
