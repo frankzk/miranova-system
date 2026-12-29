@@ -169,3 +169,14 @@
   .rq-bar .chips a { min-height: 36px; }
   .rb-item { padding: 13px 14px; }
 }
+
+/* cada producto con su número y su color, para no confundirlos */
+.pn { display: inline-grid; place-items: center; flex: none; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 7px; background: #4a42d6; color: #fff; font-size: var(--t-sm); font-weight: 700; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.pn[data-n="2"] { background: #0e6245; }
+.pn[data-n="3"] { background: #983705; }
+.pn[data-n="4"] { background: #0055bc; }
+.pn[data-n="5"] { background: #9c1f7a; }
+.pn[data-n="6"] { background: #425466; }
+.rq-line-block[data-many] { padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg-surface); }
+.rq-line-block[data-many]:nth-child(even) { background: var(--bg-active); }
+.rq-line-n { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: var(--t-sm); font-weight: 600; color: var(--ink); }

@@ -4,7 +4,7 @@
 // y sin el historial interno. Sin base de datos ni Next: sirve en servidor, cliente y pruebas.
 
 import {
-  byDestination, courtesyOf, pendingOrigin, destinationsFor, lateDays, publicPendingFrom, shipChecklist, totals,
+  accepts, byDestination, joinCourtesy, pendingOrigin, plainName, destinationsFor, lateDays, publicPendingFrom, shipChecklist, totals,
   type ItemKind, type PendingRow, type ShipCheck, type TransferCost, type TransferFull, type TransferPoint, type TransferStatus,
 } from "./transfers.ts";
 import { norm } from "./store-requests.ts";
@@ -30,9 +30,8 @@ export type DispatchEntry = {
   shipped_at: string | null;
   eta: string | null;
   units: number;
-  /** De esas, las de cortesía. */
-  courtesy: number;
-  products: { id: string; name: string; variant: string | null; qty: number; courtesy: number }[];
+  /** Cada producto con su total: quien despacha no ve cuántas son de cortesía. */
+  products: { id: string; name: string; variant: string | null; qty: number; image_url: string | null; dest: string }[];
   dests: DispatchDest[];
   /** Candado de envío (solo importa mientras se prepara). */
   checks: ShipCheck[];
@@ -58,8 +57,10 @@ export function dispatchEntries(
     const groups = byDestination(t, points);
     out.push({
       id: t.id, code: t.code, status: t.status, origin: pointOf.get(t.origin_id)?.name ?? "Tu bodega", dest_country: t.dest_country, carrier: t.carrier, reference: t.reference,
-      shipped_at: t.shipped_at, eta: t.eta, units: totals(t.items).sent, courtesy: courtesyOf(t.items), created_at: t.created_at,
-      products: [...t.items].sort((a, b) => a.position - b.position).map((i) => ({ id: i.id, name: i.name, variant: i.variant ?? null, qty: i.qty, courtesy: i.courtesy_qty ?? 0 })),
+      shipped_at: t.shipped_at, eta: t.eta, units: totals(t.items).sent, created_at: t.created_at,
+      products: joinCourtesy([...t.items].sort((a, b) => a.position - b.position)).map(({ main: i, gifts }) => ({
+        id: i.id, name: plainName(i.name), variant: i.variant ?? null, qty: gifts.reduce((s, g) => s + g.qty, i.qty), image_url: i.image_url, dest: pointOf.get(i.dest_id)?.name ?? "Bodega",
+      })),
       dests: groups.map((g) => ({
         id: g.point.id, name: g.point.name, units: g.totals.sent, lines: g.items.length,
         arrival: g.arrival ? { arrived_at: g.arrival.arrived_at, received: g.totals.received, damaged: g.totals.damaged, shortage: g.totals.shortage } : null,
@@ -81,11 +82,15 @@ export function dispatchEntries(
 /** Un reparto por enviar, dicho para quien lo despacha: sin la tienda que lo pidió. */
 export type DispatchPending = {
   source: string;
+  /** Los repartos de cortesía del mismo producto: salen con él, sin decirlo. */
+  gifts: string[];
   product: string;
   kind: ItemKind;
+  /** El total de unidades. */
   pending: number;
-  /** De esas, las de cortesía. */
-  courtesy: number;
+  /** La orden o la importación de la que sale y desde qué día está lista. */
+  code: string | null;
+  ready_on: string | null;
   /** "Solicitud" o "Laboratorio Maya". */
   from: string;
   /** Bodega fija (repartos de Laboratorios) o null: se elige al armar. */
@@ -100,45 +105,55 @@ export type DispatchGroup = {
   /** Lo que ya puede salir. */
   rows: DispatchPending[];
   units: number;
-  courtesy: number;
   /** Lo que todavía no puede salir porque se está juntando en la bodega, con lo que falta. */
-  waiting: { source: string; product: string; pending: number; reason: string }[];
+  waiting: { source: string; product: string; pending: number; reason: string; code: string | null }[];
   /** Bodegas del país a donde puede ir (sin la de origen). */
   dests: { id: string; name: string; goods: TransferPoint["goods"] }[];
 };
 
+/** Por qué quien despacha todavía no puede mandar un reparto; null: ya puede salir. */
+export const dispatchWait = (p: Pick<PendingRow, "waiting" | "undecided">): string | null => p.waiting?.public ?? (p.undecided ? "Miranova todavía no define de dónde sale" : null);
+
+/** A El Salvador se manda solo a la bodega propia (la de Alex), si está activa; a los demás países, a cualquiera. */
+export function dispatchPoints(points: readonly TransferPoint[], country: string, originId: string): TransferPoint[] {
+  const all = destinationsFor(points, country).filter((d) => d.id !== originId), own = all.filter((d) => d.drop_warehouse === "vendor");
+  return country === "SV" && own.length ? own : all;
+}
+
+/** Las bodegas a donde puede ir una línea por enviar. */
+export const dispatchDests = (g: Pick<DispatchGroup, "dests">, r: Pick<DispatchPending, "dest_id" | "kind">) => (r.dest_id ? g.dests.filter((d) => d.id === r.dest_id) : g.dests.filter((d) => accepts(d, r.kind)));
+
 /**
  * "Por enviar" de quien despacha: los repartos que salen de sus bodegas (según de dónde sale cada clase de
- * producto a cada país), agrupados por bodega de origen y país de destino. Lo que todavía se está juntando en la
- * bodega va aparte: se ve, pero no se puede armar.
+ * producto a cada país), agrupados por bodega de origen y país de destino. La cortesía va sumada a su producto. Lo que
+ * todavía se está juntando en la bodega va aparte: se ve, pero no se puede armar.
  */
 export function dispatchPending(pending: readonly PendingRow[], points: readonly TransferPoint[], originIds: readonly string[]): DispatchGroup[] {
   const groups = new Map<string, DispatchGroup>();
-  for (const p of pending) {
+  const gift = (p: PendingRow) => (p.courtesy ?? 0) > 0 && p.courtesy === p.pending;
+  // primero lo solicitado, para que la cortesía encuentre a su producto
+  for (const p of [...pending.filter((x) => !gift(x)), ...pending.filter(gift)]) {
     const origin = pendingOrigin(p, points);
     if (!origin || !originIds.includes(origin.id)) continue;
     const key = `${origin.id}>${p.country}`;
     const g = groups.get(key) ?? {
-      origin_id: origin.id, origin: origin.name, country: p.country, rows: [], units: 0, courtesy: 0, waiting: [],
-      dests: destinationsFor(points, p.country).filter((d) => d.id !== origin.id).map((d) => ({ id: d.id, name: d.name, goods: d.goods })),
+      origin_id: origin.id, origin: origin.name, country: p.country, rows: [], units: 0, waiting: [],
+      dests: dispatchPoints(points, p.country, origin.id).map((d) => ({ id: d.id, name: d.name, goods: d.goods })),
     };
     groups.set(key, g);
-    if (p.waiting) {
-      g.waiting.push({ source: p.source, product: p.product, pending: p.pending, reason: p.waiting.public });
+    const reason = dispatchWait(p), same = (x: { product: string }) => gift(p) && norm(x.product) === norm(p.product);
+    if (reason) {
+      const own = g.waiting.findLast(same);
+      if (own) own.pending += p.pending;
+      else g.waiting.push({ source: p.source, product: p.product, pending: p.pending, reason, code: p.code ?? null });
       continue;
     }
-    g.rows.push({ source: p.source, product: p.product, kind: p.kind, pending: p.pending, courtesy: p.courtesy ?? 0, from: publicPendingFrom(p), dest_id: p.dest_id });
     g.units += p.pending;
-    g.courtesy += p.courtesy ?? 0;
-  }
-  // la cortesía, al lado de su producto
-  for (const g of groups.values()) {
-    const gift = g.rows.filter((r) => r.courtesy > 0 && r.courtesy === r.pending);
-    for (const r of gift) {
-      const rest = g.rows.filter((x) => x !== r);
-      const at = rest.findLastIndex((x) => norm(x.product) === norm(r.product));
-      if (at >= 0) g.rows = [...rest.slice(0, at + 1), r, ...rest.slice(at + 1)];
-    }
+    const own = g.rows.findLast(same);
+    if (own) {
+      own.gifts.push(p.source);
+      own.pending += p.pending;
+    } else g.rows.push({ source: p.source, gifts: [], product: p.product, kind: p.kind, pending: p.pending, code: p.code ?? null, ready_on: p.ready_on ?? null, from: publicPendingFrom(p), dest_id: g.dests.some((d) => d.id === p.dest_id) ? p.dest_id : null });
   }
   return [...groups.values()].sort((a, b) => a.origin.localeCompare(b.origin, "es") || a.country.localeCompare(b.country));
 }

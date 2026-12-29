@@ -908,6 +908,20 @@ En el menú, «Compras» y «Solicitudes» pasaron a ser una entrada: **Abasteci
 - **La cortesía en los envíos.** «Por enviar», el traslado, sus comprobantes y la recepción en destino dicen cuántas unidades son solicitadas, cuántas de cortesía y el total (`transfer_items.courtesy_qty`, `components/units-breakdown.tsx`). La cortesía que se juntó en Guatemala la envía esa bodega junto con lo solicitado: espera lo mismo que la solicitud y va a la misma bodega de destino, también a Honduras.
 - **Cerrar una solicitud que ya está en Drop** (`lib/request-close.ts`, `closeRequest`): cualquiera con permiso de Solicitudes la cierra eligiendo la entrada que registró Drop, si cubre al menos el 90% de lo pedido. Una entrada no cierra dos solicitudes (`store_requests.closed_with`). Sin esa entrada, ponerla a mano sigue siendo solo de los dueños.
 
+### 6.27 Observaciones de las pruebas del equipo (v1)
+
+Salió del documento «Observaciones de las Prueba del sistema de Miranova v1». Migración `reception_replacements` (columnas nuevas en `lab_deliveries`: `through_qty`, `partial_reason`, `landed_at`, `late_arrival`, `counted_on`, `replace_mode`, `replace_by`, `replace_at`).
+
+- **Todos los de afuera**: cada producto con su foto y su nombre grande (`components/warehouse-ui.tsx`, `lib/product-look.ts`), un estado a la vez con pestañas, buscador y semáforo de dos colores (`lib/schedule.ts`). La cortesía la ven solo Miranova y Altamira: para los demás va sumada a su producto (`joinCourtesy`); al contar, la cortesía se da por completa y lo que falta se descuenta de lo solicitado (`splitReceived`, `splitCount`).
+- **Altamira**: registra una sola entrega para todos los productos de la orden y para Guatemala y Honduras a la vez (`registerDeliveries`; un solo traslado de Raulito). Si falta algo para lo pedido, se le avisa y puede mandarla incompleta con el motivo. Pestañas Por entregar, Por reponer y Completas; verde hasta el 3.er día de trabajo (lunes a sábado), rojo desde el 4.º.
+- **Dannis**: Por recibir, Recibidos, Ingresados a Drop y Pendientes. «Ya llegó» inicia su tiempo: antes de las 3 pm se cuenta el mismo día; después, al siguiente. Escribe el total que llegó y las dañadas; lo que falta y lo que hay que reponer se calculan solos. Lo de El Salvador no lo cuenta (`UNCOUNTED_COUNTRIES`, `through_qty`): tampoco entra a Drop Guatemala ni cuenta como recibido ahí.
+- **Reposición** (Compras, en la solicitud o en la orden): reponer ya, en la siguiente orden, o no se cobra ni se produce (`replace_mode`). Lo que llegó bueno no espera a la reposición: puede salir en cuanto se contó todo.
+- **Elsa**: Por enviar, Armados, En camino, Llegaron y Todavía no salen. No ve lo de Honduras (`DIRECT_COUNTRIES`); a El Salvador manda solo a la bodega propia (`dispatchPoints`) y solo con Castañeda (`carriersFor`). La fecha de salida es estimada y admite cualquier día; por eso la llegada se compara con el día en que se armó el traslado (`arrivalFrom`). Lo que Miranova no ha decidido cómo se atiende sale en «Todavía no salen» (`dispatchWait`). Compras no tiene estos límites.
+- **Mario, Alex y las demás bodegas**: la misma pantalla, con la cantidad faltante calculada.
+- **Miranova**: el producto ya no pide Etiqueta ni Color de tapa (van en Observaciones; lo guardado antes se lee ahí). En la solicitud, la cantidad es la suma de los países salvo que se escriba otro total. «Ya hay en Guatemala» dejó de ser un campo: si Drop Guatemala tiene, se ofrece usarlo. Los productos van numerados y separados.
+- **Calendario**: la llegada tentativa por país sale sola al armar la orden y en la solicitud (`tentative`): 3 días de trabajo del laboratorio, viernes con Raulito a Honduras, Castañeda el mismo día o el siguiente a El Salvador. No considera feriados.
+- Si una parte ya salió pero el laboratorio debe otra de una entrega incompleta, la solicitud le sigue tocando a él (`journeyOf`).
+
 ## 7. Integraciones
 
 ### 7.1 Paqueteras

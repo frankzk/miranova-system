@@ -8,8 +8,10 @@ import { can, dispatchesFrom, permissionLabel } from "@/lib/permissions";
 import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_BYTES } from "@/lib/imports";
 import { db } from "@/lib/supabase";
 import { todayIn } from "@/lib/format";
+import { dispatchPoints, dispatchWait } from "@/lib/envios";
+import { sailText } from "@/lib/production";
 import {
-  cleanArrival, cleanHeader, cleanLine, cleanPoint, cleanTransferCost, dayLabel, isDay, isItemKind, isTransferDocKind, lineLabel, pendingFromOrigins, pointCode, productVariants,
+  arrivalFrom, cleanArrival, cleanHeader, cleanLine, cleanPoint, cleanTransferCost, dayLabel, isDay, isItemKind, isTransferDocKind, joinCourtesy, lineLabel, pendingFromOrigins, pointCode, productVariants,
   shipBlock, shipChecklist, statusAfterArrivals, transferDocLabel, variantGrid,
   type ProductVariant, type TransferArrival, type TransferDocKind, type TransferItem,
 } from "@/lib/transfers";
@@ -127,7 +129,6 @@ export async function updateTransfer(_prev: TransferFormState, form: FormData): 
   if (t.items.some((i) => i.dest_id === h.row.origin_id)) return fail("Un producto va a la misma bodega de origen: cámbialo antes.");
   const row = h.row;
   if ((t.status === "transit" || t.status === "arrived") && !row.shipped_at) return fail("Ya salió: escribe la fecha de salida.");
-  if (row.shipped_at && row.shipped_at > todayIn()) return fail("La fecha de salida no puede ser futura: si todavía no sale, déjala vacía.");
   // mientras se prepara (o cancelado sin haber salido) no tiene fecha de salida: ponerla aquí no lo saca; sale
   // solo con "Marcar como enviado", que revisa el candado
   if (t.status === "preparing" || (t.status === "cancelled" && !t.shipped_at)) row.shipped_at = null;
@@ -150,7 +151,6 @@ export async function shipTransfer(_prev: TransferFormState, form: FormData): Pr
   const shipped = field(form, "shipped_at");
   const eta = field(form, "eta") || null;
   if (!isDay(shipped)) return fail("Escribe la fecha de salida.");
-  if (shipped > todayIn()) return fail("La fecha de salida no puede ser futura.");
   if (eta && !isDay(eta)) return fail("Revisa la fecha estimada de llegada.");
   if (eta && eta < shipped) return fail("La llegada estimada no puede ser antes de la salida.");
   const block = shipBlock(shipChecklist({ items: t.items.length, documents: t.documents, costs: await listTransferCosts(t.id), eta }));
@@ -162,7 +162,7 @@ export async function shipTransfer(_prev: TransferFormState, form: FormData): Pr
   const notes = comment ? [t.notes, comment].filter(Boolean).join("\n").slice(0, 2000) : t.notes;
   const { error } = await db().from("transfers").update({ status: "transit", shipped_at: shipped, eta, carrier, reference, notes, updated_at: new Date().toISOString() }).eq("id", t.id);
   if (error) return dbError("No se pudo guardar", error);
-  await logEvent(t.id, user.id, `Salió el ${dayLabel(shipped)}; llegada estimada ${dayLabel(eta)}${carrier ? ` · lo lleva ${carrier}` : ""}`);
+  await logEvent(t.id, user.id, `${sailText(shipped, todayIn())}; llegada estimada ${dayLabel(eta)}${carrier ? ` · lo lleva ${carrier}` : ""}`);
   revalidatePath("/bodega");
   // las solicitudes que iban en este traslado pasan solas a "En tránsito"
   await advanceRequestsQuietly();
@@ -293,12 +293,14 @@ export async function updateTransferLine(_prev: TransferFormState, form: FormDat
 export async function removeTransferLine(_prev: TransferFormState, form: FormData): Promise<TransferFormState> {
   const g = await gate(field(form, "id"));
   if (!g.ok) return g;
-  const { t, user } = g;
+  const { t, user, full } = g;
   const line = t.items.find((i) => i.id === field(form, "item_id"));
   if (!line) return fail("Ese producto ya no está en el traslado.");
   const blocked = editable(t, line.dest_id);
   if (blocked) return fail(blocked);
-  const { error } = await db().from("transfer_items").delete().eq("id", line.id);
+  // quien despacha ve el producto con su cortesía como uno solo: se van juntos
+  const gifts = full ? [] : joinCourtesy(t.items).find((x) => x.main.id === line.id)?.gifts ?? [];
+  const { error } = await db().from("transfer_items").delete().in("id", [line.id, ...gifts.map((x) => x.id)]);
   if (error) return dbError("No se pudo quitar", error);
   await logEvent(t.id, user.id, `Producto quitado: ${lineLabel(line)}`);
   return done(t.id, "Quitado.");
@@ -380,7 +382,7 @@ export async function registerArrival(_prev: TransferFormState, form: FormData):
   const arrived = field(form, "arrived_at");
   if (!isDay(arrived)) return fail("Escribe la fecha de llegada.");
   if (arrived > todayIn()) return fail("La fecha de llegada no puede ser futura.");
-  if (t.shipped_at && arrived < t.shipped_at) return fail("La llegada no puede ser antes de la salida.");
+  if (arrived < (arrivalFrom(t) ?? arrived)) return fail("La llegada no puede ser antes de que se armara el traslado.");
   const c = cleanArrival(items, Object.fromEntries(items.map((i) => [i.id, { received: field(form, `recv_${i.id}`), damaged: field(form, `dmg_${i.id}`), note: field(form, `note_${i.id}`) }])));
   if (!c.ok) return fail(c.msg);
   for (const r of c.rows) {
@@ -553,7 +555,8 @@ export async function buildTransfer(_prev: TransferFormState, form: FormData): P
     const p = pending.find((x) => x.source === source);
     if (!p) return fail("Algo de lo marcado ya no está por enviar. Recarga la página.");
     // lo que se está juntando en Guatemala no sale por partes; solo Miranova puede decidir que salga antes
-    if (!full && p.waiting) return fail(`${p.product} todavía no puede salir. ${p.waiting.public}.`);
+    const wait = full ? null : dispatchWait(p);
+    if (wait) return fail(`${p.product} todavía no puede salir. ${wait}.`);
     const kind = (full && field(form, `kind_${source}`)) || p.kind;
     // quien despacha no elige unidades: sale completo lo que falta enviar de ese reparto
     const qty = full ? field(form, `qty_${source}`) : String(p.pending);
@@ -561,6 +564,7 @@ export async function buildTransfer(_prev: TransferFormState, form: FormData): P
       points, origin_id: h.row.origin_id, country: h.row.dest_country,
     });
     if (!c.ok) return fail(c.msg);
+    if (!full && !dispatchPoints(points, h.row.dest_country, h.row.origin_id).some((d) => d.id === c.row.dest_id)) return fail("A esa bodega no se manda desde aquí: recarga la página.");
     if (c.row.qty > p.pending) return fail(`${p.product}: faltan enviar ${p.pending.toLocaleString("en-US")}; no puedes mandar ${c.row.qty.toLocaleString("en-US")}.`);
     lines.push({ ...c.row, account_id: null, product_external_id: null, image_url: null, source, position: n, courtesy_qty: Math.min(p.courtesy ?? 0, Math.max(0, c.row.qty - (p.pending - (p.courtesy ?? 0)))) });
   }

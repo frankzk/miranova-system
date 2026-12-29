@@ -6,13 +6,14 @@ import { MAX_EVIDENCE_PHOTOS, type BodegaLine } from "@/lib/bodega";
 import { importFileProblem } from "@/lib/imports";
 import { IconCheck, IconClose, IconImage } from "./icons";
 import { SubmitButton } from "./submit-button";
-import { CourtesyTag } from "./units-breakdown";
+import { Thumb } from "./warehouse-ui";
 
 // Formulario de la bodega para registrar lo que recibió de un traslado: conteo por producto, fotos de evidencia
 // (obligatoria al menos una) y fecha. Pensado para llenarlo con el celular en la bodega, y también en computadora.
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tegucigalpa" }).format(new Date());
-const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/[,\s]/g, "")));
+const count = (v: string) => (/^\d[\d,\s]*$/.test(v.trim()) ? Number(v.replace(/[,\s]/g, "")) : null);
+const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** Sube un archivo al enlace firmado de Storage (mismo formato que los documentos de los traslados). */
 async function put(url: string, file: File, type: string): Promise<void> {
@@ -46,8 +47,10 @@ async function shrink(file: File): Promise<File> {
 
 export type EvidencePhoto = { id: string };
 
-export function ReceptionForm({ transferId, destId, lines, arrivedAt, note, minDate, photos: initial, correction }: {
-  transferId: string; destId: string; lines: BodegaLine[]; arrivedAt: string | null; note: string | null; minDate: string | null;
+export function ReceptionForm({ transferId, destId, from, at, lines, arrivedAt, note, minDate, photos: initial, correction }: {
+  transferId: string; destId: string;
+  /** Cómo se dice de dónde viene y a dónde llega: «Drop Guate», «Miranova · San Pedro Sula». */
+  from: string; at: string; lines: BodegaLine[]; arrivedAt: string | null; note: string | null; minDate: string | null;
   photos: EvidencePhoto[]; correction: boolean;
 }) {
   const [state, run] = useActionState(saveReception, null);
@@ -94,7 +97,10 @@ export function ReceptionForm({ transferId, destId, lines, arrivedAt, note, minD
     setPhotos((cur) => cur.filter((p) => p.id !== id));
   }
 
-  const counted = lines.every((l) => v[l.id].recv.trim() !== "");
+  const lackOf = (l: BodegaLine) => { const got = count(v[l.id].recv); return got === null ? 0 : Math.max(0, l.qty - got); };
+  const sum = (f: (l: BodegaLine) => number) => lines.reduce((s, l) => s + f(l), 0);
+  const H = { sent: `Enviadas por ${from}`, got: `Llegaron a ${at}`, dmg: "Dañadas", lack: "Cantidad faltante", bad: "Faltantes + dañadas" };
+  const counted = lines.every((l) => count(v[l.id].recv) !== null);
   const ready = counted && photos.length > 0 && busy === 0;
   const missing = !counted ? "Escribe cuántas llegaron de cada producto." : photos.length === 0 ? "Sube al menos una foto de lo que recibiste." : busy ? "Espera a que terminen de subir las fotos." : null;
 
@@ -108,40 +114,41 @@ export function ReceptionForm({ transferId, destId, lines, arrivedAt, note, minD
           <h2 id="bd-count"><span className="bd-n" aria-hidden>1</span> Cuenta lo que llegó</h2>
           <button type="button" className="btn btn-sm" onClick={fillSent}>Llegó todo completo</button>
         </div>
-        <ul className="bd-lines">
-          {lines.map((l) => {
-            const r = v[l.id];
-            const got = num(r.recv);
-            const diff = got === null || Number.isNaN(got) ? null : got - l.qty;
-            const label = l.variant ? `${l.name} · ${l.variant}` : l.name;
-            return (
-              <li key={l.id}>
-                <div className="bd-line-name">
-                  <b>{l.name}</b>
-                  {l.variant && <span className="bd-variant">{l.variant}</span>}
-                  <CourtesyTag name={l.name} qty={l.qty} courtesy={l.courtesy} />
-                  <span className="bd-sent">
-                    Te enviaron <strong>{l.qty.toLocaleString("en-US")}</strong>
-                    {diff !== null && diff !== 0 && <em data-bad={diff < 0 || undefined}> · {diff < 0 ? `faltan ${(-diff).toLocaleString("en-US")}` : `sobran ${diff.toLocaleString("en-US")}`}</em>}
-                    {diff === 0 && <em data-ok> · completo</em>}
-                  </span>
-                </div>
-                <label className="field">
-                  <span>Llegaron</span>
-                  <input className="input" name={`recv_${l.id}`} inputMode="numeric" pattern="[0-9][0-9,]*" required value={r.recv} onChange={(e) => set(l.id, "recv", e.target.value)} aria-label={`Llegaron de ${label}`} />
-                </label>
-                <label className="field">
-                  <span>Dañadas</span>
-                  <input className="input" name={`dmg_${l.id}`} inputMode="numeric" pattern="[0-9][0-9,]*" value={r.dmg} onChange={(e) => set(l.id, "dmg", e.target.value)} placeholder="0" aria-label={`Dañadas de ${label}`} />
-                </label>
-                <label className="field bd-line-note">
-                  <span>Nota <span className="hint">opcional</span></span>
-                  <input className="input" name={`note_${l.id}`} maxLength={300} value={r.note} onChange={(e) => set(l.id, "note", e.target.value)} placeholder="Ej. una caja llegó abierta" aria-label={`Nota de ${label}`} />
-                </label>
-              </li>
-            );
-          })}
-        </ul>
+        <table className="rc-count">
+          <thead><tr><th>Producto</th><th className="r">{H.sent}</th><th className="r">{H.got}</th><th className="r">{H.dmg}</th><th className="r">{H.lack}</th><th className="r">{H.bad}</th></tr></thead>
+          <tbody>
+            {lines.map((l) => {
+              const r = v[l.id], got = count(r.recv), dmg = count(r.dmg) ?? 0;
+              const lack = got === null ? null : Math.max(0, l.qty - got), bad = lack === null ? null : lack + dmg, extra = got === null ? 0 : got - l.qty;
+              const label = l.variant ? `${l.name} · ${l.variant}` : l.name;
+              return (
+                <tr key={l.id}>
+                  <th scope="row">
+                    <span className="rc-who"><Thumb src={l.image_url} name={l.name} /><span className="grow"><b className="wh-name">{l.name}{l.variant && <span className="bd-variant">{l.variant}</span>}</b>
+                      <input className="input rc-note" name={`note_${l.id}`} maxLength={300} value={r.note} onChange={(e) => set(l.id, "note", e.target.value)} placeholder="Nota (opcional)" aria-label={`Nota de ${label}`} />
+                    </span></span>
+                  </th>
+                  <td className="r" data-l={H.sent}>{fmt(l.qty)}</td>
+                  <td data-l={H.got}><input className="input rc-in" name={`recv_${l.id}`} inputMode="numeric" pattern="[0-9][0-9,]*" autoComplete="off" required value={r.recv} onChange={(e) => set(l.id, "recv", e.target.value)} aria-label={`Llegaron de ${label}`} /></td>
+                  <td data-l={H.dmg}><input className="input rc-in" name={`dmg_${l.id}`} inputMode="numeric" pattern="[0-9][0-9,]*" autoComplete="off" placeholder="0" value={r.dmg} onChange={(e) => set(l.id, "dmg", e.target.value)} aria-label={`Dañadas de ${label}`} /></td>
+                  <td data-l={H.lack}><output className="input rc-in rc-box" data-bad={lack ? true : undefined} aria-label={`Faltan de ${label}`}>{lack === null ? "—" : extra > 0 ? `+${fmt(extra)}` : fmt(lack)}</output></td>
+                  <td data-l={H.bad}><output className="input rc-in rc-box" data-bad={bad ? true : undefined} aria-label={`Faltantes y dañadas de ${label}`}>{bad === null ? "—" : fmt(bad)}</output></td>
+                </tr>
+              );
+            })}
+          </tbody>
+          {lines.length > 1 && (
+            <tfoot><tr>
+              <th scope="row">Total</th>
+              <td className="r" data-l={H.sent}>{fmt(sum((l) => l.qty))}</td>
+              <td className="r" data-l={H.got}>{fmt(sum((l) => count(v[l.id].recv) ?? 0))}</td>
+              <td className="r" data-l={H.dmg}>{fmt(sum((l) => count(v[l.id].dmg) ?? 0))}</td>
+              <td className="r" data-l={H.lack}>{fmt(sum(lackOf))}</td>
+              <td className="r" data-l={H.bad}>{fmt(sum((l) => lackOf(l) + (count(v[l.id].dmg) ?? 0)))}</td>
+            </tr></tfoot>
+          )}
+        </table>
+        <p className="bd-hint">Lo que falta se calcula solo: lo que te enviaron menos lo que llegó.</p>
       </section>
 
       <section className="bd-step" aria-labelledby="bd-photos">

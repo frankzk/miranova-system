@@ -1,13 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useRef, useState } from "react";
-import { confirmOrder, movePromise, registerDelivery, saveSpec, startLabUpload } from "@/app/(app)/produccion/actions";
+import { useActionState, useEffect, useState } from "react";
+import { confirmOrder, decideReplacement, movePromise, saveSpec, startLabUpload } from "@/app/(app)/produccion/actions";
 import { putSigned } from "@/lib/client-upload";
 import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
-import { MAX_DAYS_AHEAD, MAX_LAB_PHOTOS, RAULITO, RAULITO_GTQ_PER_UNIT, SPEC_REQUIRED, type DeliveryDest } from "@/lib/production";
-import { IconCheck, IconUpload } from "./icons";
-import { PhotoPicker } from "./photo-picker";
+import { REPLACE_MODES, SPEC_REQUIRED, type ReplaceMode } from "@/lib/production";
+import { IconUpload } from "./icons";
 import { SideSheet, useSheet } from "./side-sheet";
 import { SubmitButton } from "./submit-button";
 
@@ -17,8 +16,6 @@ import { SubmitButton } from "./submit-button";
 
 type State = { ok: boolean; msg: string } | null;
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tegucigalpa" }).format(new Date());
-const ahead = (days: number) => new Date(Date.parse(`${today()}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-const num = (v: string) => (/^\d[\d,\s]*$/.test(v.trim()) ? Number(v.replace(/[,\s]/g, "")) : null);
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 function Msg({ state }: { state: State }) {
@@ -92,146 +89,22 @@ export function ConfirmOrderForm({ id, forLab = false }: { id: string; forLab?: 
   );
 }
 
-/**
- * Registrar una entrega (puede ser parcial): cuántas unidades van, la cortesía, el número de lote, en cuántas
- * cajas, la foto de la caja abierta y la de la caja sellada con su rótulo, a dónde va y cuándo sale (hoy u otro día).
- * Con `labels` se puede imprimir el rótulo antes de registrarla, para que salga en la foto. El vencimiento es opcional. Directo a Honduras con
- * Raulito pide además la fecha estimada de llegada.
- */
-export function DeliveryForm({ orderId, pending, dests, labels = false }: { orderId: string; pending: number; dests: DeliveryDest[]; labels?: boolean }) {
-  const [state, run] = useActionState(registerDelivery, null);
-  const [qty, setQty] = useState(String(pending));
-  const [courtesy, setCourtesy] = useState("");
-  const [dest, setDest] = useState(dests[0]?.point_id ?? "");
-  const [out, setOut] = useState(today());
-  const [lot, setLot] = useState("");
-  const [boxes, setBoxes] = useState("");
-  const [expires, setExpires] = useState("");
-  const [open, setOpen] = useState(0);
-  const [sealed, setSealed] = useState(0);
-  const [photos, setPhotos] = useState(0);
-  const sheet = useSheet();
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (state?.ok) sheet?.close();
-  }, [state, sheet]);
-  const chosen = dests.find((d) => d.point_id === dest);
-  const units = num(qty);
-  const extra = num(courtesy) ?? 0;
-  const problem =
-    units === null || units < 1 ? "Escribe cuántas unidades van."
-    : units > pending ? `Solo faltan ${fmt(pending)} por entregar. Si salieron unidades de más, ponlas en cortesía.`
-    : chosen?.direct && chosen.left !== null && units > chosen.left ? `A ${chosen.name} solo le faltan ${fmt(chosen.left)} unidades.`
-    : !chosen ? "Elige a dónde va."
-    : photos < 0 || open < 0 || sealed < 0 ? "Espera a que terminen de subir las fotos."
-    : !open ? "Falta la foto de la caja abierta."
-    : !sealed ? "Falta la foto de la caja sellada con su rótulo."
-    : null;
-  const ready = !!lot.trim() && !!num(boxes) && !!units && !!dest;
-  const label = `/produccion/${orderId}/rotulo?${new URLSearchParams({ borrador: "1", u: String(units ?? ""), c: String(extra || ""), l: lot.trim(), b: String(num(boxes) ?? ""), v: expires, d: dest, s: out })}`;
+// el formulario de la entrega está en lab-delivery.tsx
 
+// ─── Reposición ───
+
+/** Miranova decide qué se hace con lo que faltó o llegó dañado de una entrega. Se puede cambiar. */
+export function ReplaceForm({ orderId, deliveryId, units, mode }: { orderId: string; deliveryId: string; units: number; mode: ReplaceMode | null }) {
+  const [state, run] = useActionState(decideReplacement, null);
   return (
-    <form action={run} ref={form} className="bd-form pr-form">
+    <form action={run} className="rp-form">
       <input type="hidden" name="id" value={orderId} />
-
-      <section className="bd-step" aria-labelledby="pr-what">
-        <div className="bd-step-head"><h2 id="pr-what"><span className="bd-n" aria-hidden>1</span> Qué va en esta entrega</h2></div>
-        <div className="pr-grid">
-          <label className="field">
-            <span>Unidades <span className="hint">faltan {fmt(pending)}</span></span>
-            <input className="input pr-num" name="qty" inputMode="numeric" pattern="[0-9][0-9,]*" required autoComplete="off" value={qty} onChange={(e) => setQty(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Cortesía <span className="hint">de regalo, si salieron de más</span></span>
-            <input className="input pr-num" name="courtesy_qty" inputMode="numeric" pattern="[0-9][0-9,]*" autoComplete="off" placeholder="0" value={courtesy} onChange={(e) => setCourtesy(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Número de lote</span>
-            <input className="input" name="lot" maxLength={60} required autoComplete="off" spellCheck={false} placeholder="L-0000" value={lot} onChange={(e) => setLot(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Número de cajas</span>
-            <input className="input pr-num" name="boxes" inputMode="numeric" pattern="[0-9][0-9,]*" required autoComplete="off" value={boxes} onChange={(e) => setBoxes(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>El producto vence el <span className="hint">opcional</span></span>
-            <input className="input" type="date" name="expires_on" value={expires} onChange={(e) => setExpires(e.target.value)} />
-          </label>
-        </div>
-      </section>
-
-      <section className="bd-step" aria-labelledby="pr-photos">
-        <div className="bd-step-head">
-          <h2 id="pr-photos"><span className="bd-n" aria-hidden>2</span> Fotos de las cajas</h2>
-          <span className="bd-req">Obligatorias: las dos</span>
-        </div>
-        <div className="pr-shots">
-          <div>
-            <h3>1. Caja abierta</h3>
-            <PhotoPicker field="open" max={1} start={(f) => startLabUpload(orderId, "box_open", f.name, f.type, f.size)} onCount={setOpen} />
-            <p className="bd-hint">Que se vea cómo va empacado el producto.</p>
-          </div>
-          <div>
-            <h3>2. Caja sellada</h3>
-            <PhotoPicker field="sealed" max={1} start={(f) => startLabUpload(orderId, "box_sealed", f.name, f.type, f.size)} onCount={setSealed} />
-            <p className="bd-hint">Que se lea el rótulo pegado.</p>
-          </div>
-        </div>
-        {labels && (
-          <p className="pr-print">
-            {ready ? <a className="btn btn-sm" href={label} target="_blank" rel="noreferrer">Imprimir los rótulos</a> : <button type="button" className="btn btn-sm" disabled>Imprimir los rótulos</button>}
-            <span className="bd-hint">{ready ? "Se abren aparte: imprímelos, pégalos y toma la segunda foto." : "Primero llena las unidades, el lote y el número de cajas."}</span>
-          </p>
-        )}
-        <details className="pr-more">
-          <summary>Agregar más fotos</summary>
-          <PhotoPicker start={(f) => startLabUpload(orderId, "boxes", f.name, f.type, f.size)} onCount={setPhotos} max={MAX_LAB_PHOTOS - 2} />
-        </details>
-      </section>
-
-      <section className="bd-step" aria-labelledby="pr-where">
-        <div className="bd-step-head"><h2 id="pr-where"><span className="bd-n" aria-hidden>3</span> A dónde va y cuándo sale</h2></div>
-        {dests.length === 0 && <p className="fu-msg" data-ok="false" role="alert">No hay una bodega a donde entregar: avísale a Miranova.</p>}
-        <fieldset className="pr-choice">
-          <legend className="sr-only">A dónde va</legend>
-          {dests.map((d) => (
-            <label key={d.point_id} data-on={dest === d.point_id || undefined}>
-              <input type="radio" name="dest_point_id" value={d.point_id} checked={dest === d.point_id} onChange={() => setDest(d.point_id)} />
-              <span>
-                <b>{d.name}</b>
-                <small>{d.direct ? `Directo con ${RAULITO} · le faltan ${fmt(d.left ?? 0)} u.` : "La bodega de Guatemala: ahí la reciben y la cuentan"}</small>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        <div className="pr-grid">
-          <label className="field">
-            <span>Sale el</span>
-            <input className="input" type="date" name="dispatched_at" required value={out} max={ahead(MAX_DAYS_AHEAD)} onChange={(e) => setOut(e.target.value)} />
-          </label>
-          {chosen?.direct && (
-            <label className="field">
-              <span>Llegada estimada</span>
-              <input className="input" type="date" name="eta" required min={out || undefined} />
-            </label>
-          )}
-          {out > today() && <p className="bd-hint pr-wide">Queda registrada como lista. A la bodega le sale que viene ese día.</p>}
-          <label className="field pr-wide">
-            <span>Nota <span className="hint">opcional</span></span>
-            <input className="input" name="note" maxLength={500} placeholder="Algo que deban saber al recibirla" />
-          </label>
-        </div>
-        {chosen?.direct && units !== null && (
-          <p className="bd-hint">El flete de {RAULITO} se anota solo: Q{RAULITO_GTQ_PER_UNIT} por unidad × {fmt(units + extra)} = Q{fmt((units + extra) * RAULITO_GTQ_PER_UNIT)}.</p>
-        )}
-      </section>
-
-      <div className="bd-submit">
-        {state && !state.ok ? <Msg state={state} /> : problem && <p className="bd-hint">{problem}</p>}
-        <SubmitButton className="btn btn-primary bd-save" pending="Guardando…" disabled={!!problem}>
-          <IconCheck /> Registrar entrega{units && !problem ? ` de ${fmt(units)} u.` : ""}
-        </SubmitButton>
+      <input type="hidden" name="delivery_id" value={deliveryId} />
+      <p>{mode ? <>Las <b>{fmt(units)}</b> que faltaron o llegaron dañadas:</> : <><b>¿Qué se hace con las {fmt(units)} que faltaron o llegaron dañadas?</b></>}</p>
+      <div className="rp-modes" role="group" aria-label="Reposición">
+        {REPLACE_MODES.map((m) => <button key={m.id} type="submit" name="mode" value={m.id} className="btn btn-sm" aria-pressed={mode === m.id}>{m.label}</button>)}
       </div>
+      {state && !state.ok && <Msg state={state} />}
     </form>
   );
 }

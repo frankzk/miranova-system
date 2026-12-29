@@ -4,7 +4,7 @@
 // y la entrada a Drop). Con eso mismo las solicitudes avanzan solas. Sin base de datos ni Next: sirve en
 // servidor, cliente y pruebas.
 
-import { isDecided, supplyKey, type SupplyState } from "./request-supply.ts";
+import { hubLeg, isDecided, supplyKey, type SupplyState } from "./request-supply.ts";
 import { norm, requestLines, type RequestStatus, type StoreRequest } from "./store-requests.ts";
 
 /** País donde llega lo importado y se fabrica lo maquilado (lib/transfers.ts HUB_COUNTRY). */
@@ -161,9 +161,10 @@ export function flowEvidence(requests: readonly StoreRequest[], shipments: reado
         const leg: FlowLeg = { product: m.product, country, allocated, shipped: 0, arrived: 0, entered: 0, good: 0, codes: [], preparing: [], waiting_arrival: [], waiting_entry: [], waiting_since: null };
         // lo de Guatemala no viaja: lo que ya había más lo que va llegando de su orden o su importación
         if (own && country === HUB) {
-          const had = own.fromHub[HUB] ?? 0, made = own.made[HUB] ?? 0;
-          leg.arrived = leg.shipped = leg.good = had + Math.min(made, own.received);
-          leg.entered = had + Math.min(made, own.entered);
+          const here = hubLeg(own);
+          leg.arrived = leg.shipped = here.arrived;
+          leg.good = here.good;
+          leg.entered = here.entered;
           if (leg.entered < leg.arrived) {
             if (own.code) leg.waiting_entry.push(`${own.code} → la bodega de Guatemala`);
             leg.waiting_since = own.received_on;
@@ -203,7 +204,7 @@ export function flowEvidence(requests: readonly StoreRequest[], shipments: reado
         // después, lo que se movió de ese producto a ese país sin ser de otra solicitud (lo que sale por el reparto de
         // una orden no es de una solicitud que ya tiene decidido de dónde sale lo suyo)
         shipments.forEach((s, i) => {
-          if (own && s.source?.startsWith("lab:")) return;
+          if (own && /^(lab|gift):/.test(s.source ?? "")) return;
           if (need <= 0 || left[i] <= 0 || s.stage === "ordered" || s.country !== country || !sameProduct(m.product, s.product)) return;
           if (s.date && s.date < r.requested_at) return;
           const units = Math.min(left[i], need);

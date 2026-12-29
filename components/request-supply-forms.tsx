@@ -130,8 +130,8 @@ export function DecideForm(p: DecideProps) {
         <OrderBuilder {...p} key={p.lines.map((l) => `${l.product}:${l.units}`).join("|")} />, !p.canOrder)}
       {option("import", "Importar", p.canImport ? "Lo que se trae de afuera. La aduana y los costos siguen en su pantalla." : "Lo hace quien lleva Compras.", <>
         {which}
-        <label className="field">
-          <span>¿Cuántas ya hay en Guatemala?</span>
+        {(line.inHub ?? 0) > 0 || guess > 0 ? <label className="field">
+          <span>¿Cuántas se usan de las que ya hay en Drop Guatemala?</span>
           <input className="input rs-num" name="hub_units" inputMode="numeric" value={hub ?? String(guess)} onChange={(e) => setHub(e.target.value)} />
           <small>
             {Number.isNaN(has) ? "Escribe un número entero (0 si no hay)."
@@ -141,7 +141,7 @@ export function DecideForm(p: DecideProps) {
             {line.inHub !== null && ` En Drop Guatemala aparecen ${fmt(line.inHub)} u. disponibles.`}
             {line.suggested !== null && ` El aviso de inventario propuso usar ${fmt(line.suggested)}.`}
           </small>
-        </label>
+        </label> : <input type="hidden" name="hub_units" value="0" />}
         {open.length > 0 && (
           <fieldset className="rs-join">
             <legend>Ya hay {open.length === 1 ? "una importación abierta" : "importaciones abiertas"} de este producto</legend>

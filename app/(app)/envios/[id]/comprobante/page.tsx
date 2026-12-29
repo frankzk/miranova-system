@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { IconCheck } from "@/components/icons";
-import { CourtesyTag } from "@/components/units-breakdown";
 import { requireDispatch } from "@/lib/auth";
 import { userName } from "@/lib/bodega-data";
 import { countryByCode } from "@/lib/countries";
 import { getDispatch } from "@/lib/envios-data";
-import { fmtInt } from "@/lib/format";
-import { byDestination, courtesyOf, dayLabel, totals } from "@/lib/transfers";
+import { fmtInt, todayIn } from "@/lib/format";
+import { byDestination, dayLabel, joinCourtesy, plainName, totals } from "@/lib/transfers";
 import "../../../bodega/bodega.css";
 import "../../envios.css";
 
@@ -38,7 +37,7 @@ export default async function DispatchReceiptPage({ params }: { params: Promise<
   const origin = points.find((p) => p.id === t.origin_id)?.name ?? "Bodega de origen";
   const country = countryByCode(t.dest_country)?.name ?? t.dest_country;
   // quién y cuándo lo marcó como enviado: lo dice el historial
-  const shipped = [...t.events].reverse().find((e) => e.note.startsWith("Salió el"));
+  const shipped = [...t.events].reverse().find((e) => /^(Salió|Sale) el /.test(e.note));
   const who = shipped?.by_user ? (t.people[shipped.by_user] ?? (await userName(shipped.by_user))) : null;
   const has = (kind: string) => t.documents.filter((d) => d.kind === kind).length;
   const receipts = costs.filter((c) => c.document_id).length;
@@ -60,7 +59,7 @@ export default async function DispatchReceiptPage({ params }: { params: Promise<
         <dl className="bd-receipt-facts">
           <div><dt>Sale de</dt><dd>{origin}</dd></div>
           <div><dt>Va a</dt><dd>{country}</dd></div>
-          <div><dt>Salió el</dt><dd>{dayLabel(t.shipped_at)}</dd></div>
+          <div><dt>{(t.shipped_at ?? "") > todayIn() ? "Sale el" : "Salió el"}</dt><dd>{dayLabel(t.shipped_at)}</dd></div>
           <div><dt>Llegada estimada</dt><dd>{t.eta ? dayLabel(t.eta) : "Sin fecha"}</dd></div>
           <div><dt>Lo lleva</dt><dd>{t.carrier ?? "—"}</dd></div>
           <div><dt>Manifiesto o guía</dt><dd>{t.reference ?? "—"}</dd></div>
@@ -71,21 +70,15 @@ export default async function DispatchReceiptPage({ params }: { params: Promise<
             <tr><th>Producto</th><th>Bodega</th><th className="r">Unidades</th></tr>
           </thead>
           <tbody>
-            {groups.flatMap((g) => g.items.map((i) => (
+            {groups.flatMap((g) => joinCourtesy(g.items).map(({ main: i, gifts }) => (
               <tr key={i.id}>
-                <td>{i.name}{i.variant && <span className="bd-variant">{i.variant}</span>} <CourtesyTag name={i.name} qty={i.qty} courtesy={i.courtesy_qty} /></td>
+                <td><b>{plainName(i.name)}</b>{i.variant && <span className="bd-variant">{i.variant}</span>}</td>
                 <td>{g.point.name}</td>
-                <td className="r strong">{fmtInt(i.qty)}</td>
+                <td className="r strong">{fmtInt(gifts.reduce((s, x) => s + x.qty, i.qty))}</td>
               </tr>
             )))}
           </tbody>
           <tfoot>
-            {courtesyOf(t.items) > 0 && (
-              <>
-                <tr><th scope="row">Unidades solicitadas</th><td /><td className="r">{fmtInt(tt.sent - courtesyOf(t.items))}</td></tr>
-                <tr><th scope="row">Unidades de cortesía</th><td /><td className="r">{fmtInt(courtesyOf(t.items))}</td></tr>
-              </>
-            )}
             <tr>
               <th scope="row">Total</th>
               <td>{groups.length} {groups.length === 1 ? "bodega" : "bodegas"}</td>

@@ -7,7 +7,7 @@ import { IMPORT_FILE_ACCEPT, importFileProblem } from "@/lib/imports";
 import { LAB_DESTINATIONS } from "@/lib/lab-purchases";
 import { MONEY_CURRENCIES } from "@/lib/money";
 import { putSigned, shrinkPhoto } from "@/lib/client-upload";
-import { accepts, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, maxTransitDays, shipBlock, transitText, TRANSFER_CARRIERS, TRANSFER_DOC_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type ShipCheck, type TransferPoint } from "@/lib/transfers";
+import { accepts, carriersFor, defaultDest, defaultOrigin, GOODS, ITEM_KINDS, maxTransitDays, shipBlock, transitText, TRANSFER_CARRIERS, TRANSFER_DOC_KINDS, variantGrid, type ItemKind, type PendingRow, type ProductVariant, type ShipCheck, type TransferPoint } from "@/lib/transfers";
 import { WAREHOUSES } from "@/lib/warehouses";
 import { IconUpload } from "./icons";
 import { CatalogPicker, type Choice } from "./import-forms";
@@ -104,7 +104,7 @@ function HeaderFields({ v, points, countries, locked }: { v: TransferHeader; poi
       {shipped && (
         <label className="field">
           <span>Salió el</span>
-          <input className="input" type="date" name="shipped_at" defaultValue={v.shipped_at ?? ""} max={today()} required={v.status !== "cancelled"} />
+          <input className="input" type="date" name="shipped_at" defaultValue={v.shipped_at ?? ""} required={v.status !== "cancelled"} />
         </label>
       )}
       <label className="field">
@@ -207,7 +207,7 @@ export function TransferCostForm({ action, transferId, defaultCurrency = "USD", 
 }
 
 /**
- * Marcar como enviado: fecha de salida (hoy por defecto), estimada de llegada, quién lo lleva y el n.º de
+ * Marcar como enviado: fecha de salida estimada (hoy por defecto, cualquier día), estimada de llegada, quién lo lleva y el n.º de
  * manifiesto. Arriba va el candado: mientras falte algo (manifiesto, foto de la carga, costo con comprobante)
  * no se puede enviar; el servidor lo vuelve a revisar. La llegada estimada se propone con lo que suele tardar a
  * ese país (El Salvador, 1 a 3 días; Honduras, 3 a 7) y se puede cambiar.
@@ -231,6 +231,8 @@ export function ShipForm({ action, id, carrier, reference, eta, checks, comment 
   const [touched, setTouched] = useState(!!eta);
   useCloseOnOk(state);
   const pending = checks.filter((c) => c.id !== "eta");
+  // quien despacha no elige: a ese país lleva siempre la misma transportadora
+  const only = comment && carriersFor(country).length === 1 ? carriersFor(country)[0] : null;
   const block = shipBlock(pending);
   return (
     <StickyForm state={state} action={run} className="im-form">
@@ -239,9 +241,9 @@ export function ShipForm({ action, id, carrier, reference, eta, checks, comment 
       {block && <p className="im-msg" data-ok="false" role="status">{block}</p>}
       <div className="im-grid">
         <label className="field">
-          <span>Salió el</span>
+          <span>Fecha de salida estimada</span>
           <input
-            className="input" type="date" name="shipped_at" value={out} max={today()} required
+            className="input" type="date" name="shipped_at" value={out} required
             onChange={(e) => { const v = e.target.value; setOut(v); if (!touched) setArrive(propose(v)); }}
           />
         </label>
@@ -253,9 +255,13 @@ export function ShipForm({ action, id, carrier, reference, eta, checks, comment 
           <p className="hint wide">A {countryName ?? country} suele tardar {usual}: se propone el último día y lo puedes cambiar. Si pasa esa fecha sin que la bodega registre la llegada, sale el aviso de traslado demorado.</p>
         )}
         <label className="field">
-          <span>Lo lleva <span className="hint">opcional</span></span>
-          <input className="input" name="carrier" list="tr-carriers-ship" defaultValue={carrier ?? ""} maxLength={60} placeholder="Castañeda, Raulito…" />
-          <datalist id="tr-carriers-ship">{CARRIERS.map((c) => <option key={c} value={c} />)}</datalist>
+          <span>Lo lleva {!only && <span className="hint">opcional</span>}</span>
+          {only ? <><input type="hidden" name="carrier" value={only} /><span className="input tr-fixed">{only}</span></> : (
+            <>
+              <input className="input" name="carrier" list="tr-carriers-ship" defaultValue={carrier ?? ""} maxLength={60} placeholder="Castañeda, Raulito…" />
+              <datalist id="tr-carriers-ship">{carriersFor(country).map((c) => <option key={c} value={c} />)}</datalist>
+            </>
+          )}
         </label>
         <label className="field">
           <span>N.º de manifiesto o guía <span className="hint">opcional</span></span>

@@ -210,9 +210,19 @@ export function RequestForm({
   // filas de producto: no controladas (cada una con su clave); el total se recalcula al escribir
   const seq = useRef(0);
   const first = v.items?.length ? v.items : v.product ? [{ product: v.product, quantity: v.quantity ?? 0 }] : [{ product: "", quantity: 0 }];
-  const [lines, setLines] = useState(() => first.map((it) => ({ key: seq.current++, product: it.product, quantity: it.quantity ? String(it.quantity) : "", allocation: Object.fromEntries(Object.entries(requestAllocation(it, v.countries ?? picked)).map(([c, n]) => [c, String(n)])) })));
+  type Line = { key: number; product: string; quantity: string; allocation: Record<string, string>; /** El total se puso a mano: no sigue a la suma de los países. */ own: boolean };
+  const [lines, setLines] = useState<Line[]>(() => first.map((it) => {
+    const given = requestAllocation(it, v.countries ?? picked), sum = Object.values(given).reduce((a, b) => a + b, 0);
+    return { key: seq.current++, product: it.product, quantity: it.quantity ? String(it.quantity) : "", allocation: Object.fromEntries(Object.entries(given).map(([c, n]) => [c, String(n)])), own: sum > 0 && sum < it.quantity };
+  }));
   const linesRef = useRef<HTMLDivElement>(null);
-  const [total, setTotal] = useState(() => first.reduce((t, it) => t + (it.quantity || 0), 0));
+  const count = (s: string | undefined) => Number((s ?? "").replace(/[,\s]/g, "")) || 0;
+  /** Lo repartido entre los países marcados. */
+  const shared = (l: Line) => (picked.length > 1 ? picked.reduce((s, c) => s + count(l.allocation[c]), 0) : 0);
+  /** La cantidad es la suma de los países, salvo que se haya puesto otro total (que nunca es menos que lo repartido). */
+  const quantityOf = (l: Line) => { const sum = shared(l); return sum > 0 && (!l.own || sum > count(l.quantity)) ? String(sum) : l.quantity; };
+  const total = lines.reduce((s, l) => s + count(quantityOf(l)), 0);
+  const patch = (key: number, p: Partial<Line>) => setLines((ls) => ls.map((x) => (x.key === key ? { ...x, ...p } : x)));
   // productos nuevos creados desde este formulario (para la lista de sugerencias) y la ventana
   const [extra, setExtra] = useState<string[]>([]);
   const [creating, setCreating] = useState<string | null>(null);
@@ -246,20 +256,15 @@ export function RequestForm({
       target.value = name;
       focusAfter.current = () => target.closest(".rq-line")?.querySelector<HTMLInputElement>('input[name="quantity"]');
     } else if (lines.length < MAX_ITEMS) {
-      setLines((l) => [...l, { key: seq.current++, product: name, quantity: "", allocation: {} }]);
+      setLines((l) => [...l, { key: seq.current++, product: name, quantity: "", allocation: {}, own: false }]);
       focusAfter.current = () => linesRef.current?.querySelector<HTMLInputElement>('.rq-line-block:last-child input[name="quantity"]');
     } else {
       msg = `Producto “${name}” guardado, pero la solicitud ya tiene ${MAX_ITEMS} productos: quita uno para agregarlo.`;
     }
     setCreated(msg);
   };
-  const recount = () => {
-    const inputs = linesRef.current?.querySelectorAll<HTMLInputElement>('input[name="quantity"]') ?? [];
-    setTotal([...inputs].reduce((t, i) => t + (Number(i.value.replace(/[,\s]/g, "")) || 0), 0));
-  };
-  useEffect(recount, [lines.length]);
   const addLine = () => {
-    setLines((l) => (l.length >= MAX_ITEMS ? l : [...l, { key: seq.current++, product: "", quantity: "", allocation: {} }]));
+    setLines((l) => (l.length >= MAX_ITEMS ? l : [...l, { key: seq.current++, product: "", quantity: "", allocation: {}, own: false }]));
     // el foco va al producto de la fila nueva
     requestAnimationFrame(() => linesRef.current?.querySelector<HTMLInputElement>('.rq-line-block:last-child input[name="product"]')?.focus());
   };
@@ -361,19 +366,21 @@ export function RequestForm({
             {lines.length > 1 ? `Productos (${lines.length})` : "Producto"}
             {lines.length > 1 && <span className="hint">{total.toLocaleString("en-US")} unidades en total</span>}
           </legend>
-          <div className="rq-line-head" aria-hidden>
-            <span>Producto</span>
-            <span>Cantidad <span className="hint">unidades</span></span>
-          </div>
-          <div ref={linesRef} onInput={recount}>
+          <div ref={linesRef}>
             {lines.map((l, i) => (
-              <div key={l.key} className="rq-line-block"><div className="rq-line">
+              <div key={l.key} className="rq-line-block" data-many={lines.length > 1 || undefined}>
+              {lines.length > 1 && <p className="rq-line-n"><span className="pn" data-n={(i % 6) + 1}>{i + 1}</span> Producto {i + 1}</p>}
+              <div className="rq-line-head" aria-hidden>
+                <span>Producto</span>
+                <span>Cantidad <span className="hint">{picked.length > 1 && shared(l) > 0 && !l.own ? "suma sola" : "unidades"}</span></span>
+              </div>
+              <div className="rq-line">
                 <input
                   className="input" name="product" defaultValue={l.product} maxLength={160} required={i === 0} list={`${uid}-products`} autoComplete="off"
                   placeholder={i === 0 ? "Escribe el producto o elígelo de la lista" : "Otro producto"} aria-label={`Producto ${i + 1}`}
                 />
                 <input
-                  className="input" name="quantity" defaultValue={l.quantity} inputMode="numeric" pattern="[0-9][0-9,]*" required={i === 0}
+                  className="input" name="quantity" value={quantityOf(l)} onChange={(e) => patch(l.key, { quantity: e.currentTarget.value, own: picked.length > 1 })} inputMode="numeric" pattern="[0-9][0-9,]*" required={i === 0}
                   placeholder="500" aria-label={`Cantidad del producto ${i + 1}`}
                 />
                 {lines.length > 1 ? (
@@ -388,9 +395,11 @@ export function RequestForm({
                   <div className="rq-allocation-fields">{countries.filter((c) => picked.includes(c.code)).map((c) => <label className="field" key={c.code}>
                     <span>{c.name}</span><input className="input" inputMode="numeric" pattern="[0-9][0-9,]*" placeholder="0"
                       aria-label={`${c.name}, producto ${i + 1}`} value={l.allocation[c.code] ?? ""}
-                      onChange={(e) => { const value = e.currentTarget.value; setLines((ls) => ls.map((x) => x.key === l.key ? { ...x, allocation: { ...x.allocation, [c.code]: value } } : x)); }} />
+                      onChange={(e) => patch(l.key, { allocation: { ...l.allocation, [c.code]: e.currentTarget.value } })} />
                   </label>)}</div>
-                  <p className="hint">Total repartido: {Object.entries(l.allocation).filter(([c]) => picked.includes(c)).reduce((sum, [, n]) => sum + (Number(n.replace(/[,\s]/g, "")) || 0), 0).toLocaleString("en-US")} u. Puede quedar pendiente, pero no superar lo solicitado.</p>
+                  {l.own && shared(l) > 0 && shared(l) < count(l.quantity) ? (
+                    <p className="hint">Pusiste otro total: faltan {(count(l.quantity) - shared(l)).toLocaleString("en-US")} u. por repartir. <button type="button" className="rq-all" onClick={() => patch(l.key, { own: false })}>Usar la suma de los países</button></p>
+                  ) : <p className="hint">La cantidad se suma sola con lo que pongas en cada país. Si es una excepción, escribe otro total arriba.</p>}
                 </fieldset>}
               </div>
             ))}

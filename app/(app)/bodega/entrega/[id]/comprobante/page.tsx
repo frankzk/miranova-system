@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { IconCheck } from "@/components/icons";
+import { CountFacts } from "@/components/warehouse-ui";
 import { requireBodega } from "@/lib/auth";
 import { userName } from "@/lib/bodega-data";
 import { DROP_APPROVAL_FOR_BODEGA, pointNeedsDropApproval } from "@/lib/drop-entry";
 import { fmtInt } from "@/lib/format";
 import { orderBase } from "@/lib/lab-purchases";
-import { canCountDelivery, deliveryCount, receptionText } from "@/lib/production";
+import { canCountDelivery, handCount } from "@/lib/production";
 import { docsOf, getHubDelivery, type HubDelivery } from "@/lib/production-data";
-import { dayLabel } from "@/lib/transfers";
+import { dayLabel, shortPlace } from "@/lib/transfers";
 import { listPoints } from "@/lib/transfers-data";
 import "../../../bodega.css";
 
@@ -41,7 +42,8 @@ export default async function LabReceiptPage({ params, searchParams }: { params:
   const [points, who] = await Promise.all([listPoints(), userName(d.received_by)]);
   const photos = docsOf(order, "evidence", d.id);
   const r = d.reception;
-  const issues = all.some((x) => { const c = deliveryCount(x.delivery)!; return c.shortage > 0 || c.damaged > 0; });
+  const total = all.map((x) => handCount(x.delivery)!).reduce((t, c) => ({ sent: t.sent + c.sent, through: t.through + c.through, received: t.received + c.received, damaged: t.damaged + c.damaged, missing: t.missing + c.missing, extra: t.extra + c.extra, good: t.good + c.good, replace: t.replace + c.replace }));
+  const issues = total.replace > 0;
   const codes = [...new Set(all.map((x) => orderBase(x.order.code) ?? "Orden"))];
   const name = (pid: string | null | undefined, fallback: string) => points.find((p) => p.id === pid)?.name ?? fallback;
   const here = points.find((p) => p.id === d.dest_point_id);
@@ -64,43 +66,37 @@ export default async function LabReceiptPage({ params, searchParams }: { params:
         <dl className="bd-receipt-facts">
           <div><dt>Bodega</dt><dd>{name(d.dest_point_id, "Bodega")}</dd></div>
           <div><dt>Viene de</dt><dd>{name(order.lab_point_id, "Laboratorio")}</dd></div>
-          <div><dt>Llegó el</dt><dd>{dayLabel(r.arrived_at)}</dd></div>
-          <div><dt>Recibió</dt><dd>{who ?? "—"}</dd></div>
+          <div><dt>Llegó el</dt><dd>{dayLabel(r.arrived_at)}{d.late_arrival && <small> después de las 3 pm</small>}</dd></div>
+          <div><dt>Contado el</dt><dd>{dayLabel(d.counted_on ?? r.arrived_at)}{who && ` por ${who}`}</dd></div>
           <div><dt>{several ? "Productos" : "Lote"}</dt><dd>{several ? all.length : d.lot}</dd></div>
           <div><dt>Cajas</dt><dd>{fmtInt(all.reduce((s, x) => s + x.delivery.boxes, 0))}</dd></div>
         </dl>
 
+        <div className="bd-receipt-counts"><CountFacts c={total} sentBy={shortPlace(name(order.lab_point_id, "el laboratorio"))} at={shortPlace(name(d.dest_point_id, "la bodega"))} /></div>
+
         <table className="bd-receipt-table">
           <thead>
-            <tr><th>Producto</th><th className="r">Enviadas</th><th className="r">Llegaron</th><th className="r">Dañadas</th><th className="r">Faltan</th></tr>
+            <tr><th>Producto</th><th className="r">Enviadas</th><th className="r">Llegaron</th><th className="r">Dañadas</th><th className="r">Faltan</th><th className="r">Reponer</th></tr>
           </thead>
-          {all.map(({ order: o, delivery: x }) => {
-            const c = deliveryCount(x)!, got = x.reception!;
-            return (
-              <tbody key={x.id}>
-                <tr>
-                  <td>{o.product}{several && <span className="bd-receipt-note">{o.code} · E{x.number} · lote {x.lot}</span>}</td>
-                  <td className="r">{fmtInt(x.qty)}</td>
-                  <td className="r strong">{fmtInt(got.received)}</td>
+          <tbody>
+            {all.map(({ order: o, delivery: x }) => {
+              const c = handCount(x)!;
+              return (
+                <tr key={x.id}>
+                  <td><b>{o.product}</b><span className="bd-receipt-note">{o.code} · E{x.number} · lote {x.lot}{c.through > 0 && ` · ${fmtInt(c.through)} siguen a El Salvador`}</span></td>
+                  <td className="r">{fmtInt(c.sent)}</td>
+                  <td className="r strong">{fmtInt(c.received)}</td>
                   <td className={c.damaged ? "r bd-bad" : "r"}>{fmtInt(c.damaged)}</td>
-                  <td className={c.shortage ? "r bd-bad" : "r"}>{fmtInt(c.shortage)}</td>
+                  <td className={c.missing ? "r bd-bad" : "r"}>{fmtInt(c.missing)}</td>
+                  <td className={c.replace ? "r bd-bad" : "r"}>{fmtInt(c.replace)}</td>
                 </tr>
-                {(x.courtesy_qty > 0 || got.courtesy > 0) && (
-                  <tr>
-                    <td>Cortesía</td>
-                    <td className="r">{fmtInt(x.courtesy_qty)}</td>
-                    <td className="r strong">{fmtInt(got.courtesy)}</td>
-                    <td className="r">—</td>
-                    <td className={got.courtesy < x.courtesy_qty ? "r bd-bad" : "r"}>{fmtInt(Math.max(0, x.courtesy_qty - got.courtesy))}</td>
-                  </tr>
-                )}
-              </tbody>
-            );
-          })}
+              );
+            })}
+          </tbody>
         </table>
 
-        <p className={issues ? "bd-receipt-result bd-bad" : "bd-receipt-result bd-ok"}>{!several ? receptionText(d) : issues ? "Llegó con faltantes o dañadas" : `Los ${all.length} productos llegaron completos`}</p>
-        {issues && <p className="bd-receipt-comment">Lo que faltó o llegó dañado queda por reponer en la siguiente entrega del laboratorio.</p>}
+        <p className={issues ? "bd-receipt-result bd-bad" : "bd-receipt-result bd-ok"}>{!issues ? (several ? `Los ${all.length} productos llegaron completos` : "Llegó completo") : [total.missing && `${fmtInt(total.missing)} ${total.missing === 1 ? "faltante" : "faltantes"}`, total.damaged && `${fmtInt(total.damaged)} ${total.damaged === 1 ? "dañada" : "dañadas"}`].filter(Boolean).join(" y ") + `: ${fmtInt(total.replace)} por reponer`}</p>
+        {issues && <p className="bd-receipt-comment">Miranova decide si {name(order.lab_point_id, "el laboratorio")} lo repone ya o en la siguiente orden. Lo que llegó bien sigue su camino.</p>}
         {d.received_note && <p className="bd-receipt-comment">“{d.received_note}”</p>}
 
         <footer className="bd-receipt-foot">

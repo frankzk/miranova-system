@@ -211,7 +211,7 @@
 
 @media (min-width: 1180px) {
   .rs-grid { grid-template-columns: minmax(0, 1fr) 352px; align-items: start; }
-  .rs-aside { order: 2; position: sticky; top: 20px; }
+  .rs-side { order: 2; position: sticky; top: 20px; }
 }
 @media (max-width: 640px) {
   .rs-fill > .btn, .rs-actions .btn, .rs-now form .btn, .rs-file { min-height: 44px; }
@@ -234,3 +234,44 @@
   .rs-aside table { font-size: 12px; }
   .rs-aside th, .rs-aside td { padding-inline: 2px; }
 }
+
+/* productos separados: uno blanco y otro sombreado, con su número */
+.rs-line[data-many] { padding: 14px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg-surface); }
+.rs-line[data-many] + .rs-line[data-many] { border-top: 1px solid var(--line-strong); padding-top: 14px; }
+.rs-line[data-many][data-even] { background: var(--bg-active); }
+.rs-line[data-many] h3 { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; }
+.ob-card[data-even] { background: var(--bg-app); }
+.ob-card { border-left: 4px solid #4a42d6; }
+.ob-card[data-n="2"] { border-left-color: #0e6245; }
+.ob-card[data-n="3"] { border-left-color: #983705; }
+.ob-card[data-n="4"] { border-left-color: #0055bc; }
+.ob-card[data-n="5"] { border-left-color: #9c1f7a; }
+.ob-card[data-n="6"] { border-left-color: #425466; }
+.ob-card h3 { font-size: 17px; font-weight: 700; }
+.ob-stock { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 16px; padding: 11px 13px; border-radius: var(--r); background: var(--info-bg); }
+.ob-stock > label:first-child { flex: 1 1 260px; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; color: var(--ink-2); font-size: var(--t-sm); cursor: pointer; }
+.ob-stock input[type="checkbox"] { width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--accent); }
+.ob-stock b { color: var(--ink); }
+.ob-stock .field { width: 108px; }
+.ob-dates { margin: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.ob-dates > div { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 12px; padding: 9px 12px; }
+.ob-dates > div + div { border-top: 1px solid var(--line); }
+.ob-dates dt { color: var(--ink-2); }
+.ob-dates dd { margin: 0; display: grid; gap: 1px; }
+.ob-dates dd b { font-weight: 650; color: var(--ink); }
+.ob-dates dd span { font-size: var(--t-sm); color: var(--ink-3); }
+.ob-dates + .ob-sum { margin-top: 8px; }
+.ps-notes { height: auto; min-height: 60px; padding-block: 8px; line-height: 1.45; }
+
+.rs-side { display: grid; gap: 14px; align-self: start; }
+.rs-dates h2 { margin: 0; padding: 12px 14px 10px; font-size: var(--t-md); font-weight: 600; }
+.rs-dates .ob-dates { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.rs-dates .ob-dates > div { grid-template-columns: 84px minmax(0, 1fr); padding: 9px 14px; }
+
+/* faltantes y dañadas de lo que contó la bodega */
+.rs-replace { margin-top: 14px; padding: 16px 18px; display: grid; gap: 14px; }
+.rs-replace[data-open] { border-color: var(--danger-dot); }
+.rs-replace h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.rs-replace-row { display: grid; gap: 10px; }
+.rs-replace-row + .rs-replace-row { padding-top: 14px; border-top: 1px solid var(--line); }
+.rs-replace-name { display: flex; align-items: center; gap: 12px; margin: 0; }

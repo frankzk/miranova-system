@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { dropAccounts } from "./drop-entry-data";
+import { dispatchPoints } from "./envios";
 import { inventoryStatus } from "./inventory-data";
 import { isActive } from "./imports";
 import { defaultLabPoint, hubPoint } from "./production";
@@ -206,7 +207,7 @@ export async function requestPage(id: string): Promise<RequestPage | null> {
   const lab = ctx.points.find((p) => p.id === labId) ?? defaultLabPoint(ctx.points);
   return {
     request, requests, journey: { ...journey, lines }, transfers, points: ctx.points, people, names: Object.fromEntries(people.map((u) => [u.id, u.name])),
-    places: { hub: hub && { id: hub.id, name: hub.name }, lab: lab && { id: lab.id, name: lab.name }, dests: waitingPlaces(journey, transfers, ctx.points) },
+    places: { hub: hub && { id: hub.id, name: hub.name }, lab: lab && { id: lab.id, name: lab.name }, dests: waitingPlaces(journey, transfers, ctx.points), away: awayCountries(journey) },
     others: journey.current === "decide" ? openLines(requests.filter((r) => r.id !== id), ctx, supply, what) : [],
   };
 }
@@ -227,13 +228,16 @@ const destsOf = (t: TransferFull, points: ReadonlyMap<string, TransferPoint>): T
     id: d, name: points.get(d)?.name ?? "Bodega borrada", country: points.get(d)?.country ?? t.dest_country, arrived_at: t.arrivals.find((a) => a.dest_id === d)?.arrived_at ?? null,
   }));
 
+/** Los países a los que todavía falta enviar algo. */
+const awayCountries = (journey: Pick<Journey, "lines">) => [...new Set(journey.lines.flatMap((l) => l.legs).filter((l) => l.country !== HUB_COUNTRY && l.shipped < l.allocated).map((l) => l.country))];
+
 /** Las bodegas de destino que faltan: las de lo que va en camino o, si todavía no sale, las del país. Si ya llegó todo, las que recibieron. */
 function waitingPlaces(journey: Pick<Journey, "lines">, transfers: readonly Pick<TransferView, "status" | "dests">[], points: readonly TransferPoint[]): StepPlaces["dests"] {
   const out: StepPlaces["dests"] = [];
   const legs = journey.lines.flatMap((l) => l.legs).filter((l) => l.country !== HUB_COUNTRY && l.arrived < l.allocated);
   for (const country of [...new Set(legs.map((l) => l.country))]) {
     const going = transfers.filter((t) => t.status === "transit").flatMap((t) => t.dests).filter((d) => d.country === country && !d.arrived_at);
-    const all = points.filter((p) => p.active && p.country === country && isReceivingPoint(p));
+    const all = dispatchPoints(points, country, "").filter((p) => isReceivingPoint(p));
     for (const p of going.length ? going : all) if (!out.some((x) => x.id === p.id)) out.push({ id: p.id, name: p.name });
   }
   if (!legs.length) for (const d of transfers.flatMap((t) => t.dests)) if (d.country !== HUB_COUNTRY && !out.some((x) => x.id === d.id)) out.push({ id: d.id, name: d.name });
@@ -259,7 +263,7 @@ export async function requestBoard(requests: readonly RequestRow[], today: strin
     const lab = pointOf.get(linked.map((l) => orders.get(l.lab_purchase_id ?? "")?.lab_point_id).find(Boolean) ?? "") ?? defaultLab;
     const places: StepPlaces = {
       hub: hub && { id: hub.id, name: hub.name }, lab: lab && { id: lab.id, name: lab.name },
-      dests: waitingPlaces(journey, mine.map((t) => ({ status: t.status, dests: destsOf(t, pointOf) })), ctx.points),
+      dests: waitingPlaces(journey, mine.map((t) => ({ status: t.status, dests: destsOf(t, pointOf) })), ctx.points), away: awayCountries(journey),
     };
     // la fecha prometida de lo que se espera: de la orden, de la importación o del traslado que va en camino
     const dates = current === "production" ? linked.map((l) => orders.get(l.lab_purchase_id ?? "")?.promised_at)

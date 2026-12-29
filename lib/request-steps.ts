@@ -5,6 +5,7 @@
 
 import { dispatchesFrom, receivesAt, type Permission } from "./permissions.ts";
 import { anyProduct, type ProductState } from "./product-specs.ts";
+import { DIRECT_COUNTRIES } from "./production.ts";
 import { FLOW, type FlowLeg, type RequestEvidence } from "./request-flow.ts";
 import { isDecided, supplyKey, type SupplyState } from "./request-supply.ts";
 import { requestLines, type RequestLine, type StoreRequest } from "./store-requests.ts";
@@ -77,14 +78,16 @@ export function journeyOf(r: StoreRequest, supply: ReadonlyMap<string, SupplySta
   const away = legs.filter((l) => l.country !== HUB);
   const travels = lines.some((l) => Object.entries(l.byCountry).some(([c, n]) => c !== HUB && n > 0));
   const past = (s: StoreRequest["status"]) => at >= FLOW.indexOf(s);
+  // lo que ya salió no tapa lo que el laboratorio o el proveedor todavía deben de una entrega incompleta
+  const owes = (list: SupplyState[]) => list.some((s) => s.counted > 0 && s.dispatched < s.needed);
   const all: [StepId, boolean, boolean][] = [
     // paso, si esta solicitud lo tiene, si ya está hecho
     ["request", true, lines.every((l) => Object.values(l.byCountry).reduce((a, b) => a + b, 0) >= l.quantity) || past("in_progress")],
     ["product", true, lines.every((l) => l.what.ready || l.decided || l.inferred)],
     ["decide", true, decided],
-    ["production", lab.length > 0, lab.every((s) => s.dispatched >= s.needed) || past("in_progress")],
+    ["production", lab.length > 0, lab.every((s) => s.dispatched >= s.needed) || (past("in_progress") && !owes(lab))],
     ["import", imp.length > 0, imp.every((s) => s.dispatched >= s.needed) || past("in_progress")],
-    ["hub", made.some((s) => s.needed > 0), made.every((s) => s.ready) || past("in_progress")],
+    ["hub", made.some((s) => s.needed > 0), made.every((s) => s.ready) || (past("in_progress") && !owes(made))],
     ["transfer", decided && travels, (away.length > 0 && away.every((l) => l.shipped >= l.allocated)) || past("in_progress")],
     ["arrival", decided && travels, (away.length > 0 && away.every((l) => l.arrived >= l.allocated)) || past("dest_verified")],
     ["entry", decided, (legs.length > 0 && legs.every((l) => l.entered >= l.allocated)) || past("done")],
@@ -122,6 +125,8 @@ export type StepPlaces = {
   hub: { id: string; name: string } | null;
   lab: { id: string; name: string } | null;
   dests: { id: string; name: string }[];
+  /** Países a los que falta enviar: a Honduras no despacha la persona de la bodega de Guatemala, sino Miranova. */
+  away?: string[];
 };
 
 /**
@@ -144,7 +149,10 @@ export function whoList(role: StepRole, users: readonly StepPerson[], places: St
       return names.length ? names : ["Aduana"];
     }
     case "hub": return at(receivesAt, places.hub, "La bodega de Guatemala");
-    case "dispatch": return at(dispatchesFrom, places.hub, "Quien despacha");
+    case "dispatch": {
+      const own = (places.away ?? []).filter((c) => DIRECT_COUNTRIES.includes(c)), rest = places.away?.length ? places.away.length - own.length : 1;
+      return [...(rest ? at(dispatchesFrom, places.hub, "Quien despacha") : []), ...(own.length ? [MIRANOVA] : [])];
+    }
     case "bodega": {
       const names = uniq(places.dests.flatMap((d) => at(receivesAt, d, d.name)));
       return names.length ? names : ["La bodega de destino"];
@@ -159,7 +167,7 @@ export function whoDoes(role: StepRole, users: readonly StepPerson[], places: St
 }
 
 /** Días que un paso puede esperar antes de darse por atrasado, si no tiene una fecha prometida. */
-export const STEP_DAYS: Record<StepId, number> = { request: 3, product: 3, decide: 3, production: 15, import: 30, hub: 2, transfer: 3, arrival: 7, entry: 1 };
+export const STEP_DAYS: Record<StepId, number> = { request: 3, product: 3, decide: 3, production: 5, import: 30, hub: 1, transfer: 2, arrival: 7, entry: 1 };
 
 /** ¿Va atrasado? Si tiene fecha prometida (de la orden, la importación o el traslado), cuando pasa; si no, por los días que lleva. */
 export function stepLate(step: StepId, since: string | null, due: string | null, today: string): boolean {

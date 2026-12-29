@@ -15,21 +15,19 @@ export const isProductKind = (v: unknown): v is ProductKind => PRODUCT_KINDS.som
 export const BOTTLES = ["Frasco plástico", "Frasco de vidrio", "Gotero", "Spray", "Tarro", "Tubo", "Bolsa", "Otro"] as const;
 export const DEFAULT_EXPIRY = "2 años";
 
-/** Las características que pide el laboratorio. Todas son obligatorias, además de la foto. */
+/** Las características que pide el laboratorio. Todas son obligatorias, además de la foto. La etiqueta, la tapa y lo demás van en Observaciones. */
 export const LAB_FIELDS = [
   { id: "content", label: "Contenido por unidad", hint: "Ej.: 60 cápsulas o 30 ml", ask: "el contenido por unidad" },
   { id: "bottle", label: "Tipo de frasco", hint: "Elige una opción", ask: "el tipo de frasco" },
-  { id: "label", label: "Etiqueta", hint: "Ej.: nombre y versión", ask: "la etiqueta" },
   { id: "color", label: "Color de cápsula o líquido", hint: "Ej.: cápsula blanca", ask: "el color de la cápsula o el líquido" },
-  { id: "cap", label: "Color de tapa", hint: "Ej.: negra", ask: "el color de la tapa" },
   { id: "expiry", label: "Vencimiento", hint: "Ej.: 2 años", ask: "el vencimiento" },
 ] as const;
 type LabField = (typeof LAB_FIELDS)[number]["id"];
 
 export type ProductSpecs = Partial<Record<LabField | "notes" | "description" | "link", string>>;
-const LIMITS: Record<keyof Required<ProductSpecs>, number> = { content: 120, bottle: 60, label: 160, color: 120, cap: 80, expiry: 60, notes: 1000, description: 1000, link: 500 };
+const LIMITS: Record<keyof Required<ProductSpecs>, number> = { content: 120, bottle: 60, color: 120, expiry: 60, notes: 1000, description: 1000, link: 500 };
 
-/** Lee las características guardadas (jsonb) o escritas, sin confiar en su forma. */
+/** Lee las características guardadas (jsonb) o escritas, sin confiar en su forma. La etiqueta y la tapa, que antes tenían su campo, pasan a las observaciones. */
 export function parseSpecs(v: unknown): ProductSpecs {
   const out: ProductSpecs = {};
   if (!v || typeof v !== "object") return out;
@@ -38,10 +36,12 @@ export function parseSpecs(v: unknown): ProductSpecs {
     const text = typeof raw === "string" ? raw.replace(/[ \t]+/g, " ").trim().slice(0, max) : "";
     if (text) out[k] = text;
   }
+  const old = (["label", "cap"] as const).map((k) => { const t = (v as Record<string, unknown>)[k]; return typeof t === "string" && t.trim() ? `${k === "label" ? "Etiqueta" : "Tapa"}: ${t.trim()}` : ""; }).filter((t) => t && !out.notes?.includes(t));
+  if (old.length) out.notes = [...old, out.notes].filter(Boolean).join(". ").slice(0, LIMITS.notes);
   return out;
 }
 
-/** Lo que falta para que un producto nuevo quede definido, dicho para leerse: "la foto", "el color de la tapa"… */
+/** Lo que falta para que un producto nuevo quede definido, dicho para leerse: "la foto", "el tipo de frasco"… */
 export function missingSpecs(kind: ProductKind, specs: ProductSpecs, photo: boolean): string[] {
   const out = photo ? [] : ["la foto"];
   if (kind === "import") return specs.description ? out : [...out, "la descripción"];
@@ -50,9 +50,9 @@ export function missingSpecs(kind: ProductKind, specs: ProductSpecs, photo: bool
 
 export const listText = (l: readonly string[]) => (l.length <= 1 ? l.join("") : `${l.slice(0, -1).join(", ")} y ${l.at(-1)}`);
 
-/** Las características dichas en una línea: "60 cápsulas · Frasco plástico · etiqueta v2 · cápsula blanca · tapa negra · vence en 2 años". */
+/** Las características dichas en una línea: "60 cápsulas · Frasco plástico · cápsula blanca · vence en 2 años". */
 export function specsText(s: ProductSpecs): string {
-  return [s.content, s.bottle, s.label && `etiqueta ${s.label}`, s.color, s.cap && `tapa ${s.cap}`, s.expiry && `vence en ${s.expiry}`].filter(Boolean).join(" · ");
+  return [s.content, s.bottle, s.color, s.expiry && `vence en ${s.expiry}`].filter(Boolean).join(" · ");
 }
 export const hasLabSpecs = (s: ProductSpecs) => LAB_FIELDS.some((f) => f.id !== "expiry" && !!s[f.id]) || !!s.notes;
 

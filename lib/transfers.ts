@@ -6,7 +6,7 @@
 import { LAB_DESTINATIONS, labStatus, type Distribution, type LabPurchase } from "./lab-purchases.ts";
 import { isMoneyCurrency, toUsd, type CurrencyRates, type MoneyCurrency } from "./money.ts";
 import { addDays, parseMoney } from "./profit.ts";
-import { claimsByOrder, directByOrder, isDecided, publicWaitingText, supplyKey, unclaimedDistribution, waitingText, type SupplyState } from "./request-supply.ts";
+import { claimsByOrder, directByOrder, isDecided, publicWaitingText, sendable, supplyKey, unclaimedDistribution, waitingText, type SupplyState } from "./request-supply.ts";
 import { norm, requestLines, requestStatus, TO_SEND_STATUSES, type StoreRequest } from "./store-requests.ts";
 import { isWarehouse, type Warehouse } from "./warehouses.ts";
 
@@ -42,6 +42,8 @@ export const isGoods = (v: unknown): v is Goods => GOODS.some((g) => g.id === v)
  * Salvador; Raulito, de Guatemala a Honduras; y Drop, en los que mueve su propia red.
  */
 export const TRANSFER_CARRIERS = ["Transportadora Castañeda", "Raulito", "Drop"] as const;
+/** A El Salvador lleva solo Castañeda y a Honduras solo Raulito; a los demás países, cualquiera. */
+export const carriersFor = (country?: string | null): readonly string[] => (country === "SV" ? [TRANSFER_CARRIERS[0]] : country === "HN" ? [TRANSFER_CARRIERS[1]] : TRANSFER_CARRIERS);
 
 /**
  * País donde llega lo importado y se fabrica lo maquilado: lo repartido a este país ya está ahí y no necesita
@@ -120,6 +122,9 @@ export type TransferArrival = {
 };
 
 export type TransferFull = Transfer & { items: TransferItem[]; arrivals: TransferArrival[] };
+
+/** Cómo le dicen a una bodega: "Bodega Drop Guatemala" es "Drop Guate". */
+export const shortPlace = (name: string) => name.replace(/^Bodega\s+/i, "").replace(/^Drop Guatemala$/i, "Drop Guate");
 
 /** TR-2026-001, TR-2026-002… (el siguiente del año). */
 export function nextTransferCode(year: number, existing: string[]): string {
@@ -210,6 +215,37 @@ export const courtesyOf = (items: readonly Pick<TransferItem, "courtesy_qty">[])
 /** Lo que se dice de la cortesía de una línea: "Cortesía" si toda lo es, "incluye 50 de cortesía" si es una parte. */
 export const courtesyNote = (qty: number, courtesy: number): string | null =>
   !(courtesy > 0) ? null : courtesy >= qty ? "Cortesía" : `incluye ${courtesy.toLocaleString("en-US")} de cortesía`;
+
+/** El nombre de un producto sin la aclaración de cortesía que llevan las líneas de una entrega directa. */
+export const plainName = (name: string) => name.replace(/\s*\(cortes[ií]a\)\s*$/i, "");
+
+type Joinable = { name: string; variant?: string | null; dest_id?: string; qty: number; courtesy_qty?: number };
+/**
+ * Cada producto junto con sus líneas de cortesía: quien despacha y quien recibe ven un solo producto con su total, sin
+ * decir cuántas son de regalo. Una línea de cortesía que viaja sola queda como un producto más.
+ */
+export function joinCourtesy<T extends Joinable>(items: readonly T[]): { main: T; gifts: T[] }[] {
+  const gift = (i: T) => i.qty > 0 && ((i.courtesy_qty ?? 0) >= i.qty || plainName(i.name) !== i.name);
+  const key = (i: T) => `${plainName(i.name).trim().toLowerCase()}|${i.variant ?? ""}|${i.dest_id ?? ""}`;
+  const out = items.filter((i) => !gift(i)).map((main) => ({ main, gifts: [] as T[] }));
+  for (const g of items.filter(gift)) {
+    const own = out.find((x) => key(x.main) === key(g));
+    if (own) own.gifts.push(g);
+    else out.push({ main: g, gifts: [] });
+  }
+  return out;
+}
+
+/**
+ * El total que contó una bodega de un producto, repartido entre su línea y las de cortesía: la cortesía se da por
+ * completa y lo que falte (o lo dañado) queda en lo solicitado, que es lo que se repone.
+ */
+export function splitReceived(received: number, damaged: number, gifts: readonly number[]): { main: number; gifts: number[] } {
+  const gift = gifts.reduce((s, q) => s + q, 0);
+  const main = Math.min(received, Math.max(received - gift, damaged));
+  let left = received - main;
+  return { main, gifts: gifts.map((q) => { const got = Math.min(q, left); left -= got; return got; }) };
+}
 
 // ─── Costo del traslado ───
 
@@ -378,6 +414,9 @@ export const transitText = (country?: string | null) => {
   return t ? `${t.min} a ${t.max} días calendario` : null;
 };
 
+/** Desde qué día puede haber llegado: la salida es estimada y pudo salir antes, así que cuenta desde que se armó. */
+export const arrivalFrom = (t: { shipped_at: string | null; created_at: string }): string | null => (t.shipped_at ? [t.shipped_at, t.created_at.slice(0, 10)].sort()[0] : null);
+
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 type Timed = Pick<Transfer, "eta" | "shipped_at"> & { dest_country?: string | null };
@@ -544,6 +583,11 @@ export type PendingRow = {
   from_hub?: boolean;
   /** De lo que falta, lo que es de cortesía: primero sale lo solicitado. */
   courtesy?: number;
+  /** De una solicitud a la que Miranova todavía no le decide de dónde sale. */
+  undecided?: boolean;
+  /** La orden o la importación que lo cubre ("OP-2026-003-1") y desde qué día está listo para salir. */
+  code?: string | null;
+  ready_on?: string | null;
   /**
    * Por qué todavía no puede salir: falta juntar todo en Guatemala. `public` es para quien lo despacha (un externo).
    * Sin esto, ya se puede enviar.
@@ -600,12 +644,16 @@ export function pendingToSend(input: {
   /** Órdenes con cortesía que la bodega de Guatemala todavía no cuenta. */
   courtesyComing?: ReadonlySet<string>;
   supply?: ReadonlyMap<string, SupplyState>;
+  /** Órdenes del laboratorio de las que todavía falta contar algo en la bodega de Guatemala. */
+  coming?: ReadonlySet<string>;
 }): PendingRow[] {
   const out: PendingRow[] = [];
-  const add = (row: Omit<PendingRow, "sent" | "pending" | "courtesy">, already = 0, gift = 0) => {
+  /** `most`: lo más que puede salir por ahora (lo que faltó o llegó dañado sale cuando se reponga). */
+  const add = (row: Omit<PendingRow, "sent" | "pending" | "courtesy">, already = 0, gift = 0, most = row.allocated) => {
     if (input.settled.has(row.source)) return;
     const sent = (input.sent.get(row.source) ?? 0) + already;
-    if (row.allocated - sent > 0) out.push({ ...row, sent, pending: row.allocated - sent, ...(gift > 0 ? { courtesy: Math.min(gift, row.allocated - sent) } : {}) });
+    const pending = Math.min(row.allocated, most) - sent;
+    if (pending > 0) out.push({ ...row, sent, pending, ...(gift > 0 ? { courtesy: Math.min(gift, pending) } : {}) });
   };
   for (const r of input.requests) {
     // ya salió hacia el destino (o terminó, o se descartó): no queda nada por enviar
@@ -619,8 +667,8 @@ export function pendingToSend(input: {
         add({
           source: requestSource(r.id, m.product, country), kind: st?.mode === "lab" ? "maquila" : "import", product: m.product, country, dest_id: null, allocated: qty,
           from: `Solicitud de ${r.store_name}`, state: requestStatus(r.status).label, date: r.requested_at,
-          ...(st ? { from_hub: true, waiting: wait ? { text: wait, public: publicWaitingText(st) ?? wait } : null } : {}),
-        }, isDecided(st) ? st.direct[country] ?? 0 : 0);
+          ...(st ? { from_hub: true, code: st.code, ready_on: st.received_on ?? st.link.decided_at.slice(0, 10), waiting: wait ? { text: wait, public: publicWaitingText(st) ?? wait } : null } : { undecided: true }),
+        }, isDecided(st) ? st.direct[country] ?? 0 : 0, 0, st?.ready ? sendable(st)[country] ?? qty : qty);
       }
     }
   }
@@ -647,14 +695,15 @@ export function pendingToSend(input: {
       const only = !(Number(qty) > 0);
       const held = only ? [...(input.supply?.values() ?? [])].find((s) => s.link.lab_purchase_id === l.id && (s.made[point.country] ?? 0) > 0 && !s.cancelled && waitingText(s)) : undefined;
       const wait = held ? { text: waitingText(held)!, public: publicWaitingText(held) ?? waitingText(held)! }
-        : only && input.courtesyComing?.has(l.id) ? { text: "La cortesía todavía no llega a la bodega de Guatemala", public: "Todavía no llega a la bodega" } : null;
+        : only && input.courtesyComing?.has(l.id) ? { text: "La cortesía todavía no llega a la bodega de Guatemala", public: "Todavía no llega a la bodega" }
+        : !only && input.coming?.has(l.id) && CONSOLIDATED_COUNTRIES.includes(point.country) ? { text: `${labName(l.lab_name)} todavía no lo entrega en la bodega de Guatemala`, public: "Todavía no llega a la bodega" } : null;
       add({
         source: labSource(l.id, account), kind: "maquila", product: l.product, country: point.country,
         // sola, va a la bodega que se elija para lo solicitado
         dest_id: only ? null : point.id,
         allocated: Number(qty) + extra,
         from: `${labName(l.lab_name)} · para ${LAB_DESTINATIONS.find((d) => d.id === account)?.label ?? account}`,
-        state: labStatus(l.status).label, date: l.requested_at, ...(only ? { from_hub: true, waiting: wait } : {}),
+        state: labStatus(l.status).label, date: l.requested_at, code: l.code ?? null, ...(only ? { from_hub: true } : {}), ...(only || wait ? { waiting: wait } : {}),
       }, -theirs, extra);
     }
   }

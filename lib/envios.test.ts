@@ -73,3 +73,19 @@ test("por enviar de mi bodega: por país, sin el nombre de la tienda y con las b
   assert.equal(JSON.stringify(groups).includes("ZONAHN"), false);
   assert.deepEqual(dispatchPending(pending, POINTS, ["altamira"]).map((g) => [g.country, g.units]), [["HN", 300]]);
 });
+
+test("la cortesía va sumada a su producto, y lo que Miranova no ha decidido no se puede armar", () => {
+  const row = (over: Partial<PendingRow>): PendingRow => ({
+    source: "req:r1:hepatex:SV", kind: "maquila", product: "Hepatex", country: "SV", dest_id: null, allocated: 150, sent: 0, pending: 150, from: "Solicitud de ZONASV", state: "", date: "2026-12-01", from_hub: true, ...over,
+  });
+  const points = POINTS.map((p) => (p.id === "alex_sv" ? { ...p, drop_warehouse: "vendor" as const } : p));
+  const [g] = dispatchPending([
+    row({ source: "lab:o1:miranova_sv", pending: 20, courtesy: 20 }), row({ code: "OP-1", ready_on: "2026-12-20" }),
+    row({ source: "req:r2:kora:SV", product: "Kora", from_hub: undefined, undecided: true, kind: "import", pending: 80 }),
+  ], points, ["boxful_gt"]);
+  assert.deepEqual(g.rows.map((r) => [r.product, r.pending, r.gifts, r.code, r.ready_on]), [["Hepatex", 170, ["lab:o1:miranova_sv"], "OP-1", "2026-12-20"]]);
+  assert.deepEqual([g.units, g.waiting.map((w) => [w.product, w.reason])], [170, [["Kora", "Miranova todavía no define de dónde sale"]]]);
+  // a el salvador, solo a la bodega de alex
+  assert.deepEqual(g.dests.map((d) => d.id), ["alex_sv"]);
+  assert.equal(JSON.stringify(g).includes("cortes"), false);
+});

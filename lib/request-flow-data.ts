@@ -57,7 +57,8 @@ function shipmentsOf(points: TransferPoint[], transfers: Transfers, orders: Orde
   const out: FlowShipment[] = [];
 
   // los traslados que salieron directo del laboratorio, con su orden
-  const directOf = new Map(orders.flatMap((o) => o.deliveries.flatMap((d): [string, string][] => (d.transfer_id ? [[d.transfer_id, o.id]] : []))));
+  const direct = new Set(orders.flatMap((o) => o.deliveries.flatMap((d) => (d.transfer_id ? [`${d.transfer_id}:${o.id}`] : []))));
+  const labOrder = (transfer: string, source: string | null) => { const id = source?.startsWith("lab:") ? source.split(":")[1] : null; return id && direct.has(`${transfer}:${id}`) ? id : null; };
   for (const t of transfers) {
     if (t.status === "cancelled") continue;
     for (const i of t.items) {
@@ -68,7 +69,7 @@ function shipmentsOf(points: TransferPoint[], transfers: Transfers, orders: Orde
       out.push({
         code: t.code, kind: "transfer", product: i.name, country: point?.country ?? t.dest_country, place: point?.name ?? "la bodega de destino", units: i.qty, source: i.source,
         stage: t.status === "preparing" ? "preparing" : entered ? "entered" : arrival ? "arrived" : "transit",
-        date: arrival?.arrived_at ?? t.shipped_at ?? day(t.created_at), good: goodUnits(i), ref: i.source?.startsWith("lab:") ? directOf.get(t.id) ?? null : null,
+        date: arrival?.arrived_at ?? t.shipped_at ?? day(t.created_at), good: goodUnits(i), ref: labOrder(t.id, i.source),
       });
     }
   }

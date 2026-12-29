@@ -8,10 +8,12 @@ import { IMPORT_FILE_TYPES, importFileProblem, importFileType, MAX_IMPORT_FILE_B
 import { sameOrder } from "@/lib/lab-purchases";
 import { can, permissionLabel, producesAt } from "@/lib/permissions";
 import {
-  arrivalFloor, canCountDelivery, cleanDelivery, cleanLabReception, cleanPromise, isBoxKind, isLabDocKind, MAX_LAB_PHOTOS, MIN_LAB_PHOTOS, orderCourtesy, RAULITO, RAULITO_GTQ_PER_UNIT,
-  raulitoCost, receptionText, sailText, SPEC_REQUIRED, specMissing, statusAfter, visibleToLab, type LabDocKind,
+  arrivalFloor, canCountDelivery, cleanDeliveries, cleanLabReception, cleanPromise, countText, deliveryDiff, deliveryPlan, isBoxKind, isLabDocKind, isReplaceMode, MAX_LAB_PHOTOS, MIN_LAB_PHOTOS, orderCourtesy, RAULITO, RAULITO_GTQ_PER_UNIT,
+  raulitoCost, replaceMode, sailText, SPEC_REQUIRED, specMissing, statusAfter, visibleToLab, type DeliveryInput, type LabDocKind,
 } from "@/lib/production";
-import { docsOf, getHubDelivery, getOrder, listOrders } from "@/lib/production-data";
+import { directLines, docsOf, getHubDelivery, getOrder, giftSource, listOrders } from "@/lib/production-data";
+import { owedElsewhere } from "@/lib/lab-delivery-data";
+import { afterCutoff } from "@/lib/schedule";
 import { advanceRequestsQuietly } from "@/lib/request-flow-data";
 import { orderDestinations } from "@/lib/request-supply-data";
 import { db } from "@/lib/supabase";
@@ -42,6 +44,8 @@ async function logEvent(orderId: string, by: string | null, note: string) {
 
 function refresh(orderId: string) {
   for (const path of ["/imports/labs", `/imports/labs/${orderId}`, "/produccion", `/produccion/${orderId}`, "/bodega", "/movimientos", "/imports/transfers", "/imports/ingresos", "/envios"]) revalidatePath(path);
+  // la solicitud muestra las entregas, el conteo y la reposición
+  revalidatePath("/requests", "layout");
 }
 
 /**
@@ -251,97 +255,133 @@ export async function movePromise(_prev: ProductionState, form: FormData): Promi
 // ─── Entregas del laboratorio ───
 
 /**
- * Una entrega del laboratorio (puede ser parcial): unidades, cortesía (las de regalo: solo el laboratorio sabe
- * si hubo, al terminar de producir), número de lote, número de cajas, fotos de las cajas y a dónde va. A la bodega de Guatemala, queda por recibir ahí. Directo a Honduras, crea el
- * traslado ya en camino con Raulito, con su costo de Q5 por unidad: es la única salida que no pasa por
- * "Marcar como enviado", y por eso aquí se exigen el lote, las cajas, las fotos y la fecha estimada.
+ * Una entrega del laboratorio, registrada una sola vez aunque lleve varios productos de la orden (o lo que quedó por
+ * reponer de otra) y vaya a dos destinos. De cada producto: unidades por destino, cortesía (las de regalo: solo el
+ * laboratorio sabe si hubo), lote y cajas; las fotos, las fechas y la nota son las mismas para todo. Si va menos de lo
+ * pedido, con su motivo. Lo que va a la bodega de Guatemala queda por recibir ahí. Lo directo a Honduras crea un solo
+ * traslado ya en camino con Raulito, con su costo de Q5 por unidad: es la única salida que no pasa por "Marcar como
+ * enviado", y por eso aquí se exigen el lote, las cajas, las fotos y la fecha estimada.
  */
-export async function registerDelivery(_prev: ProductionState, form: FormData): Promise<ProductionState> {
-  const g = await orderGate(field(form, "id"), { lab: true });
-  if (!g.ok) return g;
-  const { order, user, full } = g;
-  if (order.status === "cancelled") return no("La orden está cancelada.");
-  if (specMissing(order.has_spec)) return no("Falta la ficha técnica de la orden: súbela antes de registrar entregas.");
+export async function registerDeliveries(_prev: ProductionState, form: FormData): Promise<ProductionState> {
+  const ids = [...new Set(form.getAll("order_id").map(String))].slice(0, 40);
+  const anchor = await orderGate(field(form, "id"), { lab: true });
+  if (!anchor.ok) return anchor;
+  const { user, full } = anchor;
   const points = await listPoints();
-  const dests = await orderDestinations(order, points);
-  const open = photosIn(form, "open").slice(0, 1), sealed = photosIn(form, "sealed").slice(0, 1), photos = photosIn(form);
-  const c = cleanDelivery(
-    {
-      qty: field(form, "qty"), courtesy_qty: field(form, "courtesy_qty"), lot: field(form, "lot"), boxes: field(form, "boxes"), expires_on: field(form, "expires_on"),
-      dest_point_id: field(form, "dest_point_id"), dispatched_at: field(form, "dispatched_at"), eta: field(form, "eta"), note: field(form, "note"), open: open.length, sealed: sealed.length, photos: photos.length,
-    },
-    { pending: order.progress.pending, dests, today: todayIn() },
-  );
+  const mine = new Set([anchor.order.id, ...(anchor.order.group_id ? sameOrder(await listOrders(), anchor.order).map((o) => o.id) : [])]);
+  const extra = new Set((await owedElsewhere(anchor.order)).map((o) => o.id));
+  const orders: { order: FullOrder; ctx: Parameters<typeof cleanDeliveries>[1]["orders"][number] }[] = [];
+  const lines: Record<string, DeliveryInput> = {};
+  for (const id of new Set([...mine, ...ids.filter((x) => extra.has(x))])) {
+    const g = id === anchor.order.id ? anchor : await orderGate(id, { lab: true });
+    if (!g.ok) return g;
+    if (g.order.status === "cancelled" || g.order.progress.pending <= 0) continue;
+    if (specMissing(g.order.has_spec)) return no("Falta la ficha técnica de la orden: súbela antes de registrar entregas.");
+    const plan = deliveryPlan(g.order, await orderDestinations(g.order, points));
+    orders.push({ order: g.order, ctx: { id, product: g.order.product, requested_at: g.order.requested_at, plan, extra: !mine.has(id) } });
+    if (ids.includes(id)) {
+      lines[id] = {
+        hub: field(form, `hub_${id}`), through: field(form, `through_${id}`), direct: field(form, `direct_${id}`), courtesy: field(form, `courtesy_${id}`),
+        lot: field(form, `lot_${id}`), boxes: field(form, `boxes_${id}`), direct_boxes: field(form, `direct_boxes_${id}`), expires: field(form, `expires_${id}`),
+      };
+    }
+  }
+  if (!orders.length) return no("Ya no falta nada por entregar de esta orden.");
+  const open = photosIn(form, "open"), sealed = photosIn(form, "sealed"), photos = photosIn(form);
+  const c = cleanDeliveries({
+    lines, dispatched_at: field(form, "dispatched_at"), direct_at: field(form, "direct_at"), eta: field(form, "eta"), note: field(form, "note"), reason: field(form, "reason"),
+    open: open.length, sealed: sealed.length, photos: photos.length,
+  }, { orders: orders.map((o) => o.ctx), today: todayIn() });
   if (!c.ok) return no(c.msg);
-  if (c.row.dispatched_at < order.requested_at) return no("La fecha de salida no puede ser antes de la solicitud de la orden.");
+  if (c.rows.some((r) => r.dest.direct) && orders.some((o) => !o.order.lab_point_id)) return no("La orden no tiene laboratorio asignado: avísale a Miranova.");
+  // las fotos se subieron a la carpeta de la orden desde la que se abrió la página
   const files: { kind: LabDocKind; path: string; name: string; contentType: string; size: number }[] = [];
   for (const [kind, list] of [["box_open", open], ["box_sealed", sealed], ["boxes", photos]] as const) {
     for (const p of list) {
-      const file = await checkFile(p.path, order.id, true);
+      const file = await checkFile(p.path, anchor.order.id, true);
       if (!file.ok) return file;
       files.push({ kind, ...p, contentType: file.contentType, size: file.size });
     }
   }
 
-  const number = order.deliveries.reduce((m, d) => Math.max(m, d.number), 0) + 1;
-  const { data, error } = await db().from("lab_deliveries").insert({ ...c.row, purchase_id: order.id, number, created_by: user.id, created_at: new Date().toISOString() }).select("id").single();
+  const orderOf = new Map(orders.map((o) => [o.order.id, o.order]));
+  const last = new Map(orders.map((o) => [o.order.id, o.order.deliveries.reduce((m, d) => Math.max(m, d.number), 0)]));
+  const now = new Date().toISOString();
+  const numbered = c.rows.map((r) => {
+    const number = last.get(r.order.id)! + 1;
+    last.set(r.order.id, number);
+    return { ...r, number, order: orderOf.get(r.order.id)! };
+  });
+  const { data, error } = await db().from("lab_deliveries").insert(numbered.map((r) => ({ ...r.row, purchase_id: r.order.id, number: r.number, created_by: user.id, created_at: now }))).select("id, purchase_id, number");
   if (error || !data) return no(/duplicate|unique/i.test(error?.message ?? "") ? "Alguien más registró una entrega al mismo tiempo. Recarga e inténtalo de nuevo." : `No se pudo guardar: ${error?.message ?? "sin respuesta"}`);
-  const deliveryId = (data as { id: string }).id;
-  const undo = async () => { await db().from("lab_deliveries").delete().eq("id", deliveryId); };
-  const docError = (await Promise.all((["box_open", "box_sealed", "boxes"] as const).map((kind) => saveDocs(order.id, deliveryId, kind, files.filter((f) => f.kind === kind), user.id)))).find(Boolean);
-  if (docError) {
-    await undo();
-    return no(`No se pudieron guardar las fotos: ${docError.message}`);
+  const saved = data as { id: string; purchase_id: string; number: number }[];
+  const rows = numbered.map((r) => ({ ...r, id: saved.find((x) => x.purchase_id === r.order.id && Number(x.number) === r.number)!.id }));
+  const all = rows.map((r) => r.id);
+  const undo = async () => {
+    await db().from("lab_documents").delete().in("delivery_id", all);
+    await db().from("lab_deliveries").delete().in("id", all);
+  };
+  for (const r of rows) {
+    for (const kind of ["box_open", "box_sealed", "boxes"] as const) {
+      const docError = await saveDocs(r.order.id, r.id, kind, files.filter((f) => f.kind === kind), user.id);
+      if (docError) {
+        await undo();
+        return no(`No se pudieron guardar las fotos: ${docError.message}`);
+      }
+    }
   }
 
-  const label = `${order.code ?? order.product} · entrega ${number}`;
-  if (c.dest.direct) {
-    if (!order.lab_point_id) {
-      await undo();
-      return no("La orden no tiene laboratorio asignado: avísale a Miranova.");
-    }
+  const direct = rows.filter((r) => r.dest.direct);
+  if (direct.length) {
+    const first = direct[0], boxes = direct.reduce((s, r) => s + r.row.boxes, 0);
+    const label = direct.map((r) => `${r.order.code ?? r.order.product} · entrega ${r.number}`).join(", ").slice(0, 80);
     const t = await insertTransferRow({
-      origin_id: order.lab_point_id, dest_country: c.dest.country, carrier: RAULITO, reference: label, status: "transit", shipped_at: c.row.dispatched_at, eta: c.row.eta,
-      notes: `Entrega directa del laboratorio · lote ${c.row.lot} · ${n(c.row.boxes)} ${c.row.boxes === 1 ? "caja" : "cajas"}`,
+      origin_id: anchor.order.lab_point_id, dest_country: first.dest.country, carrier: RAULITO, reference: label, status: "transit", shipped_at: first.row.dispatched_at, eta: first.row.eta,
+      notes: `Entrega directa del laboratorio · ${[...new Set(direct.map((r) => `lote ${r.row.lot}`))].join(", ")} · ${n(boxes)} ${boxes === 1 ? "caja" : "cajas"}`,
     }, user.id);
     if ("error" in t) {
       await undo();
-      return no(`No se pudo crear el traslado a ${c.dest.name}: ${t.error.message}`);
+      return no(`No se pudo crear el traslado a ${first.dest.name}: ${t.error.message}`);
     }
-    const now = new Date().toISOString();
-    const line = { transfer_id: t.id, dest_id: c.dest.point_id, kind: "maquila", sku: null, account_id: null, product_external_id: null, image_url: null, created_at: now };
-    const lines = [{ ...line, name: order.product, qty: c.row.qty, courtesy_qty: 0, source: `lab:${order.id}:${c.dest.account}`, position: 0 }];
-    // la cortesía va en su propia línea: la bodega la cuenta aparte y no se descuenta de lo repartido
-    if (c.row.courtesy_qty) lines.push({ ...line, name: `${order.product} (cortesía)`, qty: c.row.courtesy_qty, courtesy_qty: c.row.courtesy_qty, source: null as never, position: 1 });
-    const items = await db().from("transfer_items").insert(lines);
-    if (items.error) {
+    const base = { transfer_id: t.id, kind: "maquila", sku: null, account_id: null, product_external_id: null, image_url: null, created_at: now };
+    const items = direct.flatMap((r) => [
+      { ...base, dest_id: r.dest.point_id, name: r.order.product, qty: r.row.qty, courtesy_qty: 0, source: `lab:${r.order.id}:${r.dest.account}` as string | null },
+      // la cortesía va en su propia línea: no se descuenta de lo repartido
+      ...(r.row.courtesy_qty ? [{ ...base, dest_id: r.dest.point_id, name: `${r.order.product} (cortesía)`, qty: r.row.courtesy_qty, courtesy_qty: r.row.courtesy_qty, source: giftSource(r.order.id) }] : []),
+    ]).map((x, position) => ({ ...x, position }));
+    const ins = await db().from("transfer_items").insert(items);
+    if (ins.error) {
       await db().from("transfers").delete().eq("id", t.id);
       await undo();
-      return no(`No se pudo crear el traslado a ${c.dest.name}: ${items.error.message}`);
+      return no(`No se pudo crear el traslado a ${first.dest.name}: ${ins.error.message}`);
     }
     await db().from("transfer_costs").insert({
-      transfer_id: t.id, label: `Flete ${RAULITO} (Q${RAULITO_GTQ_PER_UNIT} por unidad)`, amount: raulitoCost(c.row), currency: "GTQ", document_id: null, created_by: user.id, created_at: now,
+      transfer_id: t.id, label: `Flete ${RAULITO} (Q${RAULITO_GTQ_PER_UNIT} por unidad)`, amount: direct.reduce((s, r) => s + raulitoCost(r.row), 0), currency: "GTQ", document_id: null, created_by: user.id, created_at: now,
     });
-    await db().from("transfer_events").insert({ transfer_id: t.id, by_user: user.id, at: now, note: `Traslado directo del laboratorio (${label}): lote ${c.row.lot}, ${n(c.row.boxes)} cajas. ${sailText(c.row.dispatched_at, todayIn())}; llegada estimada ${dayLabel(c.row.eta)}` });
-    await db().from("lab_deliveries").update({ transfer_id: t.id }).eq("id", deliveryId);
+    await db().from("transfer_events").insert({ transfer_id: t.id, by_user: user.id, at: now, note: `Traslado directo del laboratorio (${label}): ${n(boxes)} cajas. ${sailText(first.row.dispatched_at, todayIn())}; llegada estimada ${dayLabel(first.row.eta)}` });
+    await db().from("lab_deliveries").update({ transfer_id: t.id }).in("id", direct.map((r) => r.id));
     revalidatePath(`/imports/transfers/${t.id}`);
     revalidatePath("/profit/costs");
   }
 
-  await logEvent(order.id, user.id,
-    `Entrega ${number}: ${n(c.row.qty)} u.${c.row.courtesy_qty ? ` + ${n(c.row.courtesy_qty)} de cortesía` : ""} · lote ${c.row.lot} · ${n(c.row.boxes)} ${c.row.boxes === 1 ? "caja" : "cajas"} → ${c.dest.name}${c.dest.direct ? ` (directo con ${RAULITO})` : ""}`);
-  // si entrega sin haberla confirmado, con eso queda confirmada
-  await confirmLines(order, user.id, "Orden confirmada con su primera entrega");
-  await syncStatus(order.id);
-  refresh(order.id);
-  // el laboratorio va al rótulo de las cajas de esa entrega
-  if (!full) redirect(`/produccion/${order.id}/rotulo?e=${deliveryId}`);
-  return { ok: true, msg: `Entrega ${number} registrada.` };
+  for (const r of rows) {
+    await logEvent(r.order.id, user.id,
+      `Entrega ${r.number}: ${n(r.row.qty)} u.${r.row.courtesy_qty ? ` + ${n(r.row.courtesy_qty)} de cortesía` : ""} · lote ${r.row.lot} · ${n(r.row.boxes)} ${r.row.boxes === 1 ? "caja" : "cajas"} → ${r.dest.name}${r.dest.direct ? ` (directo con ${RAULITO})` : ""}${r.row.partial_reason ? ` · incompleta: ${r.row.partial_reason}` : ""}`);
+  }
+  for (const id of new Set(rows.map((r) => r.order.id))) {
+    // si entrega sin haberla confirmado, con eso queda confirmada
+    await confirmLines(orderOf.get(id)!, user.id, "Orden confirmada con su primera entrega");
+    await syncStatus(id);
+    refresh(id);
+  }
+  // el laboratorio va a los rótulos de las cajas de esa entrega
+  if (!full) redirect(`/produccion/${anchor.order.id}/rotulo?e=${all.join(",")}`);
+  return { ok: true, msg: "Entrega registrada." };
 }
 
 /**
  * Quita una entrega que todavía no se recibe (se registró por error). El laboratorio, las que van a la bodega
- * de Guatemala; Compras, también las directas, y con ella se cancela su traslado.
+ * de Guatemala; Compras, también las directas: sale de su traslado y, si no llevaba nada más, el traslado se cancela.
  */
 export async function removeDelivery(_prev: ProductionState, form: FormData): Promise<ProductionState> {
   const g = await orderGate(field(form, "id"), { lab: true });
@@ -354,27 +394,85 @@ export async function removeDelivery(_prev: ProductionState, form: FormData): Pr
     if (!full) return no("Esa entrega ya va en camino con su traslado: pídele a Miranova que la quite.");
     const { data: arrivals } = await db().from("transfer_arrivals").select("dest_id").eq("transfer_id", d.transfer_id).limit(1);
     if ((arrivals ?? []).length) return no("Su traslado ya tiene una llegada registrada: no se puede quitar.");
-    await db().from("transfers").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("id", d.transfer_id);
-    await db().from("transfer_events").insert({ transfer_id: d.transfer_id, by_user: user.id, at: new Date().toISOString(), note: "Traslado cancelado: se quitó la entrega del laboratorio" });
+    const { data: found } = await db().from("transfer_items").select("id, name, qty, source").eq("transfer_id", d.transfer_id);
+    const items = (found ?? []) as { id: string; name: string; qty: number; source: string | null }[];
+    const { product, gift } = directLines(items, order);
+    const its = [...product, ...gift];
+    const rest = items.filter((i) => !its.includes(i));
+    const now = new Date().toISOString();
+    if (rest.length) {
+      await db().from("transfer_items").delete().in("id", its.map((i) => i.id));
+      await db().from("transfer_costs").update({ amount: rest.reduce((s, i) => s + Number(i.qty), 0) * RAULITO_GTQ_PER_UNIT }).eq("transfer_id", d.transfer_id).like("label", `Flete ${RAULITO}%`);
+      await db().from("transfer_events").insert({ transfer_id: d.transfer_id, by_user: user.id, at: now, note: `Se quitó ${order.product}: se borró esa entrega del laboratorio` });
+    } else {
+      await db().from("transfers").update({ status: "cancelled", updated_at: now }).eq("id", d.transfer_id);
+      await db().from("transfer_events").insert({ transfer_id: d.transfer_id, by_user: user.id, at: now, note: "Traslado cancelado: se quitó la entrega del laboratorio" });
+    }
     revalidatePath(`/imports/transfers/${d.transfer_id}`);
   }
   const { data: docs } = await db().from("lab_documents").select("storage_path").eq("delivery_id", d.id);
   const { error } = await db().from("lab_deliveries").delete().eq("id", d.id);
   if (error) return no(`No se pudo quitar: ${error.message}`);
   await db().from("lab_documents").delete().eq("delivery_id", d.id);
-  await removeTransferFiles(((docs ?? []) as { storage_path: string }[]).map((x) => x.storage_path)).catch(() => {});
+  // la misma foto puede ser de otro producto que salió en la misma entrega
+  const paths = ((docs ?? []) as { storage_path: string }[]).map((x) => x.storage_path);
+  const { data: used } = paths.length ? await db().from("lab_documents").select("storage_path").in("storage_path", paths) : { data: [] };
+  const still = new Set(((used ?? []) as { storage_path: string }[]).map((x) => x.storage_path));
+  await removeTransferFiles(paths.filter((x) => !still.has(x))).catch(() => {});
   await logEvent(order.id, user.id, `Se quitó la entrega ${d.number} (${n(d.qty)} u., lote ${d.lot})`);
   await syncStatus(order.id);
   refresh(order.id);
   return { ok: true, msg: `Entrega ${d.number} quitada.` };
 }
 
+/**
+ * Qué se hace con lo que faltó o llegó dañado de una entrega: reponerlo ya, en la siguiente orden, o no cobrarlo ni
+ * producirlo. Lo decide Miranova según la urgencia; el laboratorio lo ve en su orden. Se puede cambiar.
+ */
+export async function decideReplacement(_prev: ProductionState, form: FormData): Promise<ProductionState> {
+  const g = await orderGate(field(form, "id"));
+  if (!g.ok) return g;
+  const { order, user } = g;
+  const mode = field(form, "mode");
+  if (!isReplaceMode(mode)) return no("Elige qué se hace con lo que faltó o llegó dañado.");
+  const d = order.deliveries.find((x) => x.id === field(form, "delivery_id"));
+  if (!d) return no("Esa entrega ya no existe.");
+  const units = deliveryDiff(d);
+  if (!units) return no("De esa entrega no falta nada por reponer.");
+  const { error } = await db().from("lab_deliveries").update({ replace_mode: mode, replace_by: user.id, replace_at: new Date().toISOString() }).eq("id", d.id);
+  if (error) return no(`No se pudo guardar: ${error.message}`);
+  await logEvent(order.id, user.id, `Entrega ${d.number}: ${n(units)} u. que faltaron o llegaron dañadas: ${replaceMode(mode)!.say}`);
+  await syncStatus(order.id);
+  refresh(order.id);
+  return { ok: true, msg: mode === "now" ? "El laboratorio lo ve como urgente." : mode === "next" ? "El laboratorio lo ve para su siguiente orden." : "Esas unidades ya no se cobran ni se producen." };
+}
+
 // ─── Recepción en la bodega de Guatemala ───
 
 /**
- * Lo que contó la bodega al recibir una o varias entregas a la vez: de cada una, cuántas llegaron, la cortesía y las
- * dañadas; la fecha, las fotos y el comentario son los mismos para todas. Lo que cuenta la bodega es lo que vale: lo que
- * falte o llegue dañado queda por reponer en la siguiente entrega del laboratorio. Sirve también para corregir una,
+ * La bodega avisa que ya le llegó lo de una orden, antes de contarlo: desde ahí corre su tiempo. Lo que llega después
+ * de las 3 pm se cuenta al día siguiente.
+ */
+export async function markLanded(_prev: ProductionState, form: FormData): Promise<ProductionState> {
+  const ids = [...new Set(form.getAll("delivery_id").map(String))].slice(0, 40);
+  if (!ids.length) return no("Marca lo que llegó.");
+  const now = new Date().toISOString();
+  for (const id of ids) {
+    const g = await deliveryGate(id);
+    if (!g.ok) return g;
+    if (g.delivery.reception || g.delivery.landed_at) continue;
+    const { error } = await db().from("lab_deliveries").update({ landed_at: now, late_arrival: afterCutoff(now) }).eq("id", id);
+    if (error) return no(`No se pudo guardar: ${error.message}`);
+    await logEvent(g.order.id, g.user.id, `${g.user.name} avisó que ya llegó la entrega ${g.delivery.number}: falta contarla`);
+    refresh(g.order.id);
+  }
+  return { ok: true, msg: afterCutoff(now) ? "Anotado. Llegó después de las 3 pm: se cuenta mañana." : "Anotado. Se cuenta hoy mismo." };
+}
+
+/**
+ * Lo que contó la bodega al recibir una o varias entregas a la vez: de cada una, cuántas llegaron en total y cuántas
+ * dañadas; cuándo llegó, cuándo se contó, las fotos y el comentario son los mismos para todas. Lo que cuenta la bodega es
+ * lo que vale: de lo que falte o llegue dañado, Miranova decide si se repone. Sirve también para corregir una,
  * hasta que ese inventario entre a Drop. O se guardan todas o ninguna.
  */
 export async function saveLabReceptions(_prev: ProductionState, form: FormData): Promise<ProductionState> {
@@ -399,8 +497,8 @@ export async function saveLabReceptions(_prev: ProductionState, form: FormData):
     const existing = docsOf(order, "evidence", d.id).length;
     if (existing + photos.length > MAX_LAB_PHOTOS) return no(`Máximo ${MAX_LAB_PHOTOS} fotos por recepción.`);
     const c = cleanLabReception(
-      { received: field(form, `received_${d.id}`), damaged: field(form, `damaged_${d.id}`), courtesy: field(form, `courtesy_${d.id}`), arrived_at: field(form, "arrived_at"), note: field(form, "note"), photos: existing + photos.length },
-      { from: arrivalFloor(d), today },
+      { received: field(form, `received_${d.id}`), damaged: field(form, `damaged_${d.id}`), arrived_at: field(form, "arrived_at"), counted_on: field(form, "counted_on"), late: field(form, "late") === "1", note: field(form, "note"), photos: existing + photos.length },
+      { from: arrivalFloor(d, order.requested_at), today, delivery: d },
     );
     if (!c.ok) return no(found.length > 1 ? `${order.product}: ${c.msg}` : c.msg);
     rows.push({ ...g, row: c.row });
@@ -421,8 +519,8 @@ export async function saveLabReceptions(_prev: ProductionState, form: FormData):
       ...(row.received_at! < d.dispatched_at ? { dispatched_at: row.received_at } : {}),
     }).eq("id", d.id);
     if (error) return no(`No se pudo guardar ${order.product}: ${error.message}`);
-    const counted = receptionText({ qty: d.qty, reception: { arrived_at: row.received_at!, received: row.received_qty!, damaged: row.damaged_qty, courtesy: row.courtesy_received } });
-    await logEvent(order.id, user.id, `${user.name} ${correction ? "corrigió el conteo de" : "recibió"} la entrega ${d.number} el ${dayLabel(row.received_at)}: ${counted}`);
+    const counted = countText({ ...d, reception: { arrived_at: row.received_at!, received: row.received_qty!, damaged: row.damaged_qty, courtesy: row.courtesy_received } });
+    await logEvent(order.id, user.id, `${user.name} ${correction ? "corrigió el conteo de" : "contó"} la entrega ${d.number}, que llegó el ${dayLabel(row.received_at)}${row.counted_on !== row.received_at ? ` y se contó el ${dayLabel(row.counted_on)}` : ""}: ${counted}`);
   }
   for (const id of new Set(rows.map((r) => r.order.id))) {
     await syncStatus(id);
