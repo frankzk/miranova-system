@@ -83,14 +83,15 @@ export function greetingName(name: string | null | undefined): string | null {
 
 const countryName = (code: string) => countryByCode(code)?.name ?? code;
 
-function orderLines(list: ProblemOrder[], multiStore: boolean): string[] {
+/** Pedidos por tienda, siempre con su país: el mismo dueño suele vender en varios y comparte el grupo. */
+function orderLines(list: ProblemOrder[]): string[] {
   const out: string[] = [];
   let store = "";
   for (const o of list) {
     const k = storeKey(o);
-    if (multiStore && k !== store) {
+    if (k !== store) {
       store = k;
-      out.push(`*${o.store_name}* (${countryName(o.country)})`);
+      out.push(`📍 *${countryName(o.country)}* · ${o.store_name}`);
     }
     out.push(`📦 Pedido: ${o.external_id}`, `📄 Guía: ${o.tracking_number || "sin guía"}`, "");
   }
@@ -100,15 +101,14 @@ function orderLines(list: ProblemOrder[], multiStore: boolean): string[] {
 /** Texto del aviso, con la plantilla del equipo. */
 export function noticeMessage(g: { owner_name: string | null; stores: NoticeStore[]; fresh: ProblemOrder[]; reminders: ProblemOrder[] }): string {
   const name = greetingName(g.owner_name);
-  const multi = new Set(g.stores.map(storeKey)).size > 1;
   const lines = [`¡Hola${name ? `, ${name}` : ""}! Buen día, ¿cómo estás? 😊`];
   if (g.fresh.length) {
     lines.push(`Te compartimos tus pedidos que presentan *Problemas en gestión* para que puedas revisarlos y avanzar con su despacho. 📦`, "");
-    lines.push(...orderLines(g.fresh, multi));
-    if (g.reminders.length) lines.push(`⏰ Y estos siguen con *Problemas en gestión* desde el último aviso:`, "", ...orderLines(g.reminders, multi));
+    lines.push(...orderLines(g.fresh));
+    if (g.reminders.length) lines.push(`⏰ Y estos siguen con *Problemas en gestión* desde el último aviso:`, "", ...orderLines(g.reminders));
   } else {
     lines.push(`Te recordamos estos pedidos que siguen con *Problemas en gestión*, para que puedas revisarlos y avanzar con su despacho. 📦`, "");
-    lines.push(...orderLines(g.reminders, multi));
+    lines.push(...orderLines(g.reminders));
   }
   lines.push("¡Cualquier cosa, estamos aquí para apoyarte! 💙");
   return lines.join("\n");

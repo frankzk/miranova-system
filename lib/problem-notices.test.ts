@@ -51,6 +51,9 @@ test("primer aviso: lo de los últimos 3 días, agrupado por grupo de WhatsApp",
   assert.equal(g.reminders.length, 0);
   assert.equal(g.web_url, "https://web.whatsapp.com/accept?code=AbCdEfGhIjKlMnOpQrSt12");
   assert.ok(g.message.startsWith("¡Hola, Diego! Buen día, ¿cómo estás? 😊\nTe compartimos tus pedidos que presentan *Problemas en gestión*"));
+  // con una sola tienda también va el país, una vez
+  assert.equal(g.message.split("📍 *Honduras* · Tienda Diego\n📦 Pedido: ").length, 2);
+  assert.equal(g.message.split("📍").length, 2);
   assert.ok(g.message.includes("📦 Pedido: 1793025178296\n📄 Guía: FD44283576\n\n📦 Pedido: 1793025184202\n📄 Guía: FD44283594"));
   assert.ok(g.message.endsWith("¡Cualquier cosa, estamos aquí para apoyarte! 💙"));
   // la tienda sin grupo queda aparte
@@ -80,7 +83,7 @@ test("después: nuevos desde 3 días antes del primer aviso, recordatorios cada 
   const g = r.groups[0];
   assert.deepEqual(g.fresh.map((o) => o.id).sort(), ["nuevo-sin-avisar", "volvio"]);
   assert.deepEqual(g.reminders.map((o) => o.id), ["avisado-hace-3"]);
-  assert.ok(g.message.includes("⏰ Y estos siguen con *Problemas en gestión* desde el último aviso:"));
+  assert.ok(g.message.includes("⏰ Y estos siguen con *Problemas en gestión* desde el último aviso:\n\n📍 *Honduras* · Tienda Diego\n📦"));
 });
 
 test("solo recordatorios y un dueño con tiendas en dos países: un mensaje con cada tienda", () => {
@@ -93,8 +96,8 @@ test("solo recordatorios y un dueño con tiendas en dos países: un mensaje con 
   const msg = r.groups[0].message;
   assert.equal(r.groups[0].title, "Tienda Diego · Diego SV");
   assert.ok(msg.includes("Te recordamos estos pedidos que siguen con *Problemas en gestión*"));
-  assert.ok(msg.includes("*Tienda Diego* (Honduras)\n📦 Pedido: 1793025184202"));
-  assert.ok(msg.includes("*Diego SV* (El Salvador)\n📦 Pedido: 555\n📄 Guía: sin guía"));
+  assert.ok(msg.includes("📍 *Honduras* · Tienda Diego\n📦 Pedido: 1793025184202"));
+  assert.ok(msg.includes("📍 *El Salvador* · Diego SV\n📦 Pedido: 555\n📄 Guía: sin guía"));
 });
 
 test("nada que avisar", () => {
