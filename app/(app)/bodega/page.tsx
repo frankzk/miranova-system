@@ -10,7 +10,7 @@ import { countryByCode } from "@/lib/countries";
 import { fmtInt, todayIn } from "@/lib/format";
 import { orderBase } from "@/lib/lab-purchases";
 import { orderLook, productLook } from "@/lib/product-look";
-import { canCountDelivery, handCount, handSent, hubOwed, hubPoint, replaceMode, type HandCount } from "@/lib/production";
+import { canCountDelivery, handCount, handSent, hubOwed, hubPoint, passing, replaceMode, type HandCount } from "@/lib/production";
 import { incompleteOrder, listHubDeliveries, listOrders, orderKey, type HubDelivery, type Order } from "@/lib/production-data";
 import { countLight, localDay } from "@/lib/schedule";
 import { norm } from "@/lib/store-requests";
@@ -182,7 +182,7 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
               {recibir.lab.map((g) => {
                 const { order, delivery: d } = g[0];
                 const days = [...new Set(g.map((x) => x.delivery.dispatched_at))].sort();
-                const light = lights.get(d.id) ?? null, through = g.reduce((s, x) => s + (x.delivery.through_qty ?? 0), 0);
+                const light = lights.get(d.id) ?? null, through = g.reduce((s, x) => s + passing(x.delivery), 0);
                 const landed = g.every((x) => x.delivery.landed_at) ? localDay(d.landed_at!) : null, reason = g.find((x) => x.delivery.partial_reason)?.delivery.partial_reason;
                 return (
                   <li key={d.id} className="bd-card" data-late={(light && !light.ok) || undefined}>

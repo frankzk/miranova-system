@@ -85,6 +85,8 @@ export type LabDelivery = {
   stocked_by: string | null;
   /** De `qty`, las que siguen a otro país sin contarse en la bodega de Guatemala. */
   through_qty?: number;
+  /** De la cortesía, la que sigue a El Salvador sin contarse en Guatemala. */
+  through_courtesy?: number;
   /** Por qué el laboratorio entregó menos de lo pedido. */
   partial_reason?: string | null;
   /** Cuándo avisó la bodega que ya le llegó, y si fue después de las 3 pm. */
@@ -122,12 +124,15 @@ export const deliveryDiff = (d: Pick<DeliveryView, "qty" | "reception">) => { co
  * otro país, que no se cuenta aquí. `replace`: dañadas más faltantes.
  */
 export type HandCount = { sent: number; through: number; received: number; damaged: number; missing: number; extra: number; good: number; replace: number };
-export const handSent = (d: Pick<DeliveryView, "qty" | "courtesy_qty" | "through_qty">) => d.qty - (d.through_qty ?? 0) + d.courtesy_qty;
-export function handCount(d: Pick<DeliveryView, "qty" | "courtesy_qty" | "through_qty" | "reception">): HandCount | null {
+type Sent = Pick<DeliveryView, "qty" | "courtesy_qty" | "through_qty" | "through_courtesy">;
+/** Lo que pasa a otro país sin contarse aquí: lo pedido y su cortesía. */
+export const passing = (d: Pick<Sent, "through_qty" | "through_courtesy">) => (d.through_qty ?? 0) + (d.through_courtesy ?? 0);
+export const handSent = (d: Sent) => d.qty + d.courtesy_qty - passing(d);
+export function handCount(d: Sent & Pick<DeliveryView, "reception">): HandCount | null {
   const r = d.reception;
   if (!r) return null;
-  const sent = handSent(d), through = d.through_qty ?? 0;
-  const received = Math.max(0, r.received - through) + r.courtesy;
+  const sent = handSent(d), through = passing(d);
+  const received = Math.max(0, r.received - (d.through_qty ?? 0)) + Math.max(0, r.courtesy - (d.through_courtesy ?? 0));
   const missing = Math.max(0, sent - received);
   return { sent, through, received, damaged: r.damaged, missing, extra: Math.max(0, received - sent), good: Math.max(0, received - r.damaged), replace: missing + r.damaged };
 }
@@ -136,9 +141,10 @@ export function handCount(d: Pick<DeliveryView, "qty" | "courtesy_qty" | "throug
  * El total que contó la bodega, separado en lo pedido y la cortesía: la cortesía se da por completa y lo que falte se
  * le descuenta a lo pedido, que es lo que el laboratorio repone.
  */
-export function splitCount(received: number, damaged: number, d: Pick<DeliveryView, "qty" | "courtesy_qty" | "through_qty">): { received_qty: number; courtesy_received: number } {
-  const ordered = Math.min(received, Math.max(received - d.courtesy_qty, damaged));
-  return { received_qty: ordered + (d.through_qty ?? 0), courtesy_received: received - ordered };
+export function splitCount(received: number, damaged: number, d: Sent): { received_qty: number; courtesy_received: number } {
+  const past = d.through_courtesy ?? 0;
+  const ordered = Math.min(received, Math.max(received - (d.courtesy_qty - past), damaged));
+  return { received_qty: ordered + (d.through_qty ?? 0), courtesy_received: received - ordered + past };
 }
 
 export type OrderProgress = {
@@ -265,25 +271,43 @@ export function countryAllocation(distribution: Distribution): { country: string
 // ─── Cortesía ───
 
 /**
- * A quién le toca la cortesía: toda al destino con más unidades solicitadas; si varios empatan en el primer
- * lugar, por partes iguales entre ellos (la unidad que no se puede partir va al primero en el orden del
- * reparto). Sin reparto todavía, no se asigna.
+ * A qué país le toca la cortesía: toda al que más unidades pidió; si varios empatan en el primer lugar, por partes
+ * iguales entre ellos (la unidad que no se puede partir va al primero en el orden del reparto). Sin reparto todavía, no
+ * se asigna.
  */
-export function courtesySplit(distribution: Distribution, courtesy: number): Distribution {
+export function courtesyByCountry(countries: readonly { country: string; qty: number }[], courtesy: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!(courtesy > 0) || !countries.length) return out;
+  const top = Math.max(...countries.map((x) => x.qty)), winners = countries.filter((x) => x.qty === top);
+  const each = Math.floor(courtesy / winners.length), left = courtesy - each * winners.length;
+  for (const [i, w] of winners.entries()) if (each + (i < left ? 1 : 0) > 0) out[w.country] = each + (i < left ? 1 : 0);
+  return out;
+}
+
+/** Lo de cada país, a la cuenta de ese país que más unidades pidió. */
+function toAccounts(distribution: Distribution, byCountry: Readonly<Record<string, number>>): Distribution {
   const out: Distribution = {};
-  if (!(courtesy > 0)) return out;
-  const parts = LAB_DESTINATIONS.map((d) => ({ id: d.id, qty: distribution[d.id] ?? 0 })).filter((x) => x.qty > 0);
-  if (!parts.length) return out;
-  const top = Math.max(...parts.map((x) => x.qty));
-  const winners = parts.filter((x) => x.qty === top);
-  const each = Math.floor(courtesy / winners.length);
-  let left = courtesy - each * winners.length;
-  for (const w of winners) {
-    const n = each + (left > 0 ? 1 : 0);
-    if (left > 0) left--;
-    if (n > 0) out[w.id] = n;
+  for (const [country, qty] of Object.entries(byCountry)) {
+    const mine = LAB_DESTINATIONS.filter((d) => accountCountry(d.id) === country && (distribution[d.id] ?? 0) > 0).sort((a, b) => distribution[b.id]! - distribution[a.id]!);
+    if (mine[0] && qty > 0) out[mine[0].id] = qty;
   }
   return out;
+}
+
+/** La cortesía repartida por cuenta (courtesyByCountry). */
+export const courtesySplit = (distribution: Distribution, courtesy: number): Distribution => toAccounts(distribution, courtesyByCountry(countryAllocation(distribution), courtesy));
+
+/**
+ * La cortesía de una entrega, separada como viaja: `direct` va a Honduras con Raulito y `hub` llega a la bodega de
+ * Guatemala; de esa, `through` sigue a El Salvador sin contarse. Si algo no va en esta entrega, su cortesía se queda en
+ * Guatemala y sale después. Si todo va directo, la cortesía va con lo directo.
+ */
+export function deliveryGift(countries: readonly { country: string; qty: number }[], courtesy: number, going: { hub: number; through: number; direct: number }): { hub: number; through: number; direct: number } {
+  if (!(courtesy > 0)) return { hub: 0, through: 0, direct: 0 };
+  if (going.hub + going.through <= 0) return { hub: 0, through: 0, direct: courtesy };
+  const share = courtesyByCountry(countries, courtesy), of = (list: readonly string[]) => list.reduce((s, c) => s + (share[c] ?? 0), 0);
+  const direct = going.direct > 0 ? of(DIRECT_COUNTRIES) : 0;
+  return { hub: courtesy - direct, through: going.through > 0 ? of(UNCOUNTED_COUNTRIES) : 0, direct };
 }
 
 /** La cortesía de una entrega: lo que contó la bodega si ya la recibió; si no, lo que dijo el laboratorio. */
@@ -298,6 +322,26 @@ export const orderCourtesy = (deliveries: readonly Pick<DeliveryView, "courtesy_
  */
 export const hubCourtesy = (deliveries: readonly Pick<DeliveryView, "courtesy_qty" | "reception" | "transfer_id">[]) =>
   deliveries.filter((d) => !d.transfer_id).reduce((s, d) => s + deliveryCourtesy(d), 0);
+
+/** La cortesía que viajó directo a otro país. */
+export const directCourtesy = (deliveries: readonly Pick<DeliveryView, "courtesy_qty" | "transfer_id">[]) => deliveries.reduce((s, d) => s + (d.transfer_id ? d.courtesy_qty : 0), 0);
+
+/**
+ * A quién le toca la cortesía que está en la bodega de Guatemala: lo suyo de toda la cortesía de la orden, menos lo que
+ * Honduras ya recibió directo.
+ */
+export function hubGift(distribution: Distribution, hub: number, direct: number): Distribution {
+  const countries = countryAllocation(distribution), away = DIRECT_COUNTRIES[0];
+  const all = courtesyByCountry(countries, hub + direct), left = (all[away] ?? 0) - direct;
+  // si le llegó directo más de lo que le tocaba, lo de Guatemala es de los demás
+  return toAccounts(distribution, left >= 0 ? { ...all, [away]: left } : courtesyByCountry(countries.filter((c) => c.country !== away), hub));
+}
+
+/** La cortesía de la orden por cuenta, venga por Guatemala o directo. */
+export function orderGift(distribution: Distribution, deliveries: readonly Pick<DeliveryView, "courtesy_qty" | "reception" | "transfer_id">[]): Distribution {
+  const direct = directCourtesy(deliveries);
+  return withCourtesy(hubGift(distribution, hubCourtesy(deliveries), direct), toAccounts(distribution, { [DIRECT_COUNTRIES[0]]: direct }));
+}
 
 /** El reparto con la cortesía ya sumada a quien le toca. */
 export function withCourtesy(distribution: Distribution, split: Distribution): Distribution {
@@ -420,6 +464,8 @@ export type DeliveryPlan = {
   through: number;
   /** Directo a Honduras con Raulito. */
   direct: { dest: DeliveryDest; units: number } | null;
+  /** Lo pedido por país: con eso se reparte la cortesía. */
+  countries: { country: string; qty: number }[];
 };
 
 export function deliveryPlan(order: Pick<LabPurchase, "distribution"> & { progress: Pick<OrderProgress, "pending" | "replace_next">; deliveries: readonly Pick<DeliveryView, "transfer_id" | "through_qty">[] }, dests: readonly DeliveryDest[]): DeliveryPlan {
@@ -429,13 +475,13 @@ export function deliveryPlan(order: Pick<LabPurchase, "distribution"> & { progre
   const direct = dests.filter((d) => d.direct).sort((a, b) => (b.left ?? 0) - (a.left ?? 0))[0] ?? null;
   const straight = Math.min(pending, direct?.left ?? 0);
   const rest = pending - straight;
-  const passing = LAB_DESTINATIONS.reduce((s, d) => s + (UNCOUNTED_COUNTRIES.includes(accountCountry(d.id)) ? order.distribution[d.id] ?? 0 : 0), 0);
+  const toPass = LAB_DESTINATIONS.reduce((s, d) => s + (UNCOUNTED_COUNTRIES.includes(accountCountry(d.id)) ? order.distribution[d.id] ?? 0 : 0), 0);
   const passed = order.deliveries.reduce((s, d) => s + (d.transfer_id ? 0 : d.through_qty ?? 0), 0);
-  const through = hub ? Math.max(0, Math.min(rest, passing - passed)) : 0;
-  return { pending, expected: owedNow(order.progress), hub: hub && { dest: hub, units: rest - through }, through, direct: direct && { dest: direct, units: straight } };
+  const through = hub ? Math.max(0, Math.min(rest, toPass - passed)) : 0;
+  return { pending, expected: owedNow(order.progress), hub: hub && { dest: hub, units: rest - through }, through, direct: direct && { dest: direct, units: straight }, countries: countryAllocation(order.distribution) };
 }
 
-export type DeliveryFields = Pick<LabDelivery, "qty" | "courtesy_qty" | "lot" | "boxes" | "expires_on" | "dest_point_id" | "dispatched_at" | "eta" | "carrier" | "note"> & { through_qty: number; partial_reason: string | null };
+export type DeliveryFields = Pick<LabDelivery, "qty" | "courtesy_qty" | "lot" | "boxes" | "expires_on" | "dest_point_id" | "dispatched_at" | "eta" | "carrier" | "note"> & { through_qty: number; through_courtesy: number; partial_reason: string | null };
 /** Lo que escribe el laboratorio de cada producto: unidades por destino, cortesía, lote, cajas y vencimiento. */
 export type DeliveryInput = { hub?: string; through?: string; direct?: string; courtesy?: string; lot?: string; boxes?: string; direct_boxes?: string; expires?: string };
 export type DeliveryOrder = { id: string; product: string; requested_at: string; plan: DeliveryPlan; /** Lo que debe de otra orden: se puede mandar aquí, pero no hace falta para que esta quede completa. */ extra?: boolean };
@@ -486,11 +532,12 @@ export function cleanDeliveries(
     if (!lot) return bad(`Escribe el número de lote${of}.`);
     const expires_on = (l.expires ?? "").trim() || null;
     if (expires_on && !isDay(expires_on)) return bad(`Revisa la fecha de vencimiento${of}.`);
+    const gift = deliveryGift(o.plan.countries, courtesy ?? 0, { hub: hub ?? 0, through: through ?? 0, direct: away });
     const parts = [
-      ...(here ? [{ dest: o.plan.hub!.dest, qty: here, through_qty: through ?? 0, boxes: int(l.boxes), out: day(input.dispatched_at, ""), eta: null as string | null }] : []),
-      ...(away ? [{ dest: o.plan.direct!.dest, qty: away, through_qty: 0, boxes: int(l.direct_boxes), out: day(input.direct_at || input.dispatched_at, " a Honduras"), eta: (input.eta ?? "").trim() || null }] : []),
+      ...(here ? [{ dest: o.plan.hub!.dest, qty: here, through_qty: through ?? 0, courtesy_qty: gift.hub, through_courtesy: gift.through, boxes: int(l.boxes), out: day(input.dispatched_at, ""), eta: null as string | null }] : []),
+      ...(away ? [{ dest: o.plan.direct!.dest, qty: away, through_qty: 0, courtesy_qty: gift.direct, through_courtesy: 0, boxes: int(l.direct_boxes), out: day(input.direct_at || input.dispatched_at, " a Honduras"), eta: (input.eta ?? "").trim() || null }] : []),
     ];
-    for (const [i, x] of parts.entries()) {
+    for (const x of parts) {
       const to = parts.length > 1 ? ` para ${x.dest.direct ? "Honduras" : "la bodega de Guatemala"}` : "";
       if (x.boxes === "bad" || !x.boxes) return bad(`Escribe en cuántas cajas va lo${of || " que mandas"}${to}.`);
       if (x.boxes > 2000) return bad(`Revisa el número de cajas${of}.`);
@@ -502,8 +549,7 @@ export function cleanDeliveries(
         if (x.eta < x.out.day) return bad("La llegada estimada no puede ser antes de la salida.");
       }
       rows.push({ order: o, dest: x.dest, row: {
-        // la cortesía va una sola vez: a la bodega de Guatemala o, si todo va directo, con lo directo
-        qty: x.qty, through_qty: x.through_qty, courtesy_qty: i === 0 ? courtesy ?? 0 : 0, lot, boxes: x.boxes, expires_on, dest_point_id: x.dest.point_id,
+        qty: x.qty, through_qty: x.through_qty, courtesy_qty: x.courtesy_qty, through_courtesy: x.through_courtesy, lot, boxes: x.boxes, expires_on, dest_point_id: x.dest.point_id,
         dispatched_at: x.out.day, eta: x.eta, carrier: x.dest.direct ? RAULITO : null, note, partial_reason: null,
       } });
     }
@@ -529,7 +575,7 @@ export type ReceptionFields = Pick<LabDelivery, "received_at" | "received_qty" |
  */
 export function cleanLabReception(
   input: { received?: string; damaged?: string; arrived_at?: string; counted_on?: string; late?: boolean; note?: string; photos: number },
-  ctx: { from: string; today: string; delivery: Pick<DeliveryView, "qty" | "courtesy_qty" | "through_qty"> },
+  ctx: { from: string; today: string; delivery: Sent },
 ): { ok: true; row: ReceptionFields } | { ok: false; msg: string } {
   const nothing = handSent(ctx.delivery) === 0;
   const received = int(input.received) ?? (nothing ? 0 : null);
@@ -568,7 +614,7 @@ export function receptionText(d: Pick<DeliveryView, "qty" | "reception">): strin
 }
 
 /** Lo mismo para quien cuenta (sin decir de la cortesía): "520 de 550 u. · faltan 30 · 20 dañadas". */
-export function countText(d: Pick<DeliveryView, "qty" | "courtesy_qty" | "through_qty" | "reception">): string {
+export function countText(d: Sent & Pick<DeliveryView, "reception">): string {
   const c = handCount(d);
   if (!c) return "Sin contar";
   if (!c.sent) return `${n(c.through)} u. siguen a El Salvador, sin contar`;

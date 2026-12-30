@@ -1,7 +1,7 @@
 import "server-only";
 import { listLabPurchases } from "./lab-purchases-data";
 import type { Distribution } from "./lab-purchases";
-import { courtesySplit } from "./production";
+import { hubGift } from "./production";
 import type { IncomingLine } from "./product-surge";
 import { loadSupply } from "./request-supply-data";
 import { listRequests } from "./store-requests-data";
@@ -248,7 +248,7 @@ export async function listSettled(): Promise<Set<string>> {
 
 /**
  * La cortesía que llegó (o viene) a la bodega de Guatemala de cada orden, ya repartida por cuenta: al destino con
- * más unidades solicitadas, o por igual si empatan. La de una entrega directa a otro país se queda allá.
+ * más unidades solicitadas, o por igual si empatan. Lo que ya viajó directo a otro país se le descuenta a ese país.
  * `coming`: las órdenes con cortesía que la bodega todavía no cuenta.
  */
 export async function courtesyByOrder(labs: readonly { id: string; distribution: Distribution }[]): Promise<{ gift: Map<string, Distribution>; coming: Set<string> }> {
@@ -259,10 +259,13 @@ export async function courtesyByOrder(labs: readonly { id: string; distribution:
     if (missingTable(error) || error.code === "42703") return out;
     throw error;
   }
-  const total = new Map<string, number>();
+  const total = new Map<string, number>(), away = new Map<string, number>();
   type Row = { purchase_id: string; courtesy_qty: number | null; courtesy_received: number | null; received_at: string | null; received_qty: number | null; transfer_id: string | null };
   for (const d of (data ?? []) as Row[]) {
-    if (d.transfer_id) continue;
+    if (d.transfer_id) {
+      away.set(d.purchase_id, (away.get(d.purchase_id) ?? 0) + Number(d.courtesy_qty ?? 0));
+      continue;
+    }
     // lo que contó la bodega si ya la recibió; si no, lo que dijo el laboratorio
     const counted = !!d.received_at && d.received_qty !== null && d.received_qty !== undefined;
     const units = Number((counted ? d.courtesy_received : d.courtesy_qty) ?? 0);
@@ -271,7 +274,7 @@ export async function courtesyByOrder(labs: readonly { id: string; distribution:
   }
   for (const l of labs) {
     const units = total.get(l.id);
-    if (units) gift.set(l.id, courtesySplit(l.distribution, units));
+    if (units) gift.set(l.id, hubGift(l.distribution, units, away.get(l.id) ?? 0));
   }
   return out;
 }

@@ -628,7 +628,7 @@ export const labName = (name: string | null | undefined) => {
  * Lo que falta mandar a cada país: lo repartido en las solicitudes abiertas (por país) y en las compras de
  * Laboratorios (por cuenta, que tiene su bodega), menos lo que ya salió en traslados no cancelados con esa misma
  * clave, sin lo que se dio por enviado. Lo repartido a Guatemala ya está ahí: no cuenta. `courtesy`: por orden,
- * la cortesía que le toca a cada cuenta (lib/production.ts courtesySplit); se suma a lo repartido.
+ * la cortesía que le toca a cada cuenta (lib/production.ts hubGift); se suma a lo repartido.
  *
  * `supply`: los productos con «Cómo se atiende» decidido (lib/request-supply.ts). Lo que su orden produce para una
  * solicitud se envía por la solicitud y no otra vez por la orden, y no sale hasta que todo esté junto en Guatemala.

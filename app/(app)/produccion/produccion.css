@@ -157,6 +157,8 @@
 .ld-dests .field, .ld-data .field, .ld-leg .field, .ld-left .field { margin: 0; }
 .ld-dests .input { height: 46px; font-size: 18px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .ld-dests .hint, .ld-data .hint { display: block; margin-left: 0; }
+.ld-gift { margin: 0; padding: 9px 12px; border-radius: var(--r); background: var(--accent-soft); font-size: var(--t-sm); color: var(--ink-2); }
+.ld-gift b { color: var(--ink); }
 .ld-data { align-items: end; }
 .ld-data { padding-top: 14px; border-top: 1px dashed var(--line-strong); }
 .ld-data .input, .ld-leg .input, .ld-left .input { height: 42px; font-size: var(--t-md); }
