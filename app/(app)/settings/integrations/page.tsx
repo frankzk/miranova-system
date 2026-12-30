@@ -52,7 +52,8 @@ export default async function IntegrationsPage() {
         <div className="panel-body ak-body">
           <p className="ak-intro">
             Para que Grok u otro asistente lea los <Link href="/orders/avisos">avisos de Problemas en gestión</Link>, los mande al grupo de
-            cada tienda y los marque enviados, y consulte lo que le habilites (pedidos, tiendas, traslados). Nunca ve datos del cliente final.
+            cada tienda y los marque enviados, y consulte lo que le habilites (pedidos, tiendas, traslados). Nunca ve el nombre ni el teléfono del cliente
+            final; su dirección, solo si le habilitas Direcciones incompletas.
             En Grok: <b>grok.com/connectors</b> → Nuevo conector → Personalizado → pega la dirección con la llave.
           </p>
           {keys === null ? (

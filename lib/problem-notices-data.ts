@@ -42,7 +42,7 @@ async function problemOrders(): Promise<ProblemOrder[]> {
 }
 
 /** Contacto de cada tienda ("cuenta|tienda"), con el enlace de su grupo si lo tiene. */
-async function storeGroups(): Promise<Map<string, StoreGroup>> {
+export async function storeGroups(): Promise<Map<string, StoreGroup>> {
   const links = await contactLinks();
   const contacts = await contactsById([...new Set(links.map((l) => l.contact_id))]);
   const out = new Map<string, StoreGroup>();

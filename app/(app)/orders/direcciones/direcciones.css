@@ -1,0 +1,26 @@
+/* Órdenes › Direcciones incompletas (el resto sale de avisos.css) */
+.ad-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ad-table .sub { display: block; font-weight: 400; font-size: var(--t-xs); color: var(--ink-3); }
+.ad-text { white-space: normal; overflow-wrap: anywhere; }
+.ad-more summary { cursor: pointer; font-size: var(--t-sm); color: var(--ink-2); }
+.ad-more summary:hover { color: var(--ink); }
+.ad-more .nt-message { margin-top: 10px; max-width: 560px; max-height: 360px; }
+.ad-yellow { border-top: 1px solid var(--line); }
+.ad-yellow > summary { padding: 12px 16px; }
+.nt-help.ad-note { margin: 0; }
+@media (min-width: 761px) {
+  .ad-table { table-layout: fixed; }
+  .ad-table th:nth-child(1) { width: 24%; }
+  .ad-table th:nth-child(3) { width: 27%; }
+  .ad-table th:nth-child(4) { width: 150px; }
+}
+.ad-list .panel-head { padding-bottom: 12px; }
+/* en el celular, cada pedido va en una columna: la dirección es larga y se encimaba con el número */
+@media (max-width: 760px) {
+  .table.stack.ad-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .table.stack.ad-table tbody td { grid-column: 1; grid-row: auto; text-align: left; justify-self: start; max-width: 100%; }
+  .table.stack.ad-table td[data-label="Le falta"]::before { content: "Le falta: "; color: var(--ink-3); }
+}
+.ad-prev, .ad-risk { display: block; margin-top: 6px; font-size: var(--t-xs); line-height: 1.45; }
+.ad-prev { color: var(--success); }
+.ad-risk { color: var(--danger); }
