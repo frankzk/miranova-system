@@ -116,6 +116,15 @@
   .bd-receipt-table th, .bd-receipt-table td { padding: 7px 4px; }
   .bd-receipt-table th:first-child, .bd-receipt-table td:first-child { padding-left: 14px; }
   .bd-receipt-table th:last-child, .bd-receipt-table td:last-child { padding-right: 14px; }
+  /* con cinco cantidades no cabe todo en una línea: el producto va arriba y sus cantidades debajo, para que la captura salga completa */
+  .bd-receipt-wide, .bd-receipt-wide :is(thead, tbody, tfoot) { display: block; }
+  .bd-receipt-wide tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; column-gap: 6px; padding: 7px 14px; border-bottom: 1px solid var(--line); }
+  .bd-receipt-wide :is(thead, tfoot) tr { background: var(--bg-app); }
+  .bd-receipt-wide tfoot tr { border-bottom: 0; }
+  .bd-receipt-table.bd-receipt-wide :is(th, td) { padding: 1px 0; border-bottom: 0; background: none; }
+  .bd-receipt-wide :is(th, td):first-child { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .bd-receipt-wide thead th:first-child { display: none; }
+  .bd-receipt-wide thead .r { white-space: normal; line-height: 1.25; }
   .bd-receipt-head, .bd-receipt-facts { padding-left: 14px; padding-right: 14px; }
   .bd-receipt-result, .bd-receipt-comment, .bd-receipt-foot { padding-left: 14px; padding-right: 14px; }
 }
