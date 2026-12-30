@@ -134,7 +134,7 @@ function addressTools(who: AssistantWho): McpTool[] {
       name: "direcciones_incompletas",
       title: "Direcciones incompletas por avisar",
       description:
-        "Lista los avisos de direcciones incompletas para mandar por WhatsApp: uno por grupo de tienda, con el mensaje ya armado (pedido, lo que dice la dirección y lo que le falta). " +
+        "Lista los avisos de direcciones incompletas para mandar por WhatsApp: uno por grupo de tienda, con el mensaje ya armado (pedido, lo que dice la dirección, lo que le falta y, si el cliente ya recibió antes con una mejor, cuál era). " +
         "Solo pedidos que la paquetera todavía no recoge y que no se avisaron. El mensaje se pega tal cual en el grupo. Después de enviar cada uno, llama marcar_direcciones_avisadas con su aviso_id.",
       inputSchema: {
         type: "object",

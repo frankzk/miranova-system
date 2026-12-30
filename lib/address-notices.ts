@@ -1,10 +1,13 @@
 // Avisos de direcciones incompletas a cada tienda por su grupo de WhatsApp, antes de que la paquetera recoja el
 // pedido: qué pedidos van y el texto del mensaje. Sin base de datos ni Next, para probarlo.
-//   · Por WhatsApp van solo las rojas (lib/address-check.ts); las amarillas se ven en el panel.
+//   · Por WhatsApp van las rojas (lib/address-check.ts) y las que tienen una dirección mejor de un pedido que el
+//     mismo cliente ya recibió (lib/address-history.ts); las demás amarillas se ven en el panel.
+//   · Esa dirección anterior puede ser de otra tienda: se manda sin decir de cuál.
 //   · Cada pedido se avisa una sola vez. Si la tienda la corrige en Drop, sale de la lista con la sincronización.
 // Las tiendas del mismo contacto comparten grupo: un solo mensaje, como en los avisos de Problemas en gestión.
 
 import { addressForMessage, checkAddress, goodExample, missingLabels, type AddressCheck } from "./address-check.ts";
+import type { CustomerHistory } from "./address-history.ts";
 import { countryByCode } from "./countries.ts";
 import { greetingName, webGroupUrl, type NoticeStore, type StoreGroup } from "./problem-notices.ts";
 
@@ -27,7 +30,7 @@ export type AddressOrder = {
   reference_point: string | null;
 };
 
-export type AddressLine = AddressOrder & { check: AddressCheck; missing: string[]; notified_at: string | null };
+export type AddressLine = AddressOrder & { check: AddressCheck; missing: string[]; notified_at: string | null; history: CustomerHistory | null };
 
 export type AddressGroup = {
   /** "c:<contacto>" o "s:<cuenta>|<tienda>" si la tienda no tiene contacto. */
@@ -42,9 +45,9 @@ export type AddressGroup = {
   /** Rojas y amarillas, de la más nueva a la más vieja. */
   red: AddressLine[];
   yellow: AddressLine[];
-  /** Las rojas que van en el mensaje de ahora (sin avisar todavía). */
+  /** Las que van en el mensaje de ahora (sin avisar todavía). */
   pending: AddressLine[];
-  /** Rojas sin avisar que no caben en este mensaje. */
+  /** Las que faltan por avisar y no caben en este mensaje. */
   more: number;
   /** null si no hay nada que avisar. */
   message: string | null;
@@ -75,20 +78,28 @@ export function addressMessage(g: { owner_name: string | null; pending: AddressL
       lines.push(`📍 *${countryName(o.country)}* · ${o.store_name}`);
       if (!countries.includes(o.country)) countries.push(o.country);
     }
-    lines.push(`📦 Pedido: ${o.external_id}`, `Dice: ${addressForMessage(o.address)}`, `❗ Falta: ${listText(o.missing)}`, "");
+    lines.push(`📦 Pedido: ${o.external_id}`, `Dice: ${addressForMessage(o.address)}`, `❗ Falta: ${listText(o.missing)}`);
+    if (o.history?.previous) lines.push(`💡 Ya recibió antes en: ${addressForMessage(o.history.previous.text, 180)}`);
+    lines.push("");
   }
   if (g.more) lines.push(`Hay ${g.more} más: te ${g.more === 1 ? "lo" : "los"} mandamos en el próximo aviso.`, "");
+  if (g.pending.some((o) => o.history?.previous)) lines.push("Donde dice 💡, confirma con tu cliente que sigue ahí y pon esa dirección en Drop.", "");
   lines.push("✅ *Ejemplo completo:*", ...countries.map((c) => (countries.length > 1 ? `${countryName(c)}: ${goodExample(c)}` : goodExample(c))), "");
   if (g.pending.some((o) => o.tracking_number)) lines.push("Si Drop ya no te deja cambiarla, mándanos aquí la dirección correcta.", "");
   lines.push("¡Gracias! Así llegan más pedidos. 💙");
   return lines.join("\n");
 }
 
+/** Se avisa por WhatsApp: muy incompleta, o ya sabemos una dirección mejor del cliente. */
+export const toNotify = (o: AddressLine) => o.check.level === "red" || Boolean(o.history?.previous);
+
 /** Direcciones por corregir, una tarjeta por grupo: primero las que tienen algo que avisar. */
 export function buildAddressNotices(input: {
   orders: readonly AddressOrder[];
   /** Cuándo se avisó cada pedido (id → ISO). */
   notified: ReadonlyMap<string, string>;
+  /** Lo que se sabe del cliente de cada pedido (id → historial). */
+  history?: ReadonlyMap<string, CustomerHistory>;
   /** Contacto por tienda ("cuenta|tienda"). */
   contacts: ReadonlyMap<string, StoreGroup>;
   now: number;
@@ -111,7 +122,7 @@ export function buildAddressNotices(input: {
       by.set(key, g);
     }
     if (!g.stores.some((s) => storeKey(s) === storeKey(o))) g.stores.push({ account_id: o.account_id, store_id: o.store_id, name: o.store_name, country: o.country });
-    g[check.level].push({ ...o, check, missing: missingLabels(check, o.country), notified_at: input.notified.get(o.id) ?? null });
+    g[check.level].push({ ...o, check, missing: missingLabels(check, o.country), notified_at: input.notified.get(o.id) ?? null, history: input.history?.get(o.id) ?? null });
   }
   const newest = (a: AddressLine, b: AddressLine) => b.ordered_at.localeCompare(a.ordered_at) || a.external_id.localeCompare(b.external_id);
   const all = [...by.values()].map((g) => {
@@ -119,7 +130,7 @@ export function buildAddressNotices(input: {
     g.yellow.sort(newest);
     g.stores.sort((a, b) => a.country.localeCompare(b.country) || a.name.localeCompare(b.name, "es"));
     g.title = g.stores.map((s) => s.name).filter((n, i, a) => a.indexOf(n) === i).join(" · ");
-    const todo = g.red.filter((o) => !o.notified_at);
+    const todo = [...g.red, ...g.yellow].filter((o) => toNotify(o) && !o.notified_at).sort(newest);
     g.pending = todo.slice(0, ADDRESS_MAX);
     g.more = todo.length - g.pending.length;
     if (g.pending.length) g.message = addressMessage(g);

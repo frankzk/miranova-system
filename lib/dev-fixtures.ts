@@ -149,6 +149,17 @@ function makeOrders(): Row[] {
 }
 
 const ORDERS = makeOrders();
+// un cliente con una dirección corta que ya recibió antes (en otra tienda) con una completa, y otro que nunca recibió
+{
+  const open = ORDERS.filter((o) => ["registered", "fulfilled"].includes(o.status_code) && o.account_id === ACCOUNTS[0].id && Date.parse(o.ordered_at) > Date.now() - 25 * DAY);
+  const past = (code: string) => ORDERS.find((o) => o.status_code === code && o.account_id === ACCOUNTS[0].id && o.address.includes("bloque 4"));
+  [past("4"), past("8")].forEach((p, i) => {
+    const o = open[i];
+    if (!p || !o) return;
+    Object.assign(o, { customer_phone: p.customer_phone, customer_name: p.customer_name, city: p.city, department: p.department, address: i ? "Pulpería Rosita" : "Col. Las Brisas, casa verde de dos pisos", reference_point: null });
+    p.ordered_at = new Date(Date.parse(o.ordered_at) - 20 * DAY).toISOString();
+  });
+}
 
 const CATALOG: Row[] = [
   ["Klenvas - Urocontrol 60 Capsulas", "38182608", 249.31, 95, "Activo"],

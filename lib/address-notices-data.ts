@@ -1,6 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { listAccounts } from "./accounts";
+import { checkAddress } from "./address-check";
+import { customerHistory, type PastOrder } from "./address-history";
 import { ADDRESS_DAYS, buildAddressNotices, type AddressGroup, type AddressOrder } from "./address-notices";
 import { storeDirectory } from "./contacts";
 import { storeGroups, type MarkResult } from "./problem-notices-data";
@@ -14,7 +16,9 @@ const PAGE = 1000;
 const CODES = groupById("dispatch")!.codes;
 const missingTable = (e: { code?: string }) => e.code === "42P01" || e.code === "PGRST205";
 
-async function openOrders(now: number): Promise<AddressOrder[]> {
+type OpenOrder = AddressOrder & { customer_name: string | null; customer_phone: string | null };
+
+async function openOrders(now: number): Promise<OpenOrder[]> {
   const [all, directory] = await Promise.all([
     listAccounts(),
     storeDirectory().catch((e) => (console.error("direcciones: store_directory", e), [])),
@@ -23,12 +27,12 @@ async function openOrders(now: number): Promise<AddressOrder[]> {
   if (!accounts.length) return [];
   const country = new Map(accounts.map((a) => [a.id, a.country]));
   const names = new Map(directory.map((s) => [`${s.account_id}|${s.store_id}`, s.name]));
-  type Row = Omit<AddressOrder, "store_id" | "store_name" | "country"> & { store_id: string | null; dropshipper: string | null };
-  const out: AddressOrder[] = [];
+  type Row = Omit<OpenOrder, "store_id" | "store_name" | "country"> & { store_id: string | null; dropshipper: string | null };
+  const out: OpenOrder[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db()
       .from("orders")
-      .select("id, account_id, store_id, dropshipper, external_id, tracking_number, ordered_at, city, address, reference_point")
+      .select("id, account_id, store_id, dropshipper, external_id, tracking_number, ordered_at, city, address, reference_point, customer_name, customer_phone")
       .in("account_id", accounts.map((a) => a.id))
       .in("status_code", CODES)
       .gte("ordered_at", new Date(now - ADDRESS_DAYS * 86_400_000).toISOString())
@@ -44,6 +48,33 @@ async function openOrders(now: number): Promise<AddressOrder[]> {
     }
     if (rows.length < PAGE) return out;
   }
+}
+
+const PHONES = 100;
+const PAST_CODES = [...groupById("delivered")!.codes, ...groupById("failed")!.codes];
+
+/** Pedidos cerrados (entregados o no) de esos teléfonos, en cualquier tienda. */
+async function pastOrders(phones: string[]): Promise<PastOrder[]> {
+  const chunks = Array.from({ length: Math.ceil(phones.length / PHONES) }, (_, i) => phones.slice(i * PHONES, (i + 1) * PHONES));
+  const country = new Map((await listAccounts()).map((a) => [a.id, a.country]));
+  const read = async (chunk: string[]) => {
+    const out: PastOrder[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db()
+        .from("orders")
+        .select("id, account_id, customer_phone, customer_name, city, address, reference_point, status_code, ordered_at")
+        .in("customer_phone", chunk)
+        .in("status_code", PAST_CODES)
+        .order("ordered_at", { ascending: false })
+        .order("id")
+        .range(from, from + PAGE - 1);
+      if (error) throw error;
+      const rows = (data ?? []) as unknown as (Omit<PastOrder, "country" | "delivered"> & { account_id: string; status_code: string })[];
+      for (const { account_id, status_code, ...r } of rows) out.push({ ...r, country: country.get(account_id) ?? "", delivered: groupById("delivered")!.codes.includes(status_code) });
+      if (rows.length < PAGE) return out;
+    }
+  };
+  return (await Promise.all(chunks.map(read))).flat();
 }
 
 /** Pedidos ya avisados (id → cuándo); null si falta la migración. */
@@ -72,7 +103,12 @@ const batchId = (g: AddressGroup) => createHash("sha256").update(`dir|${g.key}|$
  */
 export async function addressesToday(now = Date.now()): Promise<{ groups: AddressCard[]; ready: boolean }> {
   const [orders, contacts, notified] = await Promise.all([openOrders(now), storeGroups(), notifiedOrders(now)]);
-  const groups = buildAddressNotices({ orders, contacts, notified: notified ?? new Map(), now })
+  const open = orders.filter((o) => checkAddress(o).level !== "ok");
+  const phones = [...new Set(open.map((o) => o.customer_phone).filter((p): p is string => Boolean(p)))];
+  // sin el historial la lista sirve igual
+  const past = await pastOrders(phones).catch((e) => (console.error("direcciones: historial", e), []));
+  const history = customerHistory(open, past);
+  const groups = buildAddressNotices({ orders: open.map(({ customer_name: _n, customer_phone: _p, ...o }) => o), history, contacts, notified: notified ?? new Map(), now })
     .map((g): AddressCard => ({ ...g, batch_id: notified && g.message ? batchId(g) : null }));
   const rows = groups.filter((g) => g.batch_id).map((g) => ({
     id: g.batch_id, group_key: g.key, contact_id: g.contact_id, title: g.title, order_ids: g.pending.map((o) => o.id), message: g.message,

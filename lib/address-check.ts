@@ -8,13 +8,15 @@
 
 export type AddressPart = "zone" | "street" | "directions";
 export type AddressLevel = "red" | "yellow" | "ok";
-export type AddressCheck = { level: AddressLevel; missing: AddressPart[]; words: number };
+/** `pickup`: se retira en una agencia, no hay casa que encontrar. */
+export type AddressCheck = { level: AddressLevel; missing: AddressPart[]; words: number; pickup: boolean };
+export type AddressFields = { address: string | null; reference_point: string | null; city: string | null };
 
 /** Con estas palabras o menos se entrega mucho menos en todos los países. */
 export const SHORT_WORDS = 4;
 
 /** Minúsculas y sin tildes ("ñ" queda como "n"). */
-const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Teléfonos de la región (8 dígitos, con o sin código de país), para no contarlos como número de casa. */
 const PHONE = /(?<![\d-])(?:\(?\+?50[2-7]\)?[\s.-]*)?\d{4}[\s.-]?\d{4}(?![\d-])/g;
@@ -35,19 +37,24 @@ function usefulReference(address: string, reference: string, city: string): stri
   return reference;
 }
 
-export function checkAddress(o: { address: string | null; reference_point: string | null; city: string | null }): AddressCheck {
-  const strip = (s: string | null) => plain((s ?? "").replace(LINK, " ").replace(PHONE, " "));
+const strip = (s: string | null) => plain((s ?? "").replace(LINK, " ").replace(PHONE, " "));
+const referenceOf = (o: AddressFields) => usefulReference(strip(o.address), strip(o.reference_point), plain(o.city ?? ""));
+
+/** Dirección y referencia juntas, como se escribieron (la referencia, solo si dice algo). */
+export const fullAddress = (o: AddressFields) => [o.address?.trim(), referenceOf(o) && o.reference_point?.trim()].filter(Boolean).join(". ");
+
+export function checkAddress(o: AddressFields): AddressCheck {
   const address = strip(o.address);
-  const reference = usefulReference(address, strip(o.reference_point), plain(o.city ?? ""));
+  const reference = referenceOf(o);
   const text = reference ? `${address} ${reference}` : address;
   const words = text.split(" ").filter((w) => /[a-z0-9]/.test(w)).length;
   const missing: AddressPart[] = [];
   if (!ZONE.test(text)) missing.push("zone");
   if (!STREET.test(text) && !NUMBER.test(text)) missing.push("street");
   if (!DIRECTIONS.test(text)) missing.push("directions");
-  if (AGENCY.test(text)) return { level: "ok", missing: [], words };
+  if (AGENCY.test(text)) return { level: "ok", missing: [], words, pickup: true };
   const level = words <= SHORT_WORDS || missing.length === 3 ? "red" : missing.length === 2 ? "yellow" : "ok";
-  return { level, missing, words };
+  return { level, missing, words, pickup: false };
 }
 
 /** Cómo se le dice a la zona en cada país. */

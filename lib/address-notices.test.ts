@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addressForMessage, checkAddress, goodExample, missingLabels } from "./address-check.ts";
 import { ADDRESS_MAX, buildAddressNotices, type AddressOrder } from "./address-notices.ts";
+import { customerHistory, type PastOrder } from "./address-history.ts";
 import type { StoreGroup } from "./problem-notices.ts";
 
 const check = (address: string | null, reference_point: string | null = null, city: string | null = "Danlí") => checkAddress({ address, reference_point, city });
 
 test("rojas: cortas o sin ningún dato", () => {
-  assert.deepEqual(check("Barrio El Centro"), { level: "red", missing: ["street", "directions"], words: 3 });
+  assert.deepEqual(check("Barrio El Centro"), { level: "red", missing: ["street", "directions"], words: 3, pickup: false });
   assert.deepEqual(check("Pulpería Rosita").missing, ["zone", "street", "directions"]);
   assert.equal(check(null).level, "red");
   assert.equal(check("   ").words, 0);
@@ -19,7 +20,7 @@ test("rojas: cortas o sin ningún dato", () => {
 });
 
 test("amarillas y completas", () => {
-  assert.deepEqual(check("Colonia Las Brisas casa verde de dos pisos"), { level: "yellow", missing: ["street", "directions"], words: 8 });
+  assert.deepEqual(check("Colonia Las Brisas casa verde de dos pisos"), { level: "yellow", missing: ["street", "directions"], words: 8, pickup: false });
   assert.deepEqual(check("Frente a la gasolinera Uno, portón negro").missing, ["zone", "street"]);
   assert.equal(check("Colonia Las Brisas, casa verde frente a la cancha").level, "ok");
   for (const c of ["HN", "SV", "GT", "CR"]) assert.equal(check(goodExample(c)).level, "ok", c);
@@ -97,4 +98,45 @@ test("tope por mensaje, los más nuevos primero, y sin pedidos viejos", () => {
   assert.equal(g.pending[0].id, "m0");
   assert.match(g.message!, /Hay 2 más: te los mandamos/);
   assert.equal(g.red.length, ADDRESS_MAX + 2);
+});
+
+const who = { customer_name: "María López", customer_phone: "504 99887766" };
+const past = (o: Partial<PastOrder>): PastOrder => ({
+  id: "p1", country: "HN", customer_phone: "504 99887766", customer_name: "Maria Lopez Cruz", city: "DANLÍ", address: "Barrio El Centro, 3 calle, frente a la farmacia",
+  reference_point: "portón café", ordered_at: new Date(NOW - 30 * 86_400_000).toISOString(), delivered: true, ...o,
+});
+const previous = (p: Partial<PastOrder>, o: Partial<AddressOrder> = {}) => customerHistory([{ ...order(o), ...who }], [past(p)]).get("o1")?.previous ?? null;
+
+test("la dirección anterior, solo si es la misma persona y es mejor", () => {
+  assert.equal(previous({})?.text, "Barrio El Centro, 3 calle, frente a la farmacia. portón café");
+  assert.equal(previous({ city: "Tegucigalpa" }), null);
+  assert.equal(previous({ customer_name: "José Pérez" }), null);
+  assert.equal(previous({ customer_name: "" }), null);
+  assert.equal(previous({ customer_phone: "504 99887700" }), null);
+  assert.equal(previous({ country: "SV" }), null);
+  assert.equal(previous({ delivered: false }), null);
+  assert.equal(previous({ address: "Barrio El Centro", reference_point: null }), null);
+  assert.equal(previous({ address: "Retira en agencia de Forza, barrio El Centro", reference_point: null }), null);
+  // de un pedido posterior no
+  assert.equal(previous({ ordered_at: new Date(NOW).toISOString() }), null);
+});
+
+test("de varias, la más completa y luego la más nueva; y los que nunca recibieron", () => {
+  const old = past({ id: "a", ordered_at: new Date(NOW - 60 * 86_400_000).toISOString() });
+  const partial = past({ id: "b", address: "Barrio El Centro, 3 calle, casa blanca de esquinita", reference_point: null });
+  const h = customerHistory([{ ...order({}), ...who }], [partial, old]).get("o1")!;
+  assert.equal(h.delivered, 2);
+  assert.match(h.previous!.text, /farmacia/);
+  const f = customerHistory([{ ...order({}), ...who }], [past({ delivered: false })]).get("o1")!;
+  assert.deepEqual(f, { delivered: 0, failed: 1, previous: null });
+});
+
+test("el mensaje lleva la dirección anterior sin la tienda, también en una amarilla", () => {
+  const o = order({ address: "Colonia Las Brisas casa verde de dos pisos" });
+  const history = customerHistory([{ ...o, ...who }], [past({ address: "Col. Las Brisas, bloque 4, casa 12, una cuadra al sur de la escuela, tel 9988-7766", reference_point: null })]);
+  const [g] = buildAddressNotices({ orders: [o], history, notified: new Map(), contacts: new Map([["hn|s1", diego]]), now: NOW });
+  assert.equal(g.pending.length, 1);
+  assert.match(g.message!, /💡 Ya recibió antes en: Col\. Las Brisas, bloque 4, casa 12, una cuadra al sur de la escuela, tel\n/);
+  assert.match(g.message!, /confirma con tu cliente/);
+  assert.doesNotMatch(g.message!, /9988|López|Lopez/);
 });

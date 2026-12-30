@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { NoticeActions } from "@/components/notice-card";
 import { PageHead } from "@/components/ui";
-import { ADDRESS_DAYS, type AddressLine } from "@/lib/address-notices";
+import { ADDRESS_DAYS, toNotify, type AddressLine } from "@/lib/address-notices";
 import { addressesToday, type AddressCard } from "@/lib/address-notices-data";
 import { requirePermission } from "@/lib/auth";
 import { countryByCode } from "@/lib/countries";
@@ -29,10 +29,13 @@ function Lines({ rows, stores }: { rows: AddressLine[]; stores: boolean }) {
                 <Link className="strong" href={`/orders?q=${encodeURIComponent(o.external_id)}`}>{o.external_id}</Link>
                 <span className="sub">{[day(o.ordered_at), o.tracking_number ? "con guía" : "sin guía", stores && `${o.store_name} (${countryName(o.country)})`].filter(Boolean).join(" · ")}</span>
               </td>
-              <td data-label="Dirección" className="ad-text">{o.address?.trim() || "Sin dirección"}{o.reference_point?.trim() && <span className="sub">Referencia: {o.reference_point.trim()}</span>}</td>
+              <td data-label="Dirección" className="ad-text">{o.address?.trim() || "Sin dirección"}{o.reference_point?.trim() && <span className="sub">Referencia: {o.reference_point.trim()}</span>}
+                {o.history?.previous && <span className="ad-prev"><b>Ya recibió el {day(o.history.previous.ordered_at)} en:</b> {o.history.previous.text}</span>}
+                {o.history && !o.history.delivered && <span className="ad-risk">{o.history.failed === 1 ? "Su único pedido anterior no se entregó" : `Sus ${fmtInt(o.history.failed)} pedidos anteriores no se entregaron`}: confirmar antes de enviar</span>}
+              </td>
               <td data-label="Le falta" className="ad-text">{o.missing.map(capital).join(" · ")}</td>
               <td data-label="Aviso" className="nowrap">
-                {o.check.level === "yellow" ? <span className="sub">Solo en el panel</span>
+                {!toNotify(o) ? <span className="sub">Solo en el panel</span>
                   : o.notified_at ? <span className="pill" data-tone="success">Avisado {day(o.notified_at)}</span>
                     : <span className="pill" data-tone="danger">Por avisar</span>}
               </td>
@@ -48,6 +51,8 @@ function Card({ g }: { g: AddressCard }) {
   const countries = [...new Set(g.stores.map((s) => countryName(s.country)))].join(" · ");
   const first = g.stores[0];
   const many = g.stores.length > 1;
+  const main = [...g.red, ...g.yellow.filter(toNotify)];
+  const rest = g.yellow.filter((o) => !toNotify(o));
   return (
     <article className="panel nt-card">
       <div className="panel-head">
@@ -60,7 +65,7 @@ function Card({ g }: { g: AddressCard }) {
           {g.yellow.length > 0 && <span className="pill" data-tone="warning">{fmtInt(g.yellow.length)} {g.yellow.length === 1 ? "incompleta" : "incompletas"}</span>}
         </p>
       </div>
-      {g.red.length > 0 && <Lines rows={g.red} stores={many} />}
+      {main.length > 0 && <Lines rows={main} stores={many} />}
       {g.message && (
         <div className="panel-body nt-body">
           <details className="ad-more">
@@ -71,10 +76,10 @@ function Card({ g }: { g: AddressCard }) {
           {g.batch_id && <NoticeActions key={g.batch_id} action={markAddressAction} batch={g.batch_id} message={g.message} groupUrl={g.group_url} storeLink={first ? storeHref(first.account_id, first.store_id) : null} />}
         </div>
       )}
-      {g.yellow.length > 0 && (
+      {rest.length > 0 && (
         <details className="ad-more ad-yellow">
-          <summary>Ver {g.yellow.length === 1 ? "la incompleta" : `las ${fmtInt(g.yellow.length)} incompletas`} (solo en el panel)</summary>
-          <Lines rows={g.yellow} stores={many} />
+          <summary>Ver {rest.length === 1 ? "la incompleta" : `las ${fmtInt(rest.length)} incompletas`} (solo en el panel)</summary>
+          <Lines rows={rest} stores={many} />
         </details>
       )}
     </article>
@@ -87,8 +92,9 @@ export default async function AddressesPage() {
   const red = groups.reduce((n, g) => n + g.red.length, 0);
   const yellow = groups.reduce((n, g) => n + g.yellow.length, 0);
   const todo = groups.reduce((n, g) => n + g.pending.length + g.more, 0);
-  const withRed = groups.filter((g) => g.red.length > 0);
-  const onlyYellow = groups.filter((g) => g.red.length === 0);
+  const first = (g: AddressCard) => g.red.length > 0 || g.message !== null;
+  const withRed = groups.filter(first);
+  const onlyYellow = groups.filter((g) => !first(g));
   return (
     <div className="page">
       <p className="nt-back"><Link href="/orders">← Órdenes</Link></p>
@@ -96,12 +102,13 @@ export default async function AddressesPage() {
         title="Direcciones incompletas"
         sub={
           red + yellow === 0 ? "Hoy no hay direcciones por corregir."
-            : <>{fmtInt(red)} muy incompletas ({fmtInt(todo)} por avisar) y {fmtInt(yellow)} incompletas, de {fmtInt(groups.length)} {groups.length === 1 ? "tienda" : "tiendas"}</>
+            : <>{fmtInt(red)} muy incompletas y {fmtInt(yellow)} incompletas ({fmtInt(todo)} por avisar), de {fmtInt(groups.length)} {groups.length === 1 ? "tienda" : "tiendas"}</>
         }
       />
       <p className="nt-help">
         Pedidos de los últimos {ADDRESS_DAYS} días que la paquetera todavía no recoge. Una dirección necesita tres datos: <b>zona</b>, <b>calle o número</b> y <b>cómo llegar</b>.
-        Es <b>muy incompleta</b> si no trae ninguno o tiene 4 palabras o menos, y se avisa a la tienda una sola vez. Es <b>incompleta</b> si trae solo uno.
+        Es <b>muy incompleta</b> si no trae ninguno o tiene 4 palabras o menos, y se avisa a la tienda una sola vez. Es <b>incompleta</b> si trae solo uno, y se avisa si el
+        mismo cliente ya recibió antes con una dirección mejor: va en el mensaje, sin decir de qué tienda era.
         Cuando la tienda la corrige en Drop, el pedido sale de esta lista con la siguiente sincronización.
       </p>
       {!ready && <p className="form-error" role="alert">Falta activar los avisos en la base de datos: por ahora la lista se ve, pero no se puede marcar lo enviado.</p>}
