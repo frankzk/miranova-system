@@ -436,6 +436,10 @@ function storageBucket(bucket: string) {
       DEV_FILES.has(key(path))
         ? { data: { signedUrl: `${url("object", path)}${o?.download ? `?download=${encodeURIComponent(String(o.download))}` : ""}` }, error: null }
         : { data: null, error: { message: "Object not found" } },
+    upload: async (path: string, body: Uint8Array, o: { contentType: string }) => {
+      DEV_FILES.set(key(path), { type: o.contentType, data: new Uint8Array(body), created_at: new Date().toISOString() });
+      return { data: { path }, error: null };
+    },
     info: async (path: string) => {
       const f = DEV_FILES.get(key(path));
       return f ? { data: { name: path, size: f.data.byteLength, contentType: f.type, createdAt: f.created_at }, error: null } : { data: null, error: { message: "Object not found" } };

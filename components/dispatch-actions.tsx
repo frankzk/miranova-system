@@ -12,7 +12,7 @@ function Msg({ state }: { state: State }) {
   return <p className="im-msg" data-ok={state.ok} role={state.ok ? "status" : "alert"}>{state.msg}</p>;
 }
 
-/** Copiar el reporte de una bodega, abrir su grupo de WhatsApp, marcarlo enviado o bajarlo en Excel. */
+/** Copiar el mensaje de una bodega, bajar su Excel (los dos van al grupo), abrir el grupo y marcarlo enviado. */
 export function DispatchActions({ bodega, message, groupUrl, excelHref, markAction }: {
   bodega: string; message: string; groupUrl: string | null; excelHref: string; markAction: Action;
 }) {
@@ -30,12 +30,12 @@ export function DispatchActions({ bodega, message, groupUrl, excelHref, markActi
   return (
     <div className="nt-actions">
       <button type="button" className="btn btn-primary" onClick={copy}>{copied ? <><IconCheck /> Copiado</> : <><IconCopy /> Copiar mensaje</>}</button>
+      <a className="btn" href={excelHref} download title="La lista con Orden, Fecha y Guía"><IconDownload /> Bajar Excel</a>
       {groupUrl && <a className="btn" href={groupUrl} target="_blank" rel="noreferrer"><IconExternal /> Abrir grupo</a>}
       <form action={mark}>
         <input type="hidden" name="key" value={bodega} />
         <SubmitButton className="btn" pending="Guardando…">Marcar enviado</SubmitButton>
       </form>
-      <a className="btn btn-ghost" href={excelHref} download title="Orden, Fecha y Guía en Excel"><IconDownload /> Excel</a>
       <Msg state={state} />
     </div>
   );
