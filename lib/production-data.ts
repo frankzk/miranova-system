@@ -23,7 +23,7 @@ const toDelivery = (d: LabDelivery): LabDelivery => ({
   expires_on: d.expires_on ?? null, eta: d.eta ?? null, carrier: d.carrier ?? null, note: d.note ?? null, transfer_id: d.transfer_id ?? null,
   received_at: d.received_at ?? null, received_note: d.received_note ?? null, received_by: d.received_by ?? null,
   received_logged_at: d.received_logged_at ?? null, stocked_at: d.stocked_at ?? null, stocked_by: d.stocked_by ?? null,
-  through_qty: Number(d.through_qty ?? 0), partial_reason: d.partial_reason ?? null, landed_at: d.landed_at ?? null, late_arrival: !!d.late_arrival,
+  through_qty: Number(d.through_qty ?? 0), through_courtesy: Number(d.through_courtesy ?? 0), partial_reason: d.partial_reason ?? null, landed_at: d.landed_at ?? null, late_arrival: !!d.late_arrival,
   counted_on: d.counted_on ?? null, replace_mode: isReplaceMode(d.replace_mode) ? d.replace_mode : null, replace_at: d.replace_at ?? null,
 });
 

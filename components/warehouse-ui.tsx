@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { fmtInt } from "@/lib/format";
-import { handCount, replaceMode, type DeliveryView, type HandCount } from "@/lib/production";
+import { handCount, passing, replaceMode, type DeliveryView, type HandCount } from "@/lib/production";
 import type { Light } from "@/lib/schedule";
 
 // Piezas de las secciones de quienes trabajan con el producto (laboratorio, bodegas y quien despacha): el producto con
@@ -55,10 +55,10 @@ export function FindBox({ action, q, keep }: { action: string; q: string; keep: 
  * El conteo de una entrega como lo ve Miranova: lo que entró en buen estado y, en rojo, lo dañado y lo que faltó; aparte
  * la cortesía (no se paga) y lo que siguió a El Salvador sin contarse.
  */
-export function ReceptionCount({ d }: { d: Pick<DeliveryView, "qty" | "courtesy_qty" | "through_qty" | "reception" | "replace_mode"> }) {
+export function ReceptionCount({ d }: { d: Pick<DeliveryView, "qty" | "courtesy_qty" | "through_qty" | "through_courtesy" | "reception" | "replace_mode"> }) {
   const c = handCount(d);
   if (!c) return null;
-  const bad = c.damaged > 0 || c.missing > 0, through = d.through_qty ?? 0, mode = replaceMode(d.replace_mode);
+  const bad = c.damaged > 0 || c.missing > 0, through = passing(d), mode = replaceMode(d.replace_mode);
   return (
     <div className="wh-result">
       <dl className="wh-counts">
@@ -69,7 +69,7 @@ export function ReceptionCount({ d }: { d: Pick<DeliveryView, "qty" | "courtesy_
         {bad && <div data-tone="bad"><dt>{mode ? mode.label : "Por reponer"}</dt><dd>{fmtInt(c.replace)}</dd></div>}
       </dl>
       <p className="wh-sub">
-        {bad ? "" : "Llegó completo. "}Contó {fmtInt(c.received)} de {fmtInt(c.sent)} u.{d.courtesy_qty > 0 && `, con ${fmtInt(d.reception!.courtesy)} de cortesía que no se pagan.`}
+        {bad ? "" : "Llegó completo. "}Contó {fmtInt(c.received)} de {fmtInt(c.sent)} u.{d.reception!.courtesy > (d.through_courtesy ?? 0) && `, con ${fmtInt(d.reception!.courtesy - (d.through_courtesy ?? 0))} de cortesía que no se pagan.`}
         {through > 0 && ` ${fmtInt(through)} siguieron a El Salvador sin contarse aquí.`}
       </p>
     </div>

@@ -6,7 +6,7 @@ import { requireBodega } from "@/lib/auth";
 import { fmtInt } from "@/lib/format";
 import { orderBase } from "@/lib/lab-purchases";
 import { orderLook } from "@/lib/product-look";
-import { arrivalFloor, canCountDelivery, handCount, handSent, isBoxKind, labDocLabel } from "@/lib/production";
+import { arrivalFloor, canCountDelivery, handCount, handSent, isBoxKind, labDocLabel, passing } from "@/lib/production";
 import { docsOf, getHubDelivery, incompleteOrder, listHubDeliveries, orderKey, type HubDelivery } from "@/lib/production-data";
 import { localDay } from "@/lib/schedule";
 import { dayLabel, shortPlace } from "@/lib/transfers";
@@ -39,7 +39,7 @@ export default async function LabDeliveryPage({ params }: { params: Promise<{ id
   const lab = points.find((p) => p.id === order.lab_point_id)?.name ?? "El laboratorio";
   const dest = points.find((p) => p.id === delivery.dest_point_id)?.name ?? "Tu bodega";
   const rows: ReceptionRow[] = list.map(({ order: o, delivery: d }) => ({
-    id: d.id, code: o.code ?? "Orden", number: d.number, product: o.product, image: look(o).image, units: handSent(d), through: d.through_qty ?? 0, boxes: d.boxes, lot: d.lot, leaves: d.dispatched_at, expires: d.expires_on, note: d.note, from: arrivalFloor(d, o.requested_at),
+    id: d.id, code: o.code ?? "Orden", number: d.number, product: o.product, image: look(o).image, units: handSent(d), through: passing(d), boxes: d.boxes, lot: d.lot, leaves: d.dispatched_at, expires: d.expires_on, note: d.note, from: arrivalFloor(d, o.requested_at),
     photos: o.documents.filter((x) => x.delivery_id === d.id && isBoxKind(x.kind)).map((x) => ({ id: x.id, label: labDocLabel(x.kind) })),
     landed: d.landed_at ? { at: localDay(d.landed_at), late: !!d.late_arrival } : null,
     received: d.reception ? { total: handCount(d)!.received, damaged: d.reception.damaged, at: d.reception.arrived_at, counted_on: d.counted_on ?? d.reception.arrived_at, late: !!d.late_arrival, note: d.received_note } : null,

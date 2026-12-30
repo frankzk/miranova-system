@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { registerDeliveries, startLabUpload } from "@/app/(app)/produccion/actions";
-import { MAX_DAYS_AHEAD, MAX_LAB_PHOTOS, missingToPack, RAULITO, RAULITO_GTQ_PER_UNIT, type DeliveryPlan } from "@/lib/production";
+import { deliveryGift, MAX_DAYS_AHEAD, MAX_LAB_PHOTOS, missingToPack, RAULITO, RAULITO_GTQ_PER_UNIT, type DeliveryPlan } from "@/lib/production";
 import { fridayPickup } from "@/lib/schedule";
 import { maxTransitDays } from "@/lib/transfers";
 import { IconCheck } from "./icons";
@@ -57,7 +57,9 @@ export function LabDeliveryForm({ orderId, lines, labels = false }: { orderId: s
   const toHonduras = going.filter((l) => (num(v[l.id].direct) ?? 0) > 0), toHub = going.filter((l) => (num(v[l.id].hub) ?? 0) + (num(v[l.id].through) ?? 0) > 0);
   const left = missingToPack(lines.map((l) => ({ product: l.product, expected: l.plan.expected, sent: unitsOf(l) ?? 0, extra: l.extra })));
   const total = going.reduce((s, l) => s + (unitsOf(l) ?? 0), 0);
-  const freight = toHonduras.reduce((s, l) => s + (num(v[l.id].direct) ?? 0) + (toHub.includes(l) ? 0 : num(v[l.id].courtesy) ?? 0), 0);
+  // la cortesía se reparte sola entre los países: cuántas van en las cajas de cada destino
+  const giftOf = (l: LabDeliveryLine) => { const x = v[l.id]; return deliveryGift(l.plan.countries, num(x.courtesy) ?? 0, { hub: num(x.hub) ?? 0, through: num(x.through) ?? 0, direct: num(x.direct) ?? 0 }); };
+  const freight = toHonduras.reduce((s, l) => s + (num(v[l.id].direct) ?? 0) + giftOf(l).direct, 0);
 
   const wrong = lines.find((l) => unitsOf(l) === null), much = going.find((l) => (unitsOf(l) ?? 0) > l.plan.pending);
   const tooFar = going.find((l) => (num(v[l.id].direct) ?? 0) > (l.plan.direct?.dest.left ?? 0));
@@ -79,10 +81,10 @@ export function LabDeliveryForm({ orderId, lines, labels = false }: { orderId: s
   // lo que se va escribiendo viaja en el enlace: el rótulo se imprime antes de registrar
   const labelHref = `/produccion/${orderId}/rotulo?${new URLSearchParams({
     borrador: JSON.stringify(going.flatMap((l) => {
-      const x = v[l.id], base = { o: l.id, l: x.lot.trim(), v: x.expires }, here = (num(x.hub) ?? 0) + (num(x.through) ?? 0), away = num(x.direct) ?? 0;
+      const x = v[l.id], base = { o: l.id, l: x.lot.trim(), v: x.expires }, here = (num(x.hub) ?? 0) + (num(x.through) ?? 0), away = num(x.direct) ?? 0, gift = giftOf(l);
       return [
-        ...(here ? [{ ...base, u: here + (num(x.courtesy) ?? 0), b: num(x.boxes) ?? 0, d: l.plan.hub?.dest.point_id ?? "", s: out }] : []),
-        ...(away ? [{ ...base, u: away + (here ? 0 : num(x.courtesy) ?? 0), b: num(x.direct_boxes) ?? 0, d: l.plan.direct?.dest.point_id ?? "", s: directOut }] : []),
+        ...(here ? [{ ...base, u: here + gift.hub, b: num(x.boxes) ?? 0, d: l.plan.hub?.dest.point_id ?? "", s: out }] : []),
+        ...(away ? [{ ...base, u: away + gift.direct, b: num(x.direct_boxes) ?? 0, d: l.plan.direct?.dest.point_id ?? "", s: directOut }] : []),
       ];
     })),
   })}`;
@@ -103,7 +105,8 @@ export function LabDeliveryForm({ orderId, lines, labels = false }: { orderId: s
           {several && <span className="bd-hint">Lo que dejes en cero no va</span>}
         </div>
         {lines.map((l) => {
-          const n = unitsOf(l), x = v[l.id], here = (num(x.hub) ?? 0) + (num(x.through) ?? 0) > 0, away = (num(x.direct) ?? 0) > 0, on = (n ?? 1) > 0;
+          const n = unitsOf(l), x = v[l.id], here = (num(x.hub) ?? 0) + (num(x.through) ?? 0) > 0, away = (num(x.direct) ?? 0) > 0, on = (n ?? 1) > 0, gift = giftOf(l);
+          const gifts = [["Drop Guate", gift.hub - gift.through], ["Drop Guate / SV", gift.through], ["Honduras SPS", gift.direct]] as const;
           return (
             <fieldset className="ld-prod" key={l.id} data-off={!on || undefined}>
               <legend className="sr-only">{l.product}</legend>
@@ -126,6 +129,9 @@ export function LabDeliveryForm({ orderId, lines, labels = false }: { orderId: s
                 {l.plan.direct && cell(l, "direct", "Honduras SPS", `directo con ${RAULITO}`)}
                 {cell(l, "courtesy", "Cortesía", "de regalo")}
               </div>
+              {on && gifts.some(([, u]) => u > 0) && (
+                <p className="ld-gift" role="status"><b>Pon la cortesía en estas cajas:</b> {gifts.filter(([, u]) => u > 0).map(([to, u]) => `${to} ${fmt(u)}`).join(" · ")}. Se reparte sola: al país con más unidades y, si empatan, por igual.</p>
+              )}
               {on && (
                 <div className="ld-data">
                   {cell(l, "lot", "Número de lote", null, { maxLength: 60, spellCheck: false, placeholder: "L-0000" })}

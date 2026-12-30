@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  arrivalFloor, boxLabels, cleanDeliveries, cleanPromise, countText, deliveryPlan, handCount, handSent, owedNow, splitCount, cleanLabReception, countryAllocation, courtesySplit, deliveryDestinations, hubCourtesy, hubReception, movedPromise, nextOrderCode, orderCourtesy, orderProgress, progressText, raulitoCost,
+  arrivalFloor, boxLabels, cleanDeliveries, cleanPromise, countText, deliveryPlan, handCount, handSent, owedNow, splitCount, cleanLabReception, countryAllocation, courtesyByCountry, courtesySplit, deliveryDestinations, deliveryGift, hubCourtesy, hubGift, orderGift, hubReception, movedPromise, nextOrderCode, orderCourtesy, orderProgress, progressText, raulitoCost,
   receptionText, replaceLines, replaceNotice, specMissing, statusAfter, visibleToLab, withCourtesy,
   type DeliveryView,
 } from "./production.ts";
@@ -187,6 +187,53 @@ test("cortesía: va al destino con más unidades solicitadas y, si empatan, se r
   ];
   assert.equal(orderCourtesy(deliveries), 58);
   assert.equal(hubCourtesy(deliveries), 48);
+});
+
+test("cortesía: cada país lleva la suya desde que se registra la entrega", () => {
+  const dests = [
+    { point_id: "boxful_gt", name: "Drop Guate", country: "GT", direct: false, account: null, left: null },
+    { point_id: "sps", name: "SPS", country: "HN", direct: true, account: "miranova_hn" as const, left: 600 },
+  ];
+  // los dos casos de la prueba OP-2026-004: pidieron lo mismo los tres países
+  for (const [each, gift, gt, hn, sv] of [[100, 20, 107, 107, 106], [200, 30, 210, 210, 210]]) {
+    const distribution = { miranova_gt: each, miranova_hn: each, miranova_sv: each };
+    const plan = deliveryPlan({ distribution, progress: { pending: each * 3, replace_next: 0 }, deliveries: [] }, dests);
+    const r = cleanDeliveries({
+      lines: { a: { hub: `${each}`, through: `${each}`, direct: `${each}`, courtesy: `${gift}`, lot: "L1", boxes: "2", direct_boxes: "1" } },
+      dispatched_at: "2026-12-30", direct_at: "2027-01-01", eta: "2027-01-08", open: 1, sealed: 1,
+    }, { orders: [{ id: "a", product: "Producto", requested_at: "2026-12-26", plan }], today: "2026-12-30" });
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    const [hub, direct] = r.rows.map((x) => x.row);
+    assert.equal(handSent(hub), gt, "lo que cuenta Guatemala");
+    assert.equal(hub.through_qty + hub.through_courtesy, sv, "lo que sigue a El Salvador");
+    assert.equal(direct.qty + direct.courtesy_qty, hn, "lo que recibe Honduras");
+    assert.equal(hub.courtesy_qty + direct.courtesy_qty, gift);
+    // lo que queda por enviar desde Guatemala: solo lo de El Salvador; Honduras ya tiene lo suyo
+    const left = hubGift(distribution, hub.courtesy_qty, direct.courtesy_qty);
+    assert.deepEqual([left.miranova_gt, left.miranova_hn, left.miranova_sv], [gt - each, undefined, sv - each]);
+    const seen = [{ courtesy_qty: hub.courtesy_qty, reception: null, transfer_id: null }, { courtesy_qty: direct.courtesy_qty, reception: null, transfer_id: "t1" }];
+    assert.deepEqual(orderGift(distribution, seen), { miranova_gt: gt - each, miranova_hn: hn - each, miranova_sv: sv - each });
+    // Guatemala cuenta 5 menos y 2 dañadas: falta de lo pedido, la cortesía queda completa
+    const c = splitCount(gt - 5, 2, hub);
+    assert.deepEqual(c, { received_qty: each * 2 - 5, courtesy_received: hub.courtesy_qty });
+    const count = handCount({ ...hub, reception: { arrived_at: "2026-12-30", received: c.received_qty, damaged: 2, courtesy: c.courtesy_received } })!;
+    assert.deepEqual([count.sent, count.through, count.received, count.missing, count.good, count.replace], [gt, sv, gt - 5, 5, gt - 7, 7]);
+  }
+});
+
+test("cortesía: al país con más unidades, y qué pasa si algo no va en la entrega", () => {
+  const same = [{ country: "GT", qty: 100 }, { country: "HN", qty: 100 }, { country: "SV", qty: 100 }];
+  assert.deepEqual(courtesyByCountry([{ country: "GT", qty: 150 }, { country: "HN", qty: 200 }, { country: "SV", qty: 150 }], 15), { HN: 15 });
+  // cuenta el país completo, no cada cuenta por separado
+  assert.deepEqual(courtesySplit({ miranova_gt: 300, miranova_hn: 200, mireva_hn: 250 }, 10), { mireva_hn: 10 });
+  // Honduras no va en esta entrega: su parte queda en Guatemala y sale después
+  assert.deepEqual(deliveryGift(same, 20, { hub: 100, through: 100, direct: 0 }), { hub: 20, through: 6, direct: 0 });
+  assert.deepEqual(hubGift({ miranova_gt: 100, miranova_hn: 100, miranova_sv: 100 }, 20, 0), { miranova_gt: 7, miranova_hn: 7, miranova_sv: 6 });
+  // si todo va directo, la cortesía va con eso, y lo que después llegue a Guatemala es de los demás
+  assert.deepEqual(deliveryGift(same, 20, { hub: 0, through: 0, direct: 100 }), { hub: 0, through: 0, direct: 20 });
+  assert.deepEqual(hubGift({ miranova_gt: 100, miranova_hn: 100, miranova_sv: 100 }, 10, 20), { miranova_gt: 5, miranova_sv: 5 });
+  assert.deepEqual(deliveryGift(same, 0, { hub: 1, through: 1, direct: 1 }), { hub: 0, through: 0, direct: 0 });
 });
 
 test("aviso de reposición: qué faltó o llegó dañado en cada entrega y cuánto hay que reponer", () => {

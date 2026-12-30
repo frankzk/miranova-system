@@ -19,7 +19,7 @@ import { fmtInt, todayIn } from "@/lib/format";
 import { LAB_DESTINATIONS, labStatus, orderBase, sameOrder } from "@/lib/lab-purchases";
 import { defaultGtqRate } from "@/lib/lab-purchases-data";
 import { can } from "@/lib/permissions";
-import { accountCountry, countryAllocation, courtesySplit, deliveryDiff, hubCourtesy, progressText, replaceNotice, isBoxKind, labDocLabel, movedPromise, SPEC_REQUIRED, specMissing } from "@/lib/production";
+import { accountCountry, countryAllocation, deliveryDiff, directCourtesy, hubCourtesy, hubGift, orderGift, passing, progressText, replaceNotice, isBoxKind, labDocLabel, movedPromise, SPEC_REQUIRED, specMissing } from "@/lib/production";
 import { docsOf, getOrder, listOrders } from "@/lib/production-data";
 import { hasLabSpecs } from "@/lib/product-specs";
 import { requestType } from "@/lib/store-requests";
@@ -68,10 +68,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const light = orderLight([order], today);
   const parts = LAB_DESTINATIONS.filter((d) => (order.distribution[d.id] ?? 0) > 0);
   const byCountry = countryAllocation(order.distribution);
-  // la cortesía que llega a la bodega de Guatemala se reparte sola: al destino con más unidades (o por igual si empatan)
-  const gift = courtesySplit(order.distribution, hubCourtesy(order.deliveries));
-  const giftAway = Object.keys(gift).some((account) => accountCountry(account) !== HUB_COUNTRY);
-  const giftDirect = p.courtesy_dispatched > 0 ? order.deliveries.filter((d) => d.transfer_id && d.courtesy_qty > 0) : [];
+  // la cortesía se reparte sola: al país con más unidades (o por igual si empatan); la de Honduras viaja con lo directo
+  const gift = orderGift(order.distribution, order.deliveries), giftDirect = directCourtesy(order.deliveries);
+  const giftAway = Object.keys(hubGift(order.distribution, hubCourtesy(order.deliveries), giftDirect)).some((account) => accountCountry(account) !== HUB_COUNTRY);
   const notice = replaceNotice(order, order.deliveries, p);
   // lo que la bodega de Guatemala recibió frente a las entradas de Drop; si falla, la página se ve igual sin ese detalle
   const entries: Map<string, EntryRow> = order.deliveries.some((d) => d.reception && !d.transfer_id)
@@ -197,9 +196,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 <p className="pr-countries">Por país: {byCountry.map((c) => `${countryByCode(c.country)?.name ?? c.country} ${fmtInt(c.qty)}`).join(" · ")}</p>
                 <p className="sub pr-gift">
                   {Object.keys(gift).length > 0
-                    ? `La cortesía se reparte sola: va al destino con más unidades solicitadas y, si hay empate, por partes iguales.${giftAway ? " Lo que le toca a otro país ya cuenta en «Por enviar»." : " Como le toca a Guatemala, se queda en su bodega."}`
-                    : "Si el laboratorio registra cortesía al entregar, se reparte sola: al destino con más unidades solicitadas y, si hay empate, por partes iguales."}
-                  {giftDirect.length > 0 && ` La de una entrega directa (${giftDirect.map((d) => `${fmtInt(d.courtesy_qty)} u. en la entrega ${d.number}`).join(", ")}) se queda en la bodega a la que llegó.`}
+                    ? `La cortesía se reparte sola: va al país con más unidades solicitadas y, si hay empate, por partes iguales.${giftDirect > 0 ? ` La de Honduras (${fmtInt(giftDirect)} u.) viaja con su entrega directa.` : ""}${giftAway ? " La que pasa por Guatemala hacia otro país ya cuenta en «Por enviar»." : ""}`
+                    : "Si el laboratorio registra cortesía al entregar, se reparte sola: al país con más unidades solicitadas y, si hay empate, por partes iguales."}
                 </p>
               </>
             )}
@@ -237,7 +235,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     <div><dt>{d.dispatched_at > today ? "Sale" : "Salió"}</dt><dd>{dayLabel(d.dispatched_at)}</dd></div>
                     {d.expires_on && <div><dt>Vence</dt><dd>{dayLabel(d.expires_on)}</dd></div>}
                     {d.eta && <div><dt>Llegada estimada</dt><dd>{dayLabel(d.eta)}</dd></div>}
-                    {(d.through_qty ?? 0) > 0 && <div><dt>Siguen a El Salvador</dt><dd>{fmtInt(d.through_qty!)}</dd></div>}
+                    {passing(d) > 0 && <div><dt>Siguen a El Salvador</dt><dd>{fmtInt(d.through_qty ?? 0)}{(d.through_courtesy ?? 0) > 0 && <span className="sub"> + {fmtInt(d.through_courtesy!)} cortesía</span>}</dd></div>}
                   </dl>
                   {d.partial_reason && <p className="pr-note">El pedido salió incompleto: {d.partial_reason}</p>}
                   {d.note && <p className="pr-note">{d.note}</p>}
