@@ -13,5 +13,5 @@ const problem_notice_batches: Row[] = [
 ];
 
 export const fixtures: FixtureModule = {
-  tables: { assistant_keys: [], problem_notice_batches, problem_notices: [] },
+  tables: { assistant_keys: [], problem_notice_batches, problem_notices: [], address_notice_batches: [], address_notices: [] },
 };

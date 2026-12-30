@@ -72,6 +72,12 @@ const PLACES_SV = [["San Salvador", "San Salvador"], ["Santa Ana", "Santa Ana"],
 /** Productos guardados en la bodega de Drop (lo importado); el resto sale de la bodega propia. */
 const IN_BOXFUL = new Set(["Cinturón sin Hebilla Pack de 5"]);
 
+/** Direcciones inventadas: completas, incompletas y casi vacías. */
+const ADDRESSES = [
+  "Barrio El Centro, casa color verde frente a la pulpería", "Barrio El Centro", "Col. Las Brisas, casa verde de dos pisos",
+  "Pulpería Rosita", "Col. Las Brisas, bloque 4, casa 12, una cuadra al sur de la escuela",
+];
+
 function makeOrders(): Row[] {
   const out: Row[] = [];
   let n = 1790373164131;
@@ -97,7 +103,7 @@ function makeOrders(): Row[] {
     out.push({
       id, account_id: acc.id, external_id: String(n - i * 7919), shopify_order: String(113000 + i), status: st[1], status_code: st[0],
       dropshipper: pick(SELLERS), customer_name: `${pick(FIRST)} ${pick(LAST)}`, customer_email: `cliente${i}@example.com`,
-      customer_phone: phone, department: dept, city, address: "Barrio El Centro, casa color verde frente a la pulpería",
+      customer_phone: phone, department: dept, city, address: ADDRESSES[i % ADDRESSES.length],
       reference_point: rand() < 0.5 ? "Frente a la iglesia" : null, notes: rand() < 0.3 ? "Llamar antes de llegar" : null,
       carrier: rand() < 0.88 ? "Forza" : "Cargo Expreso", tracking_number: `FD${34972132 + i}`, tracking_url: "https://tracking.example.com",
       label_url: "https://example.com/guia.pdf", total, shipping_cost: 89, vendor_amount: vendor, vendor_net: +(vendor * 0.88).toFixed(2),
@@ -127,7 +133,7 @@ function makeOrders(): Row[] {
       id: `00000000-0000-4000-8000-${String(1000 + i).padStart(12, "0")}`, account_id: sv.id, external_id: String(n + 104729 + i * 7919),
       shopify_order: String(213000 + i), status: st[1], status_code: st[0], dropshipper: pick(SELLERS), customer_name: `${pick(FIRST)} ${pick(LAST)}`,
       customer_email: `clientesv${i}@example.com`, customer_phone: `503 ${7000_0000 + Math.floor(rand() * 999_999)}`, department: dept, city,
-      address: "Colonia Escalón, casa esquinera", reference_point: null, notes: null, carrier: rand() < 0.6 ? "Xpress" : "Forza",
+      address: i % 3 ? "Colonia Escalón, casa esquinera" : "Cantón San Marcos", reference_point: null, notes: null, carrier: rand() < 0.6 ? "Xpress" : "Forza",
       tracking_number: `FD${35972132 + i}`, tracking_url: "https://tracking.example.com", label_url: "https://example.com/guia.pdf",
       total: items[0].price, shipping_cost: 3.5, vendor_amount: items[0].vendor_price, vendor_net: +(items[0].vendor_price * 0.88).toFixed(2),
       cod: true, paid: st[0] === "4" ? rand() < 0.8 : false, currency: sv.currency, ordered_at: at.toISOString(), first_seen_at: at.toISOString(),
