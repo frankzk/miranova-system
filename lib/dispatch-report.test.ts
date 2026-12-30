@@ -68,21 +68,20 @@ test("bodega que no está en la lista pero tiene órdenes", () => {
   assert.deepEqual(r.map((g) => [g.key, g.name, g.lines.length]), [["CR-none", "Bodega sin identificar Costa Rica", 1]]);
 });
 
-test("mensaje para el grupo", () => {
+test("mensaje para el grupo: corto, la lista va en el Excel", () => {
   const lines = [
     { orden: "1796796702408", fecha: "2026-12-09", guia: null, late: false },
     { orden: "1796490823895", fecha: "2026-12-05", guia: "FD47580409", late: false },
   ];
   assert.equal(
     dispatchMessage("Bodega de Alex", lines, "mié 9 dic, 8:05 a. m."),
-    "*Órdenes por despachar — Bodega de Alex*\nmié 9 dic, 8:05 a. m. · 2 órdenes (1 sin guía)\n\nOrden | Fecha | Guía\n" +
-      "1796796702408 | 2026-12-09 | sin guía\n1796490823895 | 2026-12-05 | FD47580409",
+    "*Órdenes por despachar — Bodega de Alex*\nmié 9 dic, 8:05 a. m. · 2 órdenes (1 sin guía)",
   );
   assert.equal(
     dispatchMessage("Bodega Drop Costa Rica", [], "mié 9 dic, 8:05 a. m."),
     "*Órdenes por despachar — Bodega Drop Costa Rica*\nmié 9 dic, 8:05 a. m.\nNo hay órdenes por despachar.",
   );
-  assert.match(dispatchMessage("X", [lines[1]], "c"), /c · 1 orden\n/);
+  assert.match(dispatchMessage("X", [lines[1]], "c"), /c · 1 orden$/);
 });
 
 test("nombre del archivo", () => {

@@ -105,8 +105,9 @@ export default async function DispatchPage() {
       />
       <p className="nt-help">
         El reporte de cada bodega para su grupo de WhatsApp, todos los días a las <b>9:00 a. m.</b> y a las <b>2:00 p. m.</b> (hora de Perú).
-        Van todas las órdenes de <b>Por despachar</b>, con o sin guía, de la más nueva a la más vieja. Lo puede mandar el asistente
-        (GrokBot, por MCP) o tú: copia el mensaje, pégalo en el grupo y márcalo enviado. Drop se sincroniza cada 10 minutos.
+        Va un <b>mensaje corto</b> con el total y el <b>Excel</b> con la lista: todas las órdenes de <b>Por despachar</b>, con o sin guía,
+        de la más nueva a la más vieja. Lo puede mandar el asistente (GrokBot, por MCP) o tú: baja el Excel, adjúntalo en el grupo con
+        el mensaje y márcalo enviado. Drop se sincroniza cada 10 minutos.
       </p>
       {!report.ready && (
         <div className="banner" data-tone="warning" role="status"><span>Falta activar los grupos de bodegas en la base de datos.</span></div>

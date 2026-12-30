@@ -4,7 +4,7 @@ import { countryByCode } from "./countries";
 import { handleMcp, parseErrorResponse, type McpServerInfo, type McpTool } from "./mcp";
 import { orderTools, storeTools, transferTools } from "./mcp-panel-tools";
 import { BODEGA_KEY, logDispatchSend } from "./bodega-groups-data";
-import { dispatchReport, type DispatchCard } from "./dispatch-report-data";
+import { dispatchExcelLink, dispatchReport, type DispatchCard } from "./dispatch-report-data";
 import { markNoticeSent, noticesToday, verifyAssistantKey, type AssistantWho, type IssuedNotice } from "./problem-notices-data";
 
 // Herramientas del panel para asistentes (Grok, Claude…) por MCP. Rutas: /api/mcp (llave en
@@ -21,8 +21,10 @@ const NOTICE_STEPS = [
 const DISPATCH_STEPS = [
   "Reporte de órdenes por despachar a cada bodega, todos los días a las 9:00 a. m. y a las 2:00 p. m. (hora de Perú):",
   "1. Llama despachos_a_bodegas.",
-  "2. Por cada bodega de la lista `reportes`: abre su enlace abrir_en_whatsapp_web (o busca en WhatsApp Web el grupo por su nombre_del_grupo_en_whatsapp), pega el campo `mensaje` EXACTAMENTE igual, sin cambiar ni un número ni el texto, y envíalo. No mandes archivos ni Excel: solo el mensaje.",
-  "3. Apenas esté enviado, llama marcar_despacho_enviado con su bodega_id. Si no pudiste enviarlo, no lo marques.",
+  "2. Por cada bodega de la lista `reportes`: descarga su Excel del enlace excel.enlace (no pide contraseña y vence en una hora) y abre su enlace abrir_en_whatsapp_web (o busca en WhatsApp Web el grupo por su nombre_del_grupo_en_whatsapp).",
+  "3. En ese grupo adjunta el Excel como documento y pon el campo `mensaje` EXACTAMENTE igual como texto del archivo, sin cambiar ni un número ni el texto. Es un solo envío por bodega: NO escribas la lista de órdenes en el chat, va en el Excel.",
+  "4. Si `excel` viene vacío o no puedes adjuntarlo, no mandes nada a esa bodega y avísale a la persona.",
+  "5. Apenas esté enviado, llama marcar_despacho_enviado con su bodega_id. Si no pudiste enviarlo, no lo marques.",
   "Las bodegas sin órdenes por despachar no se mandan. Las de `sin_grupo` no tienen el grupo de WhatsApp cargado en el panel: no las envíes; dile a la persona cuáles son.",
 ].join("\n");
 
@@ -33,7 +35,7 @@ function info(who: AssistantWho): McpServerInfo {
   ];
   if (who.scopes.includes("avisos")) lines.push("", NOTICE_STEPS);
   if (who.scopes.includes("despachos")) lines.push("", DISPATCH_STEPS);
-  return { name: "miranova-panel", title: "Panel de Miranova", version: "1.1.0", instructions: lines.join("\n") };
+  return { name: "miranova-panel", title: "Panel de Miranova", version: "1.2.0", instructions: lines.join("\n") };
 }
 
 const countryName = (c: string) => countryByCode(c)?.name ?? c;
@@ -111,7 +113,7 @@ function noticeTools(who: AssistantWho): McpTool[] {
   ];
 }
 
-function dispatchView(g: DispatchCard) {
+async function dispatchView(g: DispatchCard, now: number) {
   return {
     bodega_id: g.key,
     bodega: g.name,
@@ -123,6 +125,7 @@ function dispatchView(g: DispatchCard) {
     sin_guia: g.without_guide,
     ultimo_envio: g.last_sent ? { cuando: g.last_sent.sent_at, por: g.last_sent.sent_by, ordenes: g.last_sent.orders } : null,
     mensaje: g.message,
+    excel: await dispatchExcelLink(g, now),
   };
 }
 
@@ -133,8 +136,8 @@ function dispatchTools(who: AssistantWho): McpTool[] {
       title: "Órdenes por despachar de cada bodega",
       description:
         "El reporte de órdenes por despachar de cada bodega (Bodega de Alex, Bodega Drop El Salvador, Guatemala, Honduras, Costa Rica) para su grupo de WhatsApp: " +
-        "el mensaje ya armado con Orden, Fecha y Guía, y el nombre y enlace del grupo. Se manda a las 9:00 a. m. y a las 2:00 p. m. (hora de Perú). " +
-        "El mensaje se pega tal cual en el grupo. Después de enviar cada uno, llama marcar_despacho_enviado con su bodega_id.",
+        "un mensaje corto con el total, el Excel con la lista (Orden, Fecha y Guía) en excel.enlace, y el nombre y enlace del grupo. Se manda a las 9:00 a. m. y a las 2:00 p. m. (hora de Perú). " +
+        "En cada grupo va el Excel adjunto con el mensaje tal cual como texto; la lista de órdenes no se escribe en el chat. Después de enviar cada uno, llama marcar_despacho_enviado con su bodega_id.",
       inputSchema: {
         type: "object",
         properties: { pais: { type: "string", enum: ["HN", "GT", "SV", "CR", "NI", "PA"], description: "Solo las bodegas de este país (opcional)." } },
@@ -146,12 +149,12 @@ function dispatchTools(who: AssistantWho): McpTool[] {
         const report = await dispatchReport();
         const inCountry = (g: DispatchCard) => !pais || g.country === pais;
         const withOrders = report.groups.filter((g) => inCountry(g) && g.lines.length > 0);
-        const reportes = withOrders.filter((g) => g.whatsapp?.group_url || g.whatsapp?.group_name).map(dispatchView);
+        const reportes = await Promise.all(withOrders.filter((g) => g.whatsapp?.group_url || g.whatsapp?.group_name).map((g) => dispatchView(g, report.now)));
         const sinGrupo = withOrders.filter((g) => !g.whatsapp?.group_url && !g.whatsapp?.group_name).map((g) => ({ bodega: g.name, pais: countryName(g.country), ordenes: g.lines.length }));
         const sinOrdenes = report.groups.filter((g) => inCountry(g) && g.lines.length === 0).map((g) => g.name);
         const data = { generado: new Date(report.now).toISOString(), total_reportes: reportes.length, reportes, sin_grupo: sinGrupo, sin_ordenes: sinOrdenes };
         const head = reportes.length
-          ? `Hay ${reportes.length} ${reportes.length === 1 ? "reporte" : "reportes"} para mandar. Pega cada "mensaje" tal cual en su grupo y luego llama marcar_despacho_enviado con su bodega_id.`
+          ? `Hay ${reportes.length} ${reportes.length === 1 ? "reporte" : "reportes"} para mandar. En cada grupo adjunta el Excel de excel.enlace con el "mensaje" tal cual como texto (sin escribir la lista) y luego llama marcar_despacho_enviado con su bodega_id.`
           : "No hay reportes de despacho para mandar ahora.";
         const tail = sinGrupo.length ? ` ${sinGrupo.length} ${sinGrupo.length === 1 ? "bodega tiene" : "bodegas tienen"} órdenes pero no tienen el grupo de WhatsApp en el panel (sin_grupo): no las envíes.` : "";
         return { text: `${head}${tail}\n\n${JSON.stringify(data, null, 2)}`, data };
@@ -160,7 +163,7 @@ function dispatchTools(who: AssistantWho): McpTool[] {
     {
       name: "marcar_despacho_enviado",
       title: "Marcar reporte de despacho enviado",
-      description: "Anota que el reporte de despachos de una bodega ya quedó enviado en su grupo, con el bodega_id de despachos_a_bodegas. Llámala solo cuando el mensaje ya se envió.",
+      description: "Anota que el reporte de despachos de una bodega ya quedó enviado en su grupo, con el bodega_id de despachos_a_bodegas. Llámala solo cuando el Excel y su mensaje ya se enviaron.",
       inputSchema: {
         type: "object",
         properties: { bodega_id: { type: "string", description: "El bodega_id tal cual lo dio despachos_a_bodegas (por ejemplo SV-vendor)." } },

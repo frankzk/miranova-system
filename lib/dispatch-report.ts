@@ -1,7 +1,7 @@
 // Órdenes › Despachos a bodegas: el reporte de órdenes por despachar que se manda a cada grupo de WhatsApp
 // de bodega a las 8:00 a. m. y a las 2:00 p. m. Una tarjeta por bodega (país + quién despacha, según Drop:
-// la bodega de Drop o la bodega propia), con sus órdenes (Orden, Fecha, Guía), el mensaje listo para pegar y las
-// filas del Excel. Sin base de datos ni Next, para probarlo.
+// la bodega de Drop o la bodega propia), con el mensaje corto para pegar y las filas del Excel que lo acompaña, que
+// es donde va la lista (Orden, Fecha, Guía). Sin base de datos ni Next, para probarlo.
 
 import { dispatchDelayHours } from "./status.ts";
 import { isWarehouse, warehouseName, type Warehouse, type WarehousePoint } from "./warehouses.ts";
@@ -61,14 +61,12 @@ export function cutLabel(now: number, tz = "America/Tegucigalpa"): string {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Mensaje para pegar en el grupo de la bodega. */
+/** Mensaje para el grupo de la bodega: cuántas hay y a qué hora. La lista va en el Excel, no escrita en el chat. */
 export function dispatchMessage(name: string, lines: DispatchLine[], cut: string): string {
   const head = `*Órdenes por despachar — ${name}*`;
   if (!lines.length) return `${head}\n${cut}\nNo hay órdenes por despachar.`;
   const missing = lines.filter((l) => !l.guia).length;
-  const summary = `${cut} · ${plural(lines.length, "orden", "órdenes")}${missing ? ` (${missing} sin guía)` : ""}`;
-  const rows = lines.map((l) => `${l.orden} | ${l.fecha ?? "—"} | ${l.guia ?? "sin guía"}`);
-  return [head, summary, "", "Orden | Fecha | Guía", ...rows].join("\n");
+  return `${head}\n${cut} · ${plural(lines.length, "orden", "órdenes")}${missing ? ` (${missing} sin guía)` : ""}`;
 }
 
 /**
