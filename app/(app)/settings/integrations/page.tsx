@@ -54,6 +54,8 @@ export default async function IntegrationsPage() {
             Para que Grok u otro asistente lea los <Link href="/orders/avisos">avisos de Problemas en gestión</Link>, los mande al grupo de
             cada tienda y los marque enviados, y consulte lo que le habilites (pedidos, tiendas, traslados). Nunca ve el nombre ni el teléfono del cliente
             final; su dirección, solo si le habilitas Direcciones incompletas.
+            Para que conteste en los grupos de las tiendas, crea una llave aparte con «Contestar en grupos de tiendas»: solo dice cómo van los pedidos
+            de las tiendas de ese grupo, nunca los de otras. El nombre del grupo en la ficha de la tienda tiene que ser igual al de WhatsApp.
             En Grok: <b>grok.com/connectors</b> → Nuevo conector → Personalizado → pega la dirección con la llave.
           </p>
           {keys === null ? (
