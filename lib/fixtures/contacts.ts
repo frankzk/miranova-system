@@ -50,12 +50,12 @@ const now = new Date().toISOString();
 const store_contacts: Row[] = [
   {
     id: "c0000000-0000-4000-8000-000000000001", whatsapp_group_url: "https://chat.whatsapp.com/DemoGrupoZonaHn0000001",
-    whatsapp_group_code: "DemoGrupoZonaHn0000001", owner_name: "Luis Mejía", owner_phone: "50499990000",
+    whatsapp_group_code: "DemoGrupoZonaHn0000001", whatsapp_group_name: "Miranova / Luis Mejía / ZONAHN", owner_name: "Luis Mejía", owner_phone: "50499990000",
     notes: "Responde por la tarde", created_at: now, updated_at: now,
   },
   {
     id: "c0000000-0000-4000-8000-000000000002", whatsapp_group_url: "https://chat.whatsapp.com/DemoGrupoVelora00000002",
-    whatsapp_group_code: "DemoGrupoVelora00000002", owner_name: "Ana Pérez", owner_phone: null,
+    whatsapp_group_code: "DemoGrupoVelora00000002", whatsapp_group_name: "Miranova / Ana Pérez / Velora HN / Nutralix GT", owner_name: "Ana Pérez", owner_phone: null,
     notes: null, created_at: now, updated_at: now,
   },
   {

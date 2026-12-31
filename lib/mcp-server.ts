@@ -1,8 +1,9 @@
 import "server-only";
-import { scopeLabel } from "./assistant-scopes";
+import { scopeLabel, SOLO_SCOPE } from "./assistant-scopes";
 import { addressesToday, markAddressNoticeSent, type AddressCard } from "./address-notices-data";
 import { countryByCode } from "./countries";
 import { handleMcp, parseErrorResponse, type McpServerInfo, type McpTool } from "./mcp";
+import { GROUP_STEPS, groupTools } from "./mcp-group-tools";
 import { orderTools, storeTools, transferTools } from "./mcp-panel-tools";
 import { BODEGA_KEY, logDispatchSend } from "./bodega-groups-data";
 import { dispatchExcelLink, dispatchReport, type DispatchCard } from "./dispatch-report-data";
@@ -39,7 +40,10 @@ const ADDRESS_STEPS = [
   "Los de `sin_grupo` no tienen el grupo de WhatsApp cargado en el panel: no los envíes; dile a la persona cuáles son.",
 ].join("\n");
 
+const SERVER = { name: "miranova-panel", title: "Panel de Miranova", version: "1.4.0" };
+
 function info(who: AssistantWho): McpServerInfo {
+  if (who.scopes.includes(SOLO_SCOPE)) return { ...SERVER, instructions: GROUP_STEPS };
   const lines = [
     `Panel de Miranova (operación de dropshipping contra entrega en Honduras, Guatemala, El Salvador y Costa Rica). Esta llave ("${who.name}") puede ver: ${who.scopes.map(scopeLabel).join(", ")}.`,
     who.scopes.includes("direcciones")
@@ -49,7 +53,7 @@ function info(who: AssistantWho): McpServerInfo {
   if (who.scopes.includes("avisos")) lines.push("", NOTICE_STEPS);
   if (who.scopes.includes("direcciones")) lines.push("", ADDRESS_STEPS);
   if (who.scopes.includes("despachos")) lines.push("", DISPATCH_STEPS);
-  return { name: "miranova-panel", title: "Panel de Miranova", version: "1.3.0", instructions: lines.join("\n") };
+  return { ...SERVER, instructions: lines.join("\n") };
 }
 
 const countryName = (c: string) => countryByCode(c)?.name ?? c;
@@ -263,6 +267,7 @@ function dispatchTools(who: AssistantWho): McpTool[] {
 
 /** Herramientas según lo que puede ver la llave. */
 function tools(who: AssistantWho): McpTool[] {
+  if (who.scopes.includes(SOLO_SCOPE)) return groupTools;
   return [
     ...(who.scopes.includes("avisos") ? noticeTools(who) : []),
     ...(who.scopes.includes("direcciones") ? addressTools(who) : []),
