@@ -66,8 +66,8 @@ export function addressMessage(g: { owner_name: string | null; pending: AddressL
   const lines = [
     `¡Hola${name ? `, ${name}` : ""}! Buen día, ¿cómo estás? 😊`,
     one
-      ? "Este pedido tiene la *dirección incompleta*. Corrígela en Drop hoy, antes de que salga a ruta. 📦"
-      : "Estos pedidos tienen la *dirección incompleta*. Corrígelas en Drop hoy, antes de que salgan a ruta. 📦",
+      ? "Este pedido tiene la *dirección incompleta*. Corrígela en tu pedido y súbela bien a Drop antes de que se despache la guía. 📦"
+      : "Estos pedidos tienen la *dirección incompleta*. Corrígelas en tus pedidos y súbelas bien a Drop antes de que se despachen las guías. 📦",
     "",
   ];
   let store = "";
@@ -85,7 +85,6 @@ export function addressMessage(g: { owner_name: string | null; pending: AddressL
   if (g.more) lines.push(`Hay ${g.more} más: te ${g.more === 1 ? "lo" : "los"} mandamos en el próximo aviso.`, "");
   if (g.pending.some((o) => o.history?.previous)) lines.push("Donde dice 💡, confirma con tu cliente que sigue ahí y pon esa dirección en Drop.", "");
   lines.push("✅ *Ejemplo completo:*", ...countries.map((c) => (countries.length > 1 ? `${countryName(c)}: ${goodExample(c)}` : goodExample(c))), "");
-  if (g.pending.some((o) => o.tracking_number)) lines.push("Si Drop ya no te deja cambiarla, mándanos aquí la dirección correcta.", "");
   lines.push("¡Gracias! Así llegan más pedidos. 💙");
   return lines.join("\n");
 }

@@ -61,7 +61,7 @@ test("el mensaje dice el país, lo que falta y un ejemplo", () => {
   const [g] = build([order({})]);
   assert.equal(g.message, [
     "¡Hola, Diego! Buen día, ¿cómo estás? 😊",
-    "Este pedido tiene la *dirección incompleta*. Corrígela en Drop hoy, antes de que salga a ruta. 📦",
+    "Este pedido tiene la *dirección incompleta*. Corrígela en tu pedido y súbela bien a Drop antes de que se despache la guía. 📦",
     "",
     "📍 *Honduras* · Tienda Diego",
     "📦 Pedido: 1793025184202",
@@ -73,7 +73,8 @@ test("el mensaje dice el país, lo que falta y un ejemplo", () => {
     "",
     "¡Gracias! Así llegan más pedidos. 💙",
   ].join("\n"));
-  assert.match(build([order({ tracking_number: "FD1" })])[0].message!, /Si Drop ya no te deja cambiarla/);
+  // con guía, el mensaje es el mismo: no se ofrece recibir la dirección por el grupo
+  assert.equal(build([order({ tracking_number: "FD1" })])[0].message, g.message);
 });
 
 test("un solo mensaje por dueño, con sus países", () => {
