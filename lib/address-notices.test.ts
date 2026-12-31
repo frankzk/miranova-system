@@ -61,7 +61,7 @@ test("el mensaje dice el país, lo que falta y un ejemplo", () => {
   const [g] = build([order({})]);
   assert.equal(g.message, [
     "¡Hola, Diego! Buen día, ¿cómo estás? 😊",
-    "Este pedido tiene la *dirección incompleta*. Corrígela en Drop hoy, antes de que salga a ruta. 📦",
+    "Este pedido tiene la *dirección incompleta*. Corrígela en tu pedido y súbela bien a Drop antes de que se despache la guía. 📦",
     "",
     "📍 *Honduras* · Tienda Diego",
     "📦 Pedido: 1793025184202",

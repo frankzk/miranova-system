@@ -66,8 +66,8 @@ export function addressMessage(g: { owner_name: string | null; pending: AddressL
   const lines = [
     `¡Hola${name ? `, ${name}` : ""}! Buen día, ¿cómo estás? 😊`,
     one
-      ? "Este pedido tiene la *dirección incompleta*. Corrígela en Drop hoy, antes de que salga a ruta. 📦"
-      : "Estos pedidos tienen la *dirección incompleta*. Corrígelas en Drop hoy, antes de que salgan a ruta. 📦",
+      ? "Este pedido tiene la *dirección incompleta*. Corrígela en tu pedido y súbela bien a Drop antes de que se despache la guía. 📦"
+      : "Estos pedidos tienen la *dirección incompleta*. Corrígelas en tus pedidos y súbelas bien a Drop antes de que se despachen las guías. 📦",
     "",
   ];
   let store = "";
