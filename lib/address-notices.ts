@@ -85,7 +85,6 @@ export function addressMessage(g: { owner_name: string | null; pending: AddressL
   if (g.more) lines.push(`Hay ${g.more} más: te ${g.more === 1 ? "lo" : "los"} mandamos en el próximo aviso.`, "");
   if (g.pending.some((o) => o.history?.previous)) lines.push("Donde dice 💡, confirma con tu cliente que sigue ahí y pon esa dirección en Drop.", "");
   lines.push("✅ *Ejemplo completo:*", ...countries.map((c) => (countries.length > 1 ? `${countryName(c)}: ${goodExample(c)}` : goodExample(c))), "");
-  if (g.pending.some((o) => o.tracking_number)) lines.push("Si Drop ya no te deja cambiarla, mándanos aquí la dirección correcta.", "");
   lines.push("¡Gracias! Así llegan más pedidos. 💙");
   return lines.join("\n");
 }
